@@ -1,10 +1,12 @@
 plugins {
+    id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
     alias(libs.plugins.android.application)
 }
 
 android {
     namespace = "io.nuvia.tv"
-    compileSdk = 36
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
+    buildFeatures { compose = true }
 
     defaultConfig {
         applicationId = "io.nuvia.tv"
@@ -29,6 +31,15 @@ android {
 
 
 dependencies {
+    implementation(project(":design:bridge"))
+    implementation(project(":feature:home"))
+    implementation(project(":feature:apps"))
+    implementation(project(":feature:settings"))
+    implementation(project(":feature:live"))
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.ui:ui")
     implementation(project(":core:model"))
     implementation(project(":platform:android"))
     implementation(libs.kotlinx.coroutines.android)

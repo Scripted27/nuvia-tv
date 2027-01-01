@@ -1,193 +1,121 @@
 package io.nuvia.tv
 
-import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
-import android.view.Gravity
-import android.widget.ArrayAdapter
-import android.widget.ListView
-import android.widget.TextView
 import android.widget.Toast
-import io.nuvia.tv.model.LaunchResult
-import io.nuvia.tv.platform.AndroidAppLauncher
-import io.nuvia.tv.platform.CatalogueRefreshApplier
-import io.nuvia.tv.platform.LauncherCatalogEntry
-import io.nuvia.tv.platform.RefreshGate
-import io.nuvia.tv.platform.toCatalogEntries
-import io.nuvia.tv.platform.packageChanges
-import io.nuvia.tv.platform.platformCapabilities
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.*
+import androidx.lifecycle.lifecycleScope
+import io.nuvia.tv.feature.apps.AppsUiState
+import io.nuvia.tv.feature.home.HomeUiState
+import io.nuvia.tv.model.*
+import io.nuvia.tv.platform.*
+import io.nuvia.tv.platform.tvinput.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import java.io.IOException
 
-/**
- * Temporary functional host, deliberately free of any design-engine logic:
- * it proves the Android foundations (HOME role eligibility, catalogue,
- * explicit launch, package changes, offline cache, lifecycle) with the
- * plain platform widgets. The real interface replaces this screen through
- * feature:home on Nuvia Design components; nothing here is to be reused as
- * a second graphics engine.
- *
- * Lifecycle: catalogue loads on create and on every resume, package
- * broadcasts are collected only while started, HOME re-delivery arrives
- * through onNewIntent, and all state survives process death through the
- * DataStore cache and preferences.
- */
-class MainActivity : Activity() {
-
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private var packageJob: Job? = null
-
-    // One refresh at a time: a new refresh cancels the previous job and
-    // stales its gate token, so only the latest result may show, store the
-    // cache or prune favourites (NUV-NOI-003 concurrent refreshes).
+class MainActivity : ComponentActivity() {
+    private val app get() = application as NuviaApplication
+    private var screen by mutableStateOf(Page.HOME)
+    private var catalog by mutableStateOf(CatalogUi())
+    private var inputs by mutableStateOf<TvDiscoveryResult>(TvDiscoveryResult.Unsupported)
+    private var foreground by mutableStateOf(false)
+    private var revision by mutableIntStateOf(0)
+    private var observers: Job? = null
     private val refreshGate = RefreshGate()
     private var refreshJob: Job? = null
-    private lateinit var listView: ListView
-    private lateinit var statusView: TextView
-    private var apps: List<LauncherCatalogEntry> = emptyList()
-
-    private val app: NuviaApplication get() = application as NuviaApplication
+    private val scope get() = lifecycleScope
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        statusView = TextView(this).apply {
-            gravity = Gravity.CENTER
-            text = getString(R.string.catalog_loading)
+        setContent {
+            Launcher(screen, { screen = it }, catalog, inputs, foreground, revision,
+                ::launchApp, ::toggleFavourite, ::refresh)
         }
-        listView = ListView(this).apply {
-            setOnItemClickListener { _, _, position, _ -> launchAt(position) }
-            setOnItemLongClickListener { _, _, position, _ -> toggleFavourite(position); true }
-        }
-        setContentView(listView)
-        refresh()
     }
 
     override fun onStart() {
         super.onStart()
-        packageJob = scope.launch {
-            packageChanges().collectLatest { refresh() }
+        observers = scope.launch {
+            launch {
+                packageChanges().conflate().collectLatest {
+                    delay(200)
+                    revision++
+                    refresh()
+                }
+            }
+            launch {
+                AndroidTvInputDiscovery(applicationContext).changes()
+                    .catch { emit(TvDiscoveryResult.Unavailable("TIF unavailable")) }
+                    .collect { inputs = it }
+            }
         }
     }
 
     override fun onResume() {
         super.onResume()
+        foreground = true
         refresh()
     }
 
-    override fun onStop() {
-        packageJob?.cancel()
-        packageJob = null
-        super.onStop()
+    override fun onPause() {
+        foreground = false
+        super.onPause()
     }
 
-    override fun onDestroy() {
+    override fun onStop() {
+        observers?.cancel()
         refreshGate.invalidate()
         refreshJob?.cancel()
-        scope.cancel()
-        super.onDestroy()
+        inputs = TvDiscoveryResult.Unsupported
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        // HOME pressed while already foreground: back to the top, refresh.
-        if (intent.hasCategory(Intent.CATEGORY_HOME)) {
-            listView.setSelection(0)
-            refresh()
-        }
-    }
-
-    @Deprecated("Launcher back stays on the launcher")
-    override fun onBackPressed() {
-        // A launcher does not exit on back; the system keeps it as HOME.
-        listView.setSelection(0)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) screen = Page.HOME
     }
 
     private fun refresh() {
         val token = refreshGate.begin()
         refreshJob?.cancel()
         refreshJob = scope.launch {
-            val prefs = app.preferences.preferences.first()
-            if (!refreshGate.isCurrent(token)) return@launch
-            // Offline first: show the persisted catalogue immediately.
-            val cached = withContext(Dispatchers.IO) { app.catalogCache.load() }
-            if (!refreshGate.isCurrent(token)) return@launch
-            if (cached.isNotEmpty() && apps.isEmpty()) show(cached.toCatalogEntries(prefs))
-            // Fresh discovery is the only proof that an identity vanished:
-            // prune favourites against it, never against the cache. This runs
-            // on create, on resume (return from an install/update flow) and on
-            // every package broadcast while started, so the catalogue and the
-            // favourites are current when the user comes back to the launcher.
-            // A superseded refresh applies nothing: the gate is re-checked
-            // before display and inside the DataStore edits that store the
-            // cache and prune favourites, so a slow stale query can never
-            // overwrite a newer result.
-            val result = app.catalog.discovered()
-            // Single decision point (CatalogueRefreshApplier): stale applies
-            // nothing, inaccessible never prunes, fresh success stores and
-            // prunes, all re-guarded inside the DataStore edits.
-            val applied = CatalogueRefreshApplier(app.catalogCache, app.preferences)
-                .apply(refreshGate, token, result)
-            if (applied != null) {
-                val freshPrefs = app.preferences.preferences.first()
-                if (refreshGate.isCurrent(token)) {
-                    show(applied.toCatalogEntries(freshPrefs))
+            try {
+                if (catalog.home == HomeUiState.Loading) {
+                    val cached = withContext(Dispatchers.IO) { app.catalogCache.load() }
+                    if (cached.isNotEmpty()) present(cached, token)
                 }
-            } else if (result.isFailure && refreshGate.isCurrent(token)) {
-                // Inaccessible catalogue is never empty: keep whatever is
-                // shown, fall back to the cache, else say unavailable.
-                // No store and no pruning on this path.
-                if (apps.isEmpty()) {
-                        if (cached.isEmpty()) {
-                            showStatus(getString(R.string.catalog_unavailable))
-                        } else {
-                            show(cached.toCatalogEntries(prefs))
-                        }
-                }
-            }
-            if (!refreshGate.isCurrent(token)) return@launch
-            val capabilities = platformCapabilities()
-            if (!capabilities.homeRoleHeld && capabilities.homeRoleAvailable) {
-                // Informational only here; the settings flow asks the system.
+                val result = app.catalog.discovered()
+                val fresh = CatalogueRefreshApplier(app.catalogCache, app.preferences)
+                    .apply(refreshGate, token, result)
+                if (fresh != null) present(fresh, token)
+                else if (result.isFailure && refreshGate.isCurrent(token)) unavailable()
+            } catch (e: IOException) {
+                if (refreshGate.isCurrent(token)) unavailable()
             }
         }
     }
 
-    private fun show(discovered: List<LauncherCatalogEntry>) {
-        apps = discovered
-        if (discovered.isEmpty()) {
-            showStatus(getString(R.string.catalog_empty))
-            return
-        }
-        if (listView.parent == null) setContentView(listView)
-        listView.adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_list_item_1,
-            discovered.map { entry ->
-                val star = if (entry.isFavourite) "★ " else ""
-                if (entry.isTvApp) star + entry.app.label else "$star${entry.app.label}  (mobile)"
-            },
-        )
-        listView.requestFocus()
+    private suspend fun present(entries: List<DiscoveredApp>, token: Long) {
+        val prefs = app.preferences.preferences.first()
+        val ui = withContext(Dispatchers.Default) { catalogUi(entries.toCatalogEntries(prefs)) }
+        if (refreshGate.isCurrent(token)) catalog = ui
     }
 
-    private fun showStatus(message: String) {
-        statusView.text = message
-        if (statusView.parent == null) setContentView(statusView)
+    private fun unavailable() {
+        if (catalog.apps !is AppsUiState.Ready) {
+            catalog = CatalogUi(HomeUiState.Unavailable(CatalogFailure.PLATFORM_UNAVAILABLE),
+                AppsUiState.Unavailable(CatalogFailure.PLATFORM_UNAVAILABLE))
+        } else Toast.makeText(this, R.string.catalog_unavailable, Toast.LENGTH_SHORT).show()
     }
 
-    private fun launchAt(position: Int) {
-        val target = apps.getOrNull(position) ?: return
+    private fun launchApp(target: LauncherApp) {
         scope.launch {
-            when (AndroidAppLauncher(this@MainActivity).launch(target.app.id)) {
-                LaunchResult.Started -> app.preferences.recordLaunch(target.app.id)
+            when (AndroidAppLauncher(this@MainActivity).launch(target.id)) {
+                LaunchResult.Started -> try { app.preferences.recordLaunch(target.id) } catch (_: IOException) { /* launch succeeded */ }
                 LaunchResult.NotFound -> {
                     Toast.makeText(this@MainActivity, R.string.launch_failed, Toast.LENGTH_SHORT).show()
                     refresh()
@@ -198,12 +126,15 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun toggleFavourite(position: Int) {
-        val target = apps.getOrNull(position) ?: return
+    private fun toggleFavourite(target: LauncherApp) {
         scope.launch {
-            val prefs = app.preferences.preferences.first()
-            app.preferences.setFavourite(target.app.id, target.app.id !in prefs.favourites)
-            refresh()
+            try {
+                val prefs = app.preferences.preferences.first()
+                app.preferences.setFavourite(target.id, target.id !in prefs.favourites)
+                refresh()
+            } catch (_: IOException) {
+                Toast.makeText(this@MainActivity, "Favori non enregistré", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 }
