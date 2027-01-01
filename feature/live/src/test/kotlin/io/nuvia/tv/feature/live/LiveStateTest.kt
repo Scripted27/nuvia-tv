@@ -148,3 +148,248 @@ class LiveStateTest {
         assertEquals(6, liveSelectorColumnsForWidthDp(1920))
     }
 }
+
+class LiveAlignmentTest {
+    private val hdmi = LiveInput(
+        "hdmi1", InputKind.HDMI, ConnectionStatus.CONNECTED,
+        CapabilityStatus.AVAILABLE, CapabilityStatus.UNKNOWN,
+    )
+    private val hdmi2 = hdmi.copy(id = "hdmi2")
+
+    private fun capabilities(vararg inputs: LiveInput) =
+        DeviceCapabilities(InputDiscovery.Ready(inputs.toList()))
+
+    @Test
+    fun hostLabelsDistinguishTwoHdmiWithoutReplacingFacts() {
+        val visible = resolveLiveUiState(
+            capabilities(hdmi, hdmi2),
+            sourceLabels = mapOf(
+                "hdmi1" to LiveSourceUi(hdmi, label = "HDMI 1"),
+                "hdmi2" to LiveSourceUi(
+                    hdmi2.copy(connection = ConnectionStatus.DISCONNECTED),
+                    label = "HDMI 2",
+                    detailedKindLabel = "HDMI",
+                ),
+            ),
+        ) as LiveUiState.Visible
+        assertEquals(listOf("HDMI 1", "HDMI 2"), visible.inputs.map { liveSourceLabel(it) })
+        // Les faits restent ceux du contrat, pas ceux de la projection.
+        assertEquals(ConnectionStatus.CONNECTED, visible.inputs[1].connection)
+        assertEquals(
+            "Live TV, HDMI 2, Connectée",
+            liveContentDescription(visible.inputs[1]),
+        )
+    }
+
+    @Test
+    fun tuneRefusalsAreTypedAndReleasedNeverSurfaces() {
+        assertEquals(
+            LiveSessionState.Loading("hdmi1"),
+            liveSessionForTuneAttempt("hdmi1", null),
+        )
+        assertEquals(
+            LiveSessionState.Idle,
+            liveSessionForTuneAttempt("hdmi1", LiveTuneRefusal.RELEASED),
+        )
+        assertEquals(
+            LiveSessionState.Error(
+                "hdmi1", LiveUnavailableReason.PREVIEW_NOT_ELIGIBLE,
+            ),
+            liveSessionForTuneAttempt("hdmi1", LiveTuneRefusal.NOT_ELIGIBLE),
+        )
+        assertEquals(
+            LiveSessionState.Disconnected("hdmi1"),
+            liveSessionForTuneAttempt("hdmi1", LiveTuneRefusal.NOT_CONNECTED),
+        )
+    }
+
+    @Test
+    fun bufferingAndTuningStayLoadingNeverPlaying() {
+        val loading = LiveSessionState.Loading("hdmi1")
+        assertEquals(
+            LiveSessionState.Loading("hdmi1", LiveLoadingPhase.BUFFERING),
+            liveSessionForHostEvent(
+                loading,
+                LiveHostEvent.VideoUnavailable(
+                    "hdmi1", LiveVideoRestriction.BUFFERING,
+                ),
+            ),
+        )
+        assertEquals(
+            LiveSessionState.Loading("hdmi1", LiveLoadingPhase.TUNING),
+            liveSessionForHostEvent(
+                LiveSessionState.Playing("hdmi1"),
+                LiveHostEvent.VideoUnavailable(
+                    "hdmi1", LiveVideoRestriction.TUNING,
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun protectedAudioWeakAndResourceAreClosedReasons() {
+        val playing = LiveSessionState.Playing("hdmi1")
+        assertEquals(
+            LiveSessionState.Error("hdmi1", LiveUnavailableReason.PROTECTED_CONTENT),
+            liveSessionForHostEvent(
+                playing,
+                LiveHostEvent.VideoUnavailable(
+                    "hdmi1", LiveVideoRestriction.PROTECTED_CAS,
+                ),
+            ),
+        )
+        assertEquals(
+            LiveSessionState.Error("hdmi1", LiveUnavailableReason.AUDIO_ONLY),
+            liveSessionForHostEvent(
+                playing,
+                LiveHostEvent.VideoUnavailable(
+                    "hdmi1", LiveVideoRestriction.AUDIO_ONLY,
+                ),
+            ),
+        )
+        assertEquals(
+            LiveSessionState.Error("hdmi1", LiveUnavailableReason.WEAK_SIGNAL),
+            liveSessionForHostEvent(
+                playing,
+                LiveHostEvent.VideoUnavailable(
+                    "hdmi1", LiveVideoRestriction.WEAK_SIGNAL,
+                ),
+            ),
+        )
+        assertEquals(
+            LiveSessionState.Error(
+                "hdmi1", LiveUnavailableReason.INSUFFICIENT_RESOURCE,
+            ),
+            liveSessionForHostEvent(
+                playing,
+                LiveHostEvent.VideoUnavailable(
+                    "hdmi1", LiveVideoRestriction.INSUFFICIENT_RESOURCE,
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun contentAllowedReturnsToLoadingNeverPlaying() {
+        val blocked = liveSessionForHostEvent(
+            LiveSessionState.Playing("hdmi1"),
+            LiveHostEvent.ContentBlocked("hdmi1"),
+        )
+        assertEquals(LiveSessionState.Blocked("hdmi1"), blocked)
+        assertEquals(
+            LiveSessionState.Loading("hdmi1"),
+            liveSessionForHostEvent(blocked, LiveHostEvent.ContentAllowed("hdmi1")),
+        )
+        // Seule VideoAvailable prouve la lecture.
+        assertEquals(
+            LiveSessionState.Playing("hdmi1"),
+            liveSessionForHostEvent(
+                LiveSessionState.Loading("hdmi1"),
+                LiveHostEvent.VideoAvailable("hdmi1"),
+            ),
+        )
+    }
+
+    @Test
+    fun staleHostEventsAndIdleEventsAreIgnored() {
+        val playing = LiveSessionState.Playing("hdmi1")
+        assertEquals(
+            playing,
+            liveSessionForHostEvent(playing, LiveHostEvent.Disconnected("hdmi2")),
+        )
+        assertEquals(
+            LiveSessionState.Idle,
+            liveSessionForHostEvent(
+                LiveSessionState.Idle,
+                LiveHostEvent.VideoAvailable("hdmi1"),
+            ),
+        )
+        assertEquals(
+            LiveSessionState.Error(
+                "hdmi1", LiveUnavailableReason.CONNECTION_FAILED,
+            ),
+            liveSessionForHostEvent(
+                LiveSessionState.Loading("hdmi1"),
+                LiveHostEvent.ConnectionFailed("hdmi1"),
+            ),
+        )
+    }
+
+    @Test
+    fun stoppedRestrictionReturnsToIdleAndSizeKeepsPlaying() {
+        assertEquals(
+            LiveSessionState.Idle,
+            liveSessionForHostEvent(
+                LiveSessionState.Playing("hdmi1"),
+                LiveHostEvent.VideoUnavailable(
+                    "hdmi1", LiveVideoRestriction.STOPPED,
+                ),
+            ),
+        )
+        assertEquals(
+            LiveSessionState.Playing("hdmi1", 1920, 1080),
+            liveSessionForHostEvent(
+                LiveSessionState.Playing("hdmi1"),
+                LiveHostEvent.VideoSizeChanged("hdmi1", 1920, 1080),
+            ),
+        )
+    }
+
+    @Test
+    fun selectionDuringPlaybackIsIntentOnlyStopFirst() {
+        val visible = resolveLiveUiState(
+            capabilities(hdmi, hdmi2),
+            session = LiveSessionState.Playing("hdmi1"),
+            selectedInputId = "hdmi1",
+        ) as LiveUiState.Visible
+        val intent = liveSelectionIntent(visible, "hdmi2")
+        assertEquals("hdmi2", intent?.selectedInputId)
+        assertFalse(intent?.startRequested ?: true)
+        assertTrue(intent?.stopCurrentFirst ?: false)
+        assertNull(liveSelectionIntent(visible, "gone"))
+        assertFalse(visible.canStartSelected())
+    }
+
+    @Test
+    fun selectionWhenIdleDoesNotStartAndStartIsExplicit() {
+        val visible = resolveLiveUiState(
+            capabilities(hdmi, hdmi2),
+            selectedInputId = "hdmi2",
+        ) as LiveUiState.Visible
+        val intent = liveSelectionIntent(visible, "hdmi2")
+        assertFalse(intent?.startRequested ?: true)
+        assertFalse(intent?.stopCurrentFirst ?: true)
+        assertTrue(visible.canStartSelected())
+    }
+
+    @Test
+    fun sectionJustHiddenOnlyOnVisibleToHiddenTransition() {
+        assertTrue(liveSectionJustHidden(true, LiveUiState.Hidden))
+        assertFalse(liveSectionJustHidden(false, LiveUiState.Hidden))
+        val visible = resolveLiveUiState(capabilities(hdmi))
+        assertFalse(liveSectionJustHidden(true, visible))
+    }
+
+    @Test
+    fun blockedAndPausedSessionsOnRemovedInputDisconnect() {
+        val blocked = resolveLiveUiState(
+            capabilities(hdmi),
+            session = LiveSessionState.Blocked("gone"),
+        ) as LiveUiState.Visible
+        assertEquals(LiveSessionState.Disconnected("gone"), blocked.session)
+        val paused = resolveLiveUiState(
+            capabilities(hdmi),
+            session = LiveSessionState.Paused("gone"),
+        ) as LiveUiState.Visible
+        assertEquals(LiveSessionState.Disconnected("gone"), paused.session)
+        assertFalse(LiveSessionState.Blocked("hdmi1").showsWindow())
+        assertFalse(LiveSessionState.Paused("hdmi1").showsWindow())
+    }
+
+    @Test
+    fun reasonLabelsCoverEveryClosedReason() {
+        LiveUnavailableReason.entries.forEach { reason ->
+            assertTrue(liveReasonLabel(reason).isNotBlank())
+        }
+    }
+}

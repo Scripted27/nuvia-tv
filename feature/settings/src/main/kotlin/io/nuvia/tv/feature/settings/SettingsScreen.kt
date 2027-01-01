@@ -92,12 +92,17 @@ fun SettingsScreen(
     capabilities: DeviceCapabilities = DeviceCapabilities(),
     onOpenLiveSettings: () -> Unit = {},
     onOpenManufacturerSettings: (SettingsKind) -> Unit = {},
+    manufacturerEntries: List<ManufacturerSettingsUi> = emptyList(),
+    onOpenManufacturerSettingsEntry: (String) -> Unit = {},
     diagnosticsState: DiagnosticsUiState = DiagnosticsUiState.Unavailable,
     onPrepareDiagnostics: () -> Unit = {},
     onShareDiagnostics: () -> Unit = {},
+    onConfirmDiagnosticsPreview: () -> Unit = {},
+    onExportDiagnostics: ((DiagnosticsExportMethod) -> Unit)? = null,
     adbState: AdbIntegrationUiState = AdbIntegrationUiState.NotOffered,
     onRequestAdbConsent: () -> Unit = {},
     onRevokeAdb: () -> Unit = {},
+    onReturnAdbToClassic: () -> Unit = {},
     installConfirmationDialog: (@Composable (
         versionLabel: String,
         onConfirm: () -> Unit,
@@ -136,6 +141,7 @@ fun SettingsScreen(
                     capabilities = capabilities,
                     diagnostics = diagnosticsState,
                     adb = adbState,
+                    manufacturerEntries = manufacturerEntries,
                 ),
                 focusTokens = focusTokens,
                 rememberedEntryId = rememberedEntryId,
@@ -144,7 +150,11 @@ fun SettingsScreen(
                         is AdaptiveSettingsEntry.Base -> onEntrySelected(entry.entry)
                         AdaptiveSettingsEntry.Live -> onOpenLiveSettings()
                         is AdaptiveSettingsEntry.Manufacturer ->
-                            onOpenManufacturerSettings(entry.kind)
+                            entry.entryId?.let { entryId ->
+                                onOpenManufacturerSettingsEntry(entryId)
+                            } ?: run {
+                                onOpenManufacturerSettings(entry.kind)
+                            }
                         AdaptiveSettingsEntry.Diagnostics -> Unit
                         AdaptiveSettingsEntry.AdbIntegration -> Unit
                     }
@@ -228,6 +238,8 @@ fun SettingsScreen(
                     state = diagnosticsState,
                     onPrepare = onPrepareDiagnostics,
                     onShare = onShareDiagnostics,
+                    onConfirmPreview = onConfirmDiagnosticsPreview,
+                    onExport = onExportDiagnostics,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -239,6 +251,7 @@ fun SettingsScreen(
                     state = adbState,
                     onRequestConsent = onRequestAdbConsent,
                     onRevoke = onRevokeAdb,
+                    onReturnToClassic = onReturnAdbToClassic,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -416,6 +429,8 @@ fun DiagnosticsSection(
     state: DiagnosticsUiState,
     onPrepare: () -> Unit,
     onShare: () -> Unit,
+    onConfirmPreview: () -> Unit = {},
+    onExport: ((DiagnosticsExportMethod) -> Unit)? = null,
     modifier: Modifier = Modifier,
     focusTokens: EngineFocusTokens = EngineFocusTokens(),
 ) {
@@ -441,23 +456,62 @@ fun DiagnosticsSection(
             DiagnosticsUiState.Preparing ->
                 EngineLoadingState(title = "Préparation du rapport…")
             is DiagnosticsUiState.ReadyToShare -> {
-                EngineBadge(text = "${state.eventCount} événement(s)")
+                EngineBadge(
+                    text = "${state.preview.eventCount} événement(s), " +
+                        "${state.preview.errorCount} erreur(s), " +
+                        "${state.preview.logcatLineCount} ligne(s) de journal",
+                )
                 Spacer(Modifier.height(10.dp))
                 EngineText(
-                    "Aperçu expurgé, rien n'a été envoyé.",
+                    "Aperçu exact anonymisé, rien n'a été envoyé.",
                     style = MaterialTheme.typography.bodyLarge,
                 )
-                state.previewLines.forEach { line ->
+                state.preview.includedSections.forEach { section ->
+                    Spacer(Modifier.height(4.dp))
+                    EngineText("Inclus : $section", style = MaterialTheme.typography.bodyMedium)
+                }
+                state.preview.excludedByDesign.forEach { excluded ->
+                    Spacer(Modifier.height(4.dp))
+                    EngineText("Jamais inclus : $excluded", style = MaterialTheme.typography.bodyMedium)
+                }
+                if (state.preview.logcatTruncated) {
+                    Spacer(Modifier.height(4.dp))
+                    EngineText("Journal tronqué aux limites annoncées.", style = MaterialTheme.typography.bodyMedium)
+                }
+                if (state.preview.droppedEventCount > 0) {
+                    Spacer(Modifier.height(4.dp))
+                    EngineText("${state.preview.droppedEventCount} événement(s) ancien(s) écarté(s).", style = MaterialTheme.typography.bodyMedium)
+                }
+                state.preview.previewLines.forEach { line ->
                     Spacer(Modifier.height(4.dp))
                     EngineText(line, style = MaterialTheme.typography.bodyMedium)
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    EngineButton(
-                        label = "Partager",
-                        onClick = onShare,
-                        focusTokens = focusTokens,
-                    )
+                    if (!state.previewConfirmed) {
+                        EngineButton(
+                            label = "J'ai relu l'aperçu",
+                            onClick = onConfirmPreview,
+                            focusTokens = focusTokens,
+                        )
+                    } else if (onExport != null) {
+                        EngineButton(
+                            label = "Enregistrer le rapport",
+                            onClick = { onExport(DiagnosticsExportMethod.SAF_CREATE_DOCUMENT) },
+                            focusTokens = focusTokens,
+                        )
+                        EngineButton(
+                            label = "Partager le rapport",
+                            onClick = { onExport(DiagnosticsExportMethod.FILE_PROVIDER_SHARE) },
+                            focusTokens = focusTokens,
+                        )
+                    } else if (state.canShare()) {
+                        EngineButton(
+                            label = "Partager",
+                            onClick = onShare,
+                            focusTokens = focusTokens,
+                        )
+                    }
                     EngineButton(
                         label = "Préparer à nouveau",
                         onClick = onPrepare,
@@ -469,7 +523,7 @@ fun DiagnosticsSection(
                 EngineLoadingState(title = "Partage en cours…")
             is DiagnosticsUiState.Error -> EngineErrorState(
                 title = "Préparation impossible pour le moment.",
-                message = state.message,
+                message = diagnosticsErrorLabel(state.reason),
                 onRetry = onPrepare,
             )
         }
@@ -488,6 +542,7 @@ fun AdbIntegrationSection(
     state: AdbIntegrationUiState,
     onRequestConsent: () -> Unit,
     onRevoke: () -> Unit,
+    onReturnToClassic: () -> Unit = {},
     modifier: Modifier = Modifier,
     focusTokens: EngineFocusTokens = EngineFocusTokens(),
 ) {
@@ -506,25 +561,61 @@ fun AdbIntegrationSection(
         when (state) {
             AdbIntegrationUiState.NotOffered -> Unit
             AdbIntegrationUiState.OfferedOptional,
-            AdbIntegrationUiState.Revoked -> EngineButton(
+            AdbIntegrationUiState.ReturnedToClassic -> EngineButton(
                 label = "Demander l'activation",
                 onClick = onRequestConsent,
                 focusTokens = focusTokens,
             )
-            AdbIntegrationUiState.ConsentRequired ->
-                EngineLoadingState(title = "En attente de votre consentement…")
-            AdbIntegrationUiState.EnabledVerified -> {
-                EngineBadge(text = "Activée et vérifiée")
+            AdbIntegrationUiState.PairingPending -> {
+                EngineLoadingState(
+                    title = "Confirmez l'appairage affiché par le système…",
+                )
                 Spacer(Modifier.height(12.dp))
                 EngineButton(
-                    label = "Révoquer",
+                    label = "Annuler et révoquer",
                     onClick = onRevoke,
+                    focusTokens = focusTokens,
+                )
+            }
+            is AdbIntegrationUiState.ConsentedVerified -> {
+                EngineBadge(text = "Activée et vérifiée sur l'appareil")
+                state.consentedPermissions.sorted().forEach { permission ->
+                    Spacer(Modifier.height(4.dp))
+                    EngineText("Droit consenti : $permission", style = MaterialTheme.typography.bodyMedium)
+                }
+                if (state.expiresAtMillis != null) {
+                    Spacer(Modifier.height(4.dp))
+                    EngineText("Consentement borné dans le temps.", style = MaterialTheme.typography.bodyMedium)
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    EngineButton(
+                        label = "Révoquer",
+                        onClick = onRevoke,
+                        focusTokens = focusTokens,
+                    )
+                    EngineButton(
+                        label = "Retour au mode classique",
+                        onClick = onReturnToClassic,
+                        focusTokens = focusTokens,
+                    )
+                }
+            }
+            AdbIntegrationUiState.Revoked -> {
+                EngineText(
+                    "Accès révoqué. Le mode classique reste complet.",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Spacer(Modifier.height(12.dp))
+                EngineButton(
+                    label = "Retour au mode classique",
+                    onClick = onReturnToClassic,
                     focusTokens = focusTokens,
                 )
             }
             is AdbIntegrationUiState.Unavailable -> EngineUnavailableState(
                 title = "Intégration avancée indisponible.",
-                message = state.reason,
+                message = adbUnavailableLabel(state.reason),
             )
         }
     }

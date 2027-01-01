@@ -89,11 +89,21 @@ class AdaptiveSettingsStateTest {
         assertFalse(DiagnosticsUiState.Idle.canShare())
         assertFalse(DiagnosticsUiState.Preparing.canShare())
         assertFalse(DiagnosticsUiState.Unavailable.canShare())
-        assertTrue(
-            DiagnosticsUiState.ReadyToShare(listOf("expurgé"), 3).canShare(),
+        val ready = DiagnosticsUiState.ReadyToShare(
+            DiagnosticsPreviewUi(
+                eventCount = 3,
+                errorCount = 0,
+                previewLines = listOf("expurgé"),
+            ),
         )
+        assertFalse(ready.canShare())
+        assertTrue(confirmDiagnosticsPreview(ready).canShare())
         assertTrue(DiagnosticsUiState.Idle.canPrepare())
-        assertTrue(DiagnosticsUiState.Error("x").canPrepare())
+        assertTrue(
+            DiagnosticsUiState.Error(
+                DiagnosticsErrorReason.PREPARATION_FAILED,
+            ).canPrepare(),
+        )
         assertFalse(DiagnosticsUiState.Sharing.canPrepare())
     }
 
@@ -101,9 +111,14 @@ class AdaptiveSettingsStateTest {
     fun adbOptionalConsentAndRevocation() {
         assertFalse(AdbIntegrationUiState.NotOffered.canRequestConsent())
         assertTrue(AdbIntegrationUiState.OfferedOptional.canRequestConsent())
-        assertTrue(AdbIntegrationUiState.Revoked.canRequestConsent())
-        assertFalse(AdbIntegrationUiState.ConsentRequired.canRequestConsent())
-        assertTrue(AdbIntegrationUiState.EnabledVerified.canRevoke())
+        assertFalse(AdbIntegrationUiState.Revoked.canRequestConsent())
+        assertTrue(AdbIntegrationUiState.Revoked.canReturnToClassic())
+        assertFalse(AdbIntegrationUiState.PairingPending.canRequestConsent())
+        assertTrue(
+            AdbIntegrationUiState.ConsentedVerified(
+                setOf("android.permission.READ_LOGS"),
+            ).canRevoke(),
+        )
         assertFalse(AdbIntegrationUiState.OfferedOptional.canRevoke())
     }
 
@@ -147,5 +162,137 @@ class AdaptiveSettingsStateTest {
                 confirmed = true,
             ),
         )
+    }
+}
+
+class AdaptiveSettingsAlignmentTest {
+    @Test
+    fun manufacturerProjectionOfferableOnlyWithHonestLabels() {
+        val entries = adaptiveSettingsEntries(
+            DeviceCapabilities(),
+            manufacturerEntries = listOf(
+                ManufacturerSettingsUi(
+                    "public:sources", SettingsKind.SOURCES,
+                    ManufacturerSettingsQuality.SPECIFIC, offerable = true,
+                ),
+                ManufacturerSettingsUi(
+                    "generic:image", SettingsKind.OEM_IMAGE,
+                    ManufacturerSettingsQuality.GENERIC_FALLBACK,
+                    offerable = true,
+                ),
+                ManufacturerSettingsUi(
+                    "unverified:image", SettingsKind.DISPLAY,
+                    ManufacturerSettingsQuality.SPECIFIC, offerable = false,
+                ),
+            ),
+        ).filterIsInstance<AdaptiveSettingsEntry.Manufacturer>()
+        assertEquals(
+            listOf("manufacturer:public:sources", "manufacturer:generic:image"),
+            entries.map { it.id },
+        )
+        assertEquals("Sources du constructeur", entries[0].label)
+        // Repli générique jamais présenté comme menu constructeur.
+        assertEquals("Affichage système", entries[1].label)
+    }
+
+    @Test
+    fun manufacturerKindsWithoutQualityUseNeutralLabels() {
+        val entries = adaptiveSettingsEntries(
+            DeviceCapabilities(
+                settings = setOf(SettingsKind.OEM_IMAGE, SettingsKind.SOURCES),
+            ),
+        ).filterIsInstance<AdaptiveSettingsEntry.Manufacturer>()
+        assertEquals(
+            listOf("Réglages système", "Affichage système"),
+            entries.map { it.label },
+        )
+    }
+
+    @Test
+    fun discoveryObservationDoesNotEraseSettingsOrDiagnostics() {
+        val previous = DeviceCapabilities(
+            settings = setOf(SettingsKind.SOURCES),
+            extendedDiagnostics = CapabilityStatus.AVAILABLE,
+        )
+        val observed = DeviceCapabilities(
+            discovery = InputDiscovery.Ready(emptyList()),
+        )
+        val merged = mergeDiscoveryObservation(previous, observed)
+        assertEquals(setOf(SettingsKind.SOURCES), merged.settings)
+        assertEquals(CapabilityStatus.AVAILABLE, merged.extendedDiagnostics)
+        // Une observation complète reste la source de vérité.
+        val complete = DeviceCapabilities(
+            settings = setOf(SettingsKind.SOUND),
+            extendedDiagnostics = CapabilityStatus.UNSUPPORTED,
+        )
+        assertEquals(complete, mergeDiscoveryObservation(previous, complete))
+    }
+
+    @Test
+    fun diagnosticsShareNeedsConfirmedNonEmptyPreview() {
+        val preview = DiagnosticsPreviewUi(
+            eventCount = 3,
+            errorCount = 1,
+            logcatLineCount = 10,
+            logcatTruncated = true,
+            droppedEventCount = 2,
+            includedSections = listOf("appareil anonymisé"),
+            previewLines = listOf("expurgé"),
+        )
+        val ready = DiagnosticsUiState.ReadyToShare(preview)
+        assertFalse(ready.canShare())
+        assertTrue(ready.canConfirmPreview())
+        val confirmed = confirmDiagnosticsPreview(ready)
+        assertTrue(confirmed.canShare())
+        assertFalse(confirmed.canConfirmPreview())
+        val empty = DiagnosticsUiState.ReadyToShare(
+            DiagnosticsPreviewUi(eventCount = 0, errorCount = 0),
+            previewConfirmed = true,
+        )
+        assertFalse(empty.canShare())
+        assertEquals(
+            DiagnosticsUiState.Idle,
+            confirmDiagnosticsPreview(DiagnosticsUiState.Idle),
+        )
+    }
+
+    @Test
+    fun diagnosticsErrorIsClosedReason() {
+        val error = DiagnosticsUiState.Error(
+            DiagnosticsErrorReason.EMPTY_BUNDLE,
+        )
+        assertTrue(error.canPrepare())
+        assertEquals(
+            "Aucun événement à exporter.",
+            diagnosticsErrorLabel(error.reason),
+        )
+    }
+
+    @Test
+    fun adbConsentLifecycleAlignsProvisioningContract() {
+        assertTrue(AdbIntegrationUiState.OfferedOptional.canRequestConsent())
+        assertTrue(AdbIntegrationUiState.ReturnedToClassic.canRequestConsent())
+        // Après révocation : retour au classique d'abord, pas de nouvel
+        // accord direct.
+        assertFalse(AdbIntegrationUiState.Revoked.canRequestConsent())
+        assertTrue(AdbIntegrationUiState.Revoked.canReturnToClassic())
+        assertFalse(AdbIntegrationUiState.PairingPending.canRequestConsent())
+        assertTrue(AdbIntegrationUiState.PairingPending.canRevoke())
+        val consented = AdbIntegrationUiState.ConsentedVerified(
+            consentedPermissions = setOf("android.permission.READ_LOGS"),
+            expiresAtMillis = 123L,
+        )
+        assertTrue(consented.canRevoke())
+        assertTrue(consented.canReturnToClassic())
+        assertFalse(consented.canRequestConsent())
+    }
+
+    @Test
+    fun adbUnavailableReasonIsClosedAndLabelled() {
+        val state = AdbIntegrationUiState.Unavailable(
+            AdbUnavailableReason.CONSENT_EXPIRED,
+        )
+        assertFalse(state.canRequestConsent())
+        assertTrue(adbUnavailableLabel(state.reason).isNotBlank())
     }
 }

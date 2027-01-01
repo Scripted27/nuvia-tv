@@ -56,7 +56,17 @@ private fun LiveHiddenPreview() {
 private fun LiveSelectorPreview() {
     EngineTheme(tokens = DesignTokens()) {
         LiveSection(
-            state = resolveLiveUiState(simulatedCapabilities()),
+            state = resolveLiveUiState(
+                simulatedCapabilities(),
+                sourceLabels = mapOf(
+                    "sim-hdmi" to LiveSourceUi(
+                        simulatedCapabilities().let {
+                            (it.discovery as InputDiscovery.Ready).inputs.first()
+                        },
+                        label = "HDMI 1 simulé",
+                    ),
+                ),
+            ),
         )
     }
 }
@@ -92,6 +102,19 @@ private fun LiveDisconnectedPreview() {
                 session = LiveSessionState.Disconnected("sim-hdmi"),
             ),
             onRetry = {},
+        )
+    }
+}
+
+@Preview(name = "Live contenu bloqué — données simulées", widthDp = 1920, heightDp = 700)
+@Composable
+private fun LiveBlockedPreview() {
+    EngineTheme(tokens = DesignTokens()) {
+        LiveSection(
+            state = resolveLiveUiState(
+                simulatedCapabilities(),
+                session = LiveSessionState.Blocked("sim-hdmi"),
+            ),
         )
     }
 }

@@ -134,3 +134,30 @@ class HomeStateTest {
         )
     }
 }
+
+class HomeLiveAlignmentTest {
+    @Test fun liveDisappearanceRestoresFavoritesNeighbor() {
+        assertEquals(
+            HomeSection.FAVORITES,
+            homeFocusNeighborAfterLiveGone(
+                listOf(HomeSection.HERO, HomeSection.LIVE, HomeSection.FAVORITES),
+                listOf(HomeSection.HERO, HomeSection.FAVORITES),
+            ),
+        )
+    }
+
+    @Test fun noLiveTransitionNoFocusNeighbor() {
+        assertNull(
+            homeFocusNeighborAfterLiveGone(
+                listOf(HomeSection.HERO, HomeSection.FAVORITES),
+                listOf(HomeSection.HERO, HomeSection.FAVORITES),
+            ),
+        )
+        assertNull(
+            homeFocusNeighborAfterLiveGone(
+                listOf(HomeSection.HERO, HomeSection.FAVORITES),
+                listOf(HomeSection.HERO, HomeSection.LIVE, HomeSection.FAVORITES),
+            ),
+        )
+    }
+}

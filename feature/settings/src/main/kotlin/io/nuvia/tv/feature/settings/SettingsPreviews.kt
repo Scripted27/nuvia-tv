@@ -53,9 +53,27 @@ private fun SettingsPreview() {
                 settings = setOf(SettingsKind.OEM_IMAGE, SettingsKind.SOURCES),
                 extendedDiagnostics = CapabilityStatus.AVAILABLE,
             ),
+            manufacturerEntries = listOf(
+                ManufacturerSettingsUi(
+                    id = "sim-sources",
+                    kind = SettingsKind.SOURCES,
+                    quality = ManufacturerSettingsQuality.SPECIFIC,
+                    offerable = true,
+                ),
+                ManufacturerSettingsUi(
+                    id = "sim-image",
+                    kind = SettingsKind.OEM_IMAGE,
+                    quality = ManufacturerSettingsQuality.GENERIC_FALLBACK,
+                    offerable = true,
+                ),
+            ),
             diagnosticsState = DiagnosticsUiState.ReadyToShare(
-                previewLines = listOf("Événement simulé, preview uniquement."),
-                eventCount = 1,
+                preview = DiagnosticsPreviewUi(
+                    eventCount = 1,
+                    errorCount = 0,
+                    includedSections = listOf("appareil anonymisé"),
+                    previewLines = listOf("Événement simulé, preview uniquement."),
+                ),
             ),
             adbState = AdbIntegrationUiState.OfferedOptional,
             updateState = UpdateUiState.Available(

@@ -99,3 +99,18 @@ fun homeSections(capabilities: DeviceCapabilities): List<HomeSection> =
     } else {
         listOf(HomeSection.HERO, HomeSection.FAVORITES)
     }
+
+/**
+ * Voisin stable quand la section Live disparaît pendant la navigation
+ * (capacité retirée) : le focus revient aux favoris, jamais perdu.
+ * `null` si Live n'a pas disparu.
+ */
+fun homeFocusNeighborAfterLiveGone(
+    previous: List<HomeSection>,
+    current: List<HomeSection>,
+): HomeSection? =
+    if (HomeSection.LIVE in previous && HomeSection.LIVE !in current) {
+        HomeSection.FAVORITES
+    } else {
+        null
+    }
