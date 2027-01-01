@@ -132,6 +132,16 @@ class RemoteKeyRepeatGuard {
     fun onKeyUp(key: String) {
         pressed.remove(key)
     }
+
+    /**
+     * Réarmement après perte du KeyUp (lancement d'application,
+     * changement de fenêtre) : sans lui, la touche resterait
+     * « enfoncée » pour toujours et Back/Menu deviendraient morts.
+     * À appeler quand l'écran regagne le focus.
+     */
+    fun reset() {
+        pressed.clear()
+    }
 }
 
 /** Libellé de type d'entrée, seulement si la plateforme l'a réellement fourni. */
@@ -193,3 +203,32 @@ fun homeBackdropTokens(
  */
 fun homeRowContentPaddingDp(currentDp: Int, haloWidthDp: Float): Int =
     maxOf(currentDp, kotlin.math.ceil(haloWidthDp).toInt())
+
+/** Cible D-pad Haut depuis les favoris (NUV-AMA-005 lot A). */
+enum class HomeUpTarget { LIVE_SECTION, HEADER }
+
+/**
+ * Haut depuis un favori : la section Live si elle est réellement
+ * affichée, sinon l'en-tête (Applications/Réglages). Jamais le héros
+ * (non focalisable) ni le vide au-dessus de la rangée défilée.
+ */
+fun homeUpTargetFromFavorites(liveVisible: Boolean): HomeUpTarget =
+    if (liveVisible) HomeUpTarget.LIVE_SECTION else HomeUpTarget.HEADER
+
+/**
+ * Index de restauration après suppression de l'élément focalisé
+ * (dernier favori retiré ou désinstallé pendant la navigation) :
+ * le voisin qui a pris sa place, sinon le nouveau dernier, sinon
+ * `null` (plus aucun favori : repli en-tête chez l'appelant).
+ */
+fun homeFocusIndexAfterRemoval(
+    keysBefore: List<String>,
+    removedKey: String?,
+    keysAfter: List<String>,
+): Int? {
+    if (keysAfter.isEmpty() || removedKey == null) return null
+    if (removedKey in keysAfter) return null
+    val before = keysBefore.indexOf(removedKey)
+    if (before < 0) return null
+    return before.coerceAtMost(keysAfter.lastIndex)
+}

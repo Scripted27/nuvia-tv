@@ -26,6 +26,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -116,6 +119,10 @@ fun HomeScreen(
     // jamais d'écran sans cible D-pad, jamais deux demandes rivales.
     val initialFocusTarget = homeInitialFocusTarget(state, requestInitialFocus)
     val backGuard = remember { RemoteKeyRepeatGuard() }
+    // Cibles explicites de la remontée D-pad depuis les favoris.
+    val applicationsFocusRequester = remember { FocusRequester() }
+    val settingsFocusRequester = remember { FocusRequester() }
+    val liveVisible = HomeSection.LIVE in homeSections(capabilities)
     val measuredCaps = rememberEngineRenderCapabilities()
     val renderCaps = renderCapabilities ?: measuredCaps
     val resolvedProfile = (renderProfile ?: EnginePremium.renderProfile())
@@ -131,6 +138,8 @@ fun HomeScreen(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
+            // KeyUp perdu (lancement d'app) : réarmer au retour du focus.
+            .onFocusChanged { if (it.hasFocus) backGuard.reset() }
             .onPreviewKeyEvent { event ->
                 if (event.key == Key.Back || event.key == Key.Escape) {
                     when (event.type) {
@@ -174,6 +183,7 @@ fun HomeScreen(
                 EngineButton(
                     label = "Applications",
                     onClick = onOpenApps,
+                    modifier = Modifier.focusRequester(applicationsFocusRequester),
                     focusTokens = focusTokens.copy(
                         requestInitialFocus =
                             initialFocusTarget == HomeInitialFocusTarget.HEADER,
@@ -184,6 +194,7 @@ fun HomeScreen(
                     label = "Réglages",
                     onClick = onOpenSettings,
                     focusTokens = focusTokens,
+                    modifier = Modifier.focusRequester(settingsFocusRequester),
                 )
             }
             Spacer(Modifier.height(16.dp))
@@ -205,7 +216,7 @@ fun HomeScreen(
             // focus voisin reste portée par la section Live/hôte
             // (onFocusRestore), le contenu sortant n'est pas réarmé.
             EngineAnimatedVisibility(
-                visible = HomeSection.LIVE in homeSections(capabilities),
+                visible = liveVisible,
                 tokens = transitionTokens.resolve(resolvedProfile.reduceMotion),
             ) {
                 Column {
@@ -271,6 +282,15 @@ fun HomeScreen(
                             haloWidthDp = resolvedProfile.focus.haloWidthDp,
                             rememberedKey = rememberedFavoriteKey,
                             rememberedIndex = rememberedFavoriteIndex,
+                            upFocusRequester = if (
+                                homeUpTargetFromFavorites(liveVisible) ==
+                                HomeUpTarget.HEADER
+                            ) {
+                                applicationsFocusRequester
+                            } else {
+                                null
+                            },
+                            emptyFocusRequester = applicationsFocusRequester,
                             onAppClick = onAppClick,
                             appArtwork = appArtwork,
                         )
@@ -292,6 +312,10 @@ private fun FavoritesRow(
     haloWidthDp: Float = 6f,
     rememberedKey: String?,
     rememberedIndex: Int,
+    /** Haut D-pad sans Live : en-tête. Avec Live : recherche spatiale. */
+    upFocusRequester: FocusRequester? = null,
+    /** Repli quand le dernier favori focalisé disparaît. */
+    emptyFocusRequester: FocusRequester? = null,
     onAppClick: (LauncherApp) -> Unit,
     appArtwork: @Composable (LauncherApp, Modifier) -> Unit,
 ) {
@@ -302,6 +326,23 @@ private fun FavoritesRow(
     // callback catalogue) ne réarme ni focus ni défilement.
     var initialIndex by remember { mutableStateOf<Int?>(null) }
     var initialFocusDone by remember { mutableStateOf(false) }
+    var focusedKey by remember { mutableStateOf<String?>(null) }
+    var previousKeys by remember { mutableStateOf<List<String>>(emptyList()) }
+    val cardFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    // Suppression du favori focalisé (dernier compris) : restaurer
+    // chez le voisin, ou à l'en-tête s'il n'en reste aucun. Sans
+    // cela le focus tombe dans le vide et la télécommande est morte.
+    LaunchedEffect(favorites) {
+        val keys = favorites.map { it.stableKey() }
+        val neighbor = homeFocusIndexAfterRemoval(previousKeys, focusedKey, keys)
+        if (neighbor != null) {
+            listState.scrollToItem(neighbor)
+            cardFocusRequesters[keys[neighbor]]?.requestFocus()
+        } else if (keys.isEmpty() && focusedKey != null) {
+            emptyFocusRequester?.requestFocus()
+        }
+        previousKeys = keys
+    }
     LaunchedEffect(Unit) {
         val keys = favorites.map { it.stableKey() }
         val index = restoreFocusIndex(keys, rememberedKey, rememberedIndex) ?: 0
@@ -333,9 +374,25 @@ private fun FavoritesRow(
                     requestInitialFocus = requestInitialFocus &&
                         index == initialIndex && !initialFocusDone,
                 ),
-                modifier = Modifier.onFocusChanged { focusState ->
-                    if (focusState.isFocused) initialFocusDone = true
-                },
+                modifier = Modifier
+                    .focusRequester(
+                        cardFocusRequesters.getOrPut(app.stableKey()) {
+                            FocusRequester()
+                        },
+                    )
+                    .then(
+                        if (upFocusRequester != null) {
+                            Modifier.focusProperties { up = upFocusRequester }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .onFocusChanged { focusState ->
+                        if (focusState.isFocused) {
+                            initialFocusDone = true
+                            focusedKey = app.stableKey()
+                        }
+                    },
             ) {
                 appArtwork(app, Modifier.fillMaxSize())
             }

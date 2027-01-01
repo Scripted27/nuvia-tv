@@ -272,4 +272,41 @@ class HomeAma004Test {
         assertEquals(12, homeRowContentPaddingDp(12, 0f))
     }
 
+
+    @Test fun upFromFavoritesTargetsHeaderWithoutLive() {
+        assertEquals(HomeUpTarget.HEADER, homeUpTargetFromFavorites(false))
+        assertEquals(HomeUpTarget.LIVE_SECTION, homeUpTargetFromFavorites(true))
+    }
+
+    @Test fun focusAfterLastFavoriteRemovalFallsBackToHeader() {
+        assertEquals(
+            null,
+            homeFocusIndexAfterRemoval(listOf("a"), "a", emptyList()),
+        )
+        assertEquals(
+            1,
+            homeFocusIndexAfterRemoval(
+                listOf("a", "b", "c"), "c", listOf("a", "b"),
+            ),
+        )
+        assertEquals(
+            1,
+            homeFocusIndexAfterRemoval(
+                listOf("a", "b", "c"), "b", listOf("a", "c"),
+            ),
+        )
+        assertEquals(
+            null,
+            homeFocusIndexAfterRemoval(listOf("a", "b"), "a", listOf("a", "b")),
+        )
+    }
+
+    @Test fun keyGuardRearmsAfterLostKeyUp() {
+        val guard = RemoteKeyRepeatGuard()
+        assertTrue(guard.onKeyDown("back"))
+        assertFalse(guard.onKeyDown("back"))
+        // KeyUp perdu (lancement d'app) puis retour du focus.
+        guard.reset()
+        assertTrue(guard.onKeyDown("back"))
+    }
 }

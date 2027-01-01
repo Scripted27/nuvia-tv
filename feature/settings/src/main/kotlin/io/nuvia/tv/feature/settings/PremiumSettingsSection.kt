@@ -216,6 +216,7 @@ private fun RenderProfileTile(
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val centerGuard = remember { RemoteKeyRepeatGuard() }
     EngineFocusFrame(focused = focused, tokens = resolvedProfile.focus, modifier = modifier) {
         Box(
             modifier = Modifier.fillMaxWidth()
@@ -228,11 +229,25 @@ private fun RenderProfileTile(
                 )
                 .onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown &&
-                        (event.key == Key.DirectionCenter || event.key == Key.Enter)
+                    // Appui long OK : une seule sélection. KeyDown
+                    // répété filtré, KeyUp consommé pour ne pas
+                    // redéclencher le clickable (double action).
+                    if (event.key == Key.DirectionCenter ||
+                        event.key == Key.Enter
                     ) {
-                        onSelect()
-                        true
+                        when (event.type) {
+                            KeyEventType.KeyDown -> {
+                                if (centerGuard.onKeyDown("center")) {
+                                    onSelect()
+                                }
+                                true
+                            }
+                            KeyEventType.KeyUp -> {
+                                centerGuard.onKeyUp("center")
+                                true
+                            }
+                            else -> false
+                        }
                     } else {
                         false
                     }
