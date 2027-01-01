@@ -22,7 +22,7 @@ class DiagnosticHardeningTest {
         assertFalse(DiagnosticHardening.exportMatchesPreview(p, listOf("a")))
     }
     @Test fun readLogsNeverFromSystemStatus() {
-        assertEquals(LogcatAccess.OWN_PROCESS, DiagnosticHardening.logcatAccess(false))
-        assertEquals(LogcatAccess.FULL_WITH_PERMISSION, DiagnosticHardening.logcatAccess(true))
+        assertEquals(LogcatAccess.OWN_PROCESS, DiagnosticHardening.logcatAccess({ false }))
+        assertEquals(LogcatAccess.FULL_WITH_PERMISSION, DiagnosticHardening.logcatAccess({ true }))
     }
 }
