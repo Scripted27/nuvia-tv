@@ -28,15 +28,6 @@ internal fun decodeAppId(raw: String): AppId? {
     return AppId(packageName = packageName, activityName = activityName)
 }
 
-data class LauncherPreferences(
-    val favourites: Set<AppId> = emptySet(),
-    /** User order of favourites, most significant first. */
-    val favouriteOrder: List<AppId> = emptyList(),
-    /** Opaque theme identifier owned by the design engine contract. */
-    val themeId: String? = null,
-    val lastLaunched: AppId? = null,
-)
-
 /**
  * Preferences and favourites persistence, fully local and offline.
  * A corrupted store degrades to defaults instead of crashing the launcher;
@@ -105,6 +96,26 @@ class LauncherPreferencesRepository(
             val kept = current.filter { raw ->
                 decodeAppId(raw)?.packageName in installedPackages
             }.toSet()
+            removed = current.size - kept.size
+            prefs[KEY_FAVOURITES] = kept
+            prefs[KEY_FAVOURITE_ORDER] = prefs[KEY_FAVOURITE_ORDER]
+                ?.split(SEPARATOR)?.filter { it in kept }?.joinToString(SEPARATOR).orEmpty()
+        }
+        return removed
+    }
+
+    /**
+     * Drop favourites whose exact package+activity identity is absent from a
+     * *fresh, successful* catalogue (uninstalled app, or activity renamed by
+     * an update). Never call this with a cached/partial catalogue: absence
+     * there proves nothing and would erase valid favourites. Returns how
+     * many were removed. Order, theme and last launch are untouched.
+     */
+    suspend fun pruneFavouritesToCatalogue(catalogueIds: Set<AppId>): Int {
+        var removed = 0
+        dataStore.edit { prefs ->
+            val current = prefs[KEY_FAVOURITES].orEmpty()
+            val kept = current.filter { raw -> decodeAppId(raw) in catalogueIds }.toSet()
             removed = current.size - kept.size
             prefs[KEY_FAVOURITES] = kept
             prefs[KEY_FAVOURITE_ORDER] = prefs[KEY_FAVOURITE_ORDER]

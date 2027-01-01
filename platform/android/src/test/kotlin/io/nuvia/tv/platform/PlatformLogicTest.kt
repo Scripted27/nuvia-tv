@@ -81,3 +81,43 @@ class PlatformLogicTest {
         assertNull(packageChangeKind(null, false))
     }
 }
+
+class LauncherAppAdapterTest {
+    private fun app(pkg: String, act: String, label: String, tv: Boolean) =
+        DiscoveredApp(AppId(pkg, act), label, tv)
+
+    @Test fun adapterRoundTripsWithoutLoss() {
+        val discovered = listOf(
+            app("a.app", "a.Main", "Alpha", tv = true),
+            app("b.app", "b.Main", "Beta", tv = false),
+        )
+        val entries = discovered.toCatalogEntries(LauncherPreferences())
+        // The common contract alone would drop isTvApp; the entry keeps it.
+        assertEquals(discovered, entries.map { it.toDiscoveredApp() })
+        assertEquals(listOf(true, false), entries.map { it.isTvApp })
+        assertEquals(discovered.map { it.toLauncherApp() }, entries.map { it.app })
+    }
+
+    @Test fun favouritesKeepStableIdentityAndOrder() {
+        val alpha = app("a.app", "a.Main", "Alpha", tv = true)
+        val beta = app("b.app", "b.Main", "Beta", tv = true)
+        val gamma = app("c.app", "c.Main", "Gamma", tv = false)
+        val prefs = LauncherPreferences(
+            favourites = setOf(alpha.id, gamma.id),
+            favouriteOrder = listOf(gamma.id, alpha.id),
+        )
+        val entries = listOf(alpha, beta, gamma).toCatalogEntries(prefs)
+        assertEquals(listOf(gamma.id, alpha.id, beta.id), entries.map { it.app.id })
+        assertEquals(listOf(0, 1, null), entries.map { it.favouriteRank })
+
+        // Same package+activity, new label after an update: still favourite.
+        val renamed = alpha.copy(label = "Alpha 2")
+        val after = listOf(renamed, beta, gamma).toCatalogEntries(prefs)
+        assertTrue(after.first { it.app.id == alpha.id }.isFavourite)
+
+        // Renamed activity = different identity, never silently merged.
+        val moved = app("a.app", "a.NewMain", "Alpha", tv = true)
+        val movedEntries = listOf(moved, beta, gamma).toCatalogEntries(prefs)
+        assertTrue(!movedEntries.first { it.app.id == moved.id }.isFavourite)
+    }
+}

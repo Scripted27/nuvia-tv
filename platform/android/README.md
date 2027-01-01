@@ -59,3 +59,64 @@ OEM, aucune permission.
   datastore-preferences 1.1.7, kotlinx-coroutines-android 1.9.0,
   androidx.test.ext:junit 1.2.1, androidx.test:runner 1.6.2 ;
   compileSdk/targetSdk 36, minSdk 24 dans les modules.
+
+## Intégration (mode intégration, après NUV-NOI-001)
+
+### Adaptateur sans perte DiscoveredApp -> LauncherApp (Amande)
+`LauncherApp` (core:model) ne porte que identité + label : un
+`map { it.toLauncherApp() }` perdrait `isTvApp`. L'adaptateur Noisette
+`LauncherCatalogEntry` (platform:android, aucun changement core:model)
+porte le contrat commun **et** `isTvApp`, l'état favori et son rang :
+`discovered.toCatalogEntries(preferences)`, retour exact par
+`entry.toDiscoveredApp()`. Favoris d'abord dans l'ordre stocké, puis le
+reste en ordre de découverte. Identité stable = package + activité :
+label/icône/version peuvent changer sans perdre le favori ; une activité
+renommée est une autre identité, jamais fusionnée en silence.
+
+### InstalledAppInfoProvider — usage par Lumo (feature:updates)
+Lecture seule, aucune permission, aucune installation depuis ce module :
+```kotlin
+val provider: InstalledAppInfoProvider = AndroidInstalledAppInfoProvider(context)
+val installed = provider.ownAppInfo()          // null si absent (utilisateur courant)
+val newer = installed != null && release.versionCode > installed.versionCode
+val sameSigner = installed?.signingCertificateSha256?.contains(release.certSha256) == true
+val mayRequest = provider.canRequestPackageInstalls() // simple requête, ne déclare rien
+```
+- `versionCode` est un `Long` (longVersionCode API 28+, élargi avant).
+- `signingCertificateSha256` : empreintes SHA-256 hex minuscules des
+  certificats de signature **installés** (historique complet si un seul
+  signataire, signataires actuels si plusieurs). À comparer à l'empreinte
+  attendue de la release avant tout téléchargement/installation.
+- `canRequestPackageInstalls()` répond sans déclarer
+  `REQUEST_INSTALL_PACKAGES` ; déclarer cette permission et installer via
+  PackageInstaller restent feature:updates + décision architecte/propriétaire.
+- Appeler hors thread principal (requêtes PackageManager), traiter `null`
+  comme « non installé pour l'utilisateur courant », jamais comme version 0.
+
+### Retour au launcher et rafraîchissement après installation
+L'hôte rafraîchit le catalogue : à la création, à chaque `onResume`
+(retour d'un flux d'installation/mise à jour système), à la re-livraison
+HOME (`onNewIntent`) et sur chaque broadcast package collecté pendant
+qu'il est démarré (`packageChanges()` : ADDED/REMOVED/CHANGED/REPLACED).
+Un rafraîchissement frais réussi met à jour le cache hors ligne et élague
+les favoris dont l'identité exacte package+activité a disparu
+(`pruneFavouritesToCatalogue`). Jamais d'élagage depuis le cache : une
+absence en cache ne prouve rien. Échec de découverte = catalogue en cache
+affiché, ou `Unavailable` si rien n'a jamais été mis en cache.
+
+### Survie des favoris/ordre/préférences au remplacement de l'APK
+Les données vivent dans le DataStore privé de l'application
+(`launcher_preferences`). Android conserve normalement les données lors
+d'un remplacement **même package + signature compatible + versionCode
+non inférieur**, pour le même utilisateur : favoris, ordre, thème et
+dernier lancement sont alors relus tels quels (prouvé côté couche données
+par les tests de recréation de repository, JVM et instrumentés).
+Ce n'est **pas** garanti dans tous les scénarios, et rien ici ne le
+suppose : désinstallation préalable, effacement des données, changement
+de signature (installation refusée ou données perdues selon le parcours),
+changement d'utilisateur/profil, ou restauration incomplète peuvent les
+perdre. Aucune sauvegarde externe n'est inventée : si le propriétaire veut
+une survie au-delà, c'est une décision d'architecte (export/restauration).
+Après remplacement, le premier rafraîchissement frais réconcilie les
+favoris avec le catalogue réel (identités disparues élaguées, ordre des
+survivants inchangé).

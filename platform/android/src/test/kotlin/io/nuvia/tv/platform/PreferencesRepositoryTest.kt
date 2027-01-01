@@ -83,3 +83,47 @@ class PreferencesRepositoryTest {
         assertEquals("Beta with tabs", loaded[1].label)
     }
 }
+
+class FavouriteIdentityPruneTest {
+    private val alpha = AppId("a.app", "a.Main")
+    private val beta = AppId("b.app", "b.Main")
+
+    @Test fun pruneToCatalogueUsesExactPackagePlusActivity() = runBlocking {
+        val store = FakeDataStore()
+        val repo = LauncherPreferencesRepository(store)
+        repo.setFavourite(alpha, true)
+        repo.setFavourite(beta, true)
+        repo.setFavouriteOrder(listOf(beta, alpha))
+        repo.setThemeId("theme-1")
+
+        // Update renamed alpha's activity: exact identity gone, beta kept,
+        // order of survivors and theme untouched.
+        val removed = repo.pruneFavouritesToCatalogue(
+            setOf(AppId("a.app", "a.NewMain"), beta),
+        )
+        assertEquals(1, removed)
+        val prefs = repo.preferences.first()
+        assertEquals(setOf(beta), prefs.favourites)
+        assertEquals(listOf(beta), prefs.favouriteOrder)
+        assertEquals("theme-1", prefs.themeId)
+    }
+
+    @Test fun preferencesSurviveRepositoryRecreationOnSameStore() = runBlocking {
+        // Same underlying store, new repository instance: this is the data
+        // layer half of "APK replaced, data kept". Whether Android keeps the
+        // data at all depends on signature/package/user, see README.
+        val store = FakeDataStore()
+        LauncherPreferencesRepository(store).apply {
+            setFavourite(alpha, true)
+            setFavourite(beta, true)
+            setFavouriteOrder(listOf(beta, alpha))
+            setThemeId("theme-2")
+            recordLaunch(beta)
+        }
+        val prefs = LauncherPreferencesRepository(store).preferences.first()
+        assertEquals(setOf(alpha, beta), prefs.favourites)
+        assertEquals(listOf(beta, alpha), prefs.favouriteOrder)
+        assertEquals("theme-2", prefs.themeId)
+        assertEquals(beta, prefs.lastLaunched)
+    }
+}

@@ -76,6 +76,19 @@ class AndroidAppCatalog(
         )
     }
 
+    /**
+     * Rich offline-first snapshot: same contract as [snapshotWithCache] but
+     * keeps [DiscoveredApp.isTvApp], so no consumer has to reconstruct it.
+     * Returns null only when discovery failed and nothing was ever cached.
+     */
+    suspend fun discoveredWithCache(cache: CatalogCache): List<DiscoveredApp>? {
+        val fresh = discovered()
+        return fresh.fold(
+            onSuccess = { apps -> cache.store(apps); apps },
+            onFailure = { cache.load().takeIf { it.isNotEmpty() } },
+        )
+    }
+
     /** Icon for one entry point, or null when the package vanished meanwhile. */
     suspend fun loadIcon(id: AppId): Drawable? = withContext(ioDispatcher) {
         runCatching {

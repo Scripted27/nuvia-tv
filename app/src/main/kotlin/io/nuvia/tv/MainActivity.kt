@@ -8,10 +8,10 @@ import android.widget.ArrayAdapter
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
-import io.nuvia.tv.model.CatalogSnapshot
 import io.nuvia.tv.model.LaunchResult
 import io.nuvia.tv.platform.AndroidAppLauncher
-import io.nuvia.tv.platform.DiscoveredApp
+import io.nuvia.tv.platform.LauncherCatalogEntry
+import io.nuvia.tv.platform.toCatalogEntries
 import io.nuvia.tv.platform.packageChanges
 import io.nuvia.tv.platform.platformCapabilities
 import kotlinx.coroutines.CoroutineScope
@@ -43,7 +43,7 @@ class MainActivity : Activity() {
     private var packageJob: Job? = null
     private lateinit var listView: ListView
     private lateinit var statusView: TextView
-    private var apps: List<DiscoveredApp> = emptyList()
+    private var apps: List<LauncherCatalogEntry> = emptyList()
 
     private val app: NuviaApplication get() = application as NuviaApplication
 
@@ -102,21 +102,35 @@ class MainActivity : Activity() {
 
     private fun refresh() {
         scope.launch {
+            val prefs = app.preferences.preferences.first()
             // Offline first: show the persisted catalogue immediately.
             val cached = withContext(Dispatchers.IO) { app.catalogCache.load() }
-            if (cached.isNotEmpty() && apps.isEmpty()) show(cached)
-            when (val snapshot = app.catalog.snapshotWithCache(app.catalogCache)) {
-                is CatalogSnapshot.Ready -> {
-                    val discovered = app.catalog.discovered().getOrDefault(emptyList())
-                    show(discovered.ifEmpty {
-                        snapshot.apps.map { DiscoveredApp(it.id, it.label, isTvApp = false) }
-                    })
-                }
-                is CatalogSnapshot.Unavailable -> {
-                    if (apps.isEmpty()) showStatus(getString(R.string.catalog_unavailable))
-                }
-                CatalogSnapshot.Loading -> Unit
-            }
+            if (cached.isNotEmpty() && apps.isEmpty()) show(cached.toCatalogEntries(prefs))
+            // Fresh discovery is the only proof that an identity vanished:
+            // prune favourites against it, never against the cache. This runs
+            // on create, on resume (return from an install/update flow) and on
+            // every package broadcast while started, so the catalogue and the
+            // favourites are current when the user comes back to the launcher.
+            app.catalog.discovered().fold(
+                onSuccess = { discovered ->
+                    app.catalogCache.store(discovered)
+                    app.preferences.pruneFavouritesToCatalogue(
+                        discovered.map { it.id }.toSet(),
+                    )
+                    val freshPrefs = app.preferences.preferences.first()
+                    show(discovered.toCatalogEntries(freshPrefs))
+                },
+                onFailure = {
+                    if (apps.isEmpty()) {
+                        val fallback = app.catalog.discoveredWithCache(app.catalogCache)
+                        if (fallback.isNullOrEmpty()) {
+                            showStatus(getString(R.string.catalog_unavailable))
+                        } else {
+                            show(fallback.toCatalogEntries(prefs))
+                        }
+                    }
+                },
+            )
             val capabilities = platformCapabilities()
             if (!capabilities.homeRoleHeld && capabilities.homeRoleAvailable) {
                 // Informational only here; the settings flow asks the system.
@@ -124,7 +138,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun show(discovered: List<DiscoveredApp>) {
+    private fun show(discovered: List<LauncherCatalogEntry>) {
         apps = discovered
         if (discovered.isEmpty()) {
             showStatus(getString(R.string.catalog_empty))
@@ -134,7 +148,10 @@ class MainActivity : Activity() {
         listView.adapter = ArrayAdapter(
             this,
             android.R.layout.simple_list_item_1,
-            discovered.map { if (it.isTvApp) it.label else "${it.label}  (mobile)" },
+            discovered.map { entry ->
+                val star = if (entry.isFavourite) "★ " else ""
+                if (entry.isTvApp) star + entry.app.label else "$star${entry.app.label}  (mobile)"
+            },
         )
         listView.requestFocus()
     }
@@ -147,8 +164,8 @@ class MainActivity : Activity() {
     private fun launchAt(position: Int) {
         val target = apps.getOrNull(position) ?: return
         scope.launch {
-            when (AndroidAppLauncher(this@MainActivity).launch(target.id)) {
-                LaunchResult.Started -> app.preferences.recordLaunch(target.id)
+            when (AndroidAppLauncher(this@MainActivity).launch(target.app.id)) {
+                LaunchResult.Started -> app.preferences.recordLaunch(target.app.id)
                 LaunchResult.NotFound -> {
                     Toast.makeText(this@MainActivity, R.string.launch_failed, Toast.LENGTH_SHORT).show()
                     refresh()
@@ -163,7 +180,8 @@ class MainActivity : Activity() {
         val target = apps.getOrNull(position) ?: return
         scope.launch {
             val prefs = app.preferences.preferences.first()
-            app.preferences.setFavourite(target.id, target.id !in prefs.favourites)
+            app.preferences.setFavourite(target.app.id, target.app.id !in prefs.favourites)
+            refresh()
         }
     }
 }

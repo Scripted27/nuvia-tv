@@ -61,11 +61,58 @@ class AndroidPlatformInstrumentedTest {
         provider.canRequestPackageInstalls()
     }
 
+    /**
+     * Scenario 1 — data kept across process/repository recreation (the data
+     * half of an APK replacement with same package+signature): favourites,
+     * order and theme written by one instance are read back by a new one
+     * over the same on-device DataStore file.
+     */
     @Test fun preferencesSurviveRepositoryRecreation() = runBlocking {
-        val id = AppId("io.nuvia.test", "io.nuvia.test.Main")
-        LauncherPreferencesRepository(context).setFavourite(id, true)
+        val first = AppId("io.nuvia.test", "io.nuvia.test.Main")
+        val second = AppId("io.nuvia.test2", "io.nuvia.test2.Main")
+        val repo = LauncherPreferencesRepository(context)
+        repo.setFavourite(first, true)
+        repo.setFavourite(second, true)
+        repo.setFavouriteOrder(listOf(second, first))
+        repo.setThemeId("instrumented-theme")
         val prefs = LauncherPreferencesRepository(context).preferences.first()
-        assertTrue(id in prefs.favourites)
-        LauncherPreferencesRepository(context).setFavourite(id, false)
+        assertTrue(first in prefs.favourites && second in prefs.favourites)
+        assertEquals(
+            listOf(second, first),
+            prefs.favouriteOrder.filter { it == first || it == second },
+        )
+        assertEquals("instrumented-theme", prefs.themeId)
+        repo.setFavourite(first, false)
+        repo.setFavourite(second, false)
+        repo.setThemeId(null)
+    }
+
+    /**
+     * Scenario 2 — catalogue identity changed under the favourites (app
+     * updated, activity renamed): pruning against a fresh catalogue removes
+     * exactly the vanished package+activity identity and keeps the rest.
+     * A real install/uninstall cycle needs a second APK on the device and
+     * stays a manual/box proof, not faked here.
+     */
+    @Test fun pruneToCatalogueRemovesOnlyVanishedIdentity() = runBlocking {
+        val kept = AppId("io.nuvia.kept", "io.nuvia.kept.Main")
+        val renamed = AppId("io.nuvia.renamed", "io.nuvia.renamed.OldMain")
+        val repo = LauncherPreferencesRepository(context)
+        repo.setFavourite(kept, true)
+        repo.setFavourite(renamed, true)
+        val removed = repo.pruneFavouritesToCatalogue(
+            setOf(kept, AppId("io.nuvia.renamed", "io.nuvia.renamed.NewMain")),
+        )
+        assertEquals(1, removed)
+        val prefs = repo.preferences.first()
+        assertTrue(kept in prefs.favourites)
+        assertTrue(renamed !in prefs.favourites)
+        repo.setFavourite(kept, false)
+    }
+
+    @Test fun adapterEntriesRoundTripOnDeviceCatalogue() = runBlocking {
+        val discovered = AndroidAppCatalog(context).discovered().getOrThrow()
+        val entries = discovered.toCatalogEntries(LauncherPreferences())
+        assertEquals(discovered, entries.map { it.toDiscoveredApp() })
     }
 }
