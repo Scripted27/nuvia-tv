@@ -63,6 +63,7 @@ enum class ConsentRejection {
     EMPTY_SCOPE,
     PAIRING_NOT_CONFIRMED,
     ALREADY_REVOKED,
+    DURATION_TOO_LONG,
 }
 
 sealed interface ConsentDecision {
@@ -98,7 +99,10 @@ object ConsentPolicy {
             return ConsentDecision.Rejected(ConsentRejection.PAIRING_NOT_CONFIRMED)
         }
         if (permissions.isEmpty()) return ConsentDecision.Rejected(ConsentRejection.EMPTY_SCOPE)
-        val duration = requestedDurationMillis.coerceIn(1L, MAX_CONSENT_MILLIS)
+        if (requestedDurationMillis !in 1L..MAX_CONSENT_MILLIS) {
+            return ConsentDecision.Rejected(ConsentRejection.DURATION_TOO_LONG)
+        }
+        val duration = requestedDurationMillis
         return ConsentDecision.Accepted(
             ProvisioningConsent(
                 state = ConsentState.CONSENTED,
@@ -108,6 +112,38 @@ object ConsentPolicy {
             ),
         )
     }
+
+    private val operationAliases = mapOf(
+        "DETECT" to setOf("detect"),
+        "VERIFY_PERMISSIONS" to setOf("verify", "verify_permissions"),
+        "INSTALL_ASSISTED" to setOf("install", "install_assisted"),
+        "UPDATE_ASSISTED" to setOf("update", "update_assisted"),
+        "REVOKE" to setOf("revoke"),
+    )
+
+    /** Le périmètre doit couvrir explicitement l'opération demandée. */
+    fun scopeCoversOperation(scope: Collection<String>, operationName: String): Boolean {
+        val accepted = operationAliases[operationName.uppercase()] ?: emptySet()
+        return scope.any { it == operationName || it.lowercase() in accepted }
+    }
+
+    /** Validation complète du consentement lié : appareil, opération,
+     *  périmètre couvrant explicitement l'opération, expiration bornée
+     *  à 30 jours, révocation immédiate. Absent, expiré, révoqué ou
+     *  périmètre insuffisant : refusé. */
+    fun boundConsentValid(
+        consentDeviceId: String, expectedDeviceId: String,
+        consentOperationName: String, requestedOperationName: String,
+        scope: Collection<String>, grantedAtMillis: Long,
+        expiresAtMillis: Long, revoked: Boolean,
+        userAccepted: Boolean, nowMillis: Long,
+    ): Boolean =
+        userAccepted && !revoked &&
+            consentDeviceId.isNotBlank() && consentDeviceId == expectedDeviceId &&
+            consentOperationName == requestedOperationName &&
+            scopeCoversOperation(scope, requestedOperationName) &&
+            grantedAtMillis <= nowMillis && nowMillis < expiresAtMillis &&
+            expiresAtMillis - grantedAtMillis in 1L..MAX_CONSENT_MILLIS
 
     /** Révocation immédiate, toujours disponible, sans condition. */
     fun revoke(current: ProvisioningConsent): ProvisioningConsent =
