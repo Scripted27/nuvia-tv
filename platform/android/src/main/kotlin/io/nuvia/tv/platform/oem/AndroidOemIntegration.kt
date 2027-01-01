@@ -9,6 +9,20 @@ import android.content.pm.PackageManager
 import android.media.tv.TvInputManager
 import android.os.Build
 import android.provider.Settings
+import android.app.AlarmManager
+import android.app.AppOpsManager
+import android.content.pm.PackageInfo
+import android.hardware.display.DisplayManager
+import android.hardware.input.InputManager
+import android.hardware.usb.UsbManager
+import android.media.AudioManager
+import android.os.PowerManager
+import android.os.Process
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.CaptioningManager
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 
 /**
  * NUV-NOI-006 — Android implementation of the OEM integration seams.
@@ -112,12 +126,13 @@ class AndroidOemIntegration(
      * always refused, ADB state is UNKNOWN here (Lumo owns that probe;
      * absence of ADB never blocks the standard APK).
      */
-    fun capabilityStates(): List<OemCapabilityState> =
-        oemCapabilityMatrix.map { capability ->
+    fun capabilityStates(
+        previous: List<OemCapabilityState> = emptyList(),
+    ): List<OemCapabilityState> {
+        val before = previous.associateBy { it.capability.id }
+        return oemCapabilityMatrix.map { capability ->
             when (capability.access) {
-                OemAccessClass.NONE -> OemCapabilityState(
-                    capability, OemGrantState.GRANTED,
-                    "public API, no permission")
+                OemAccessClass.NONE -> noneState(capability)
                 OemAccessClass.PRIVILEGED_REFUSED -> OemCapabilityState(
                     capability, OemGrantState.DENIED,
                     "refused by policy, never requested")
@@ -128,13 +143,99 @@ class AndroidOemIntegration(
                     capability, OemGrantState.NOT_REQUESTED,
                     "per-session user consent, not held between sessions")
                 OemAccessClass.SPECIAL_ACCESS ->
-                    specialAccessState(capability)
+                    specialAccessState(capability, before[capability.id]?.state)
                 OemAccessClass.NORMAL, OemAccessClass.RUNTIME ->
-                    permissionState(capability)
+                    permissionState(capability, before[capability.id]?.state)
             }
         }
+    }
 
-    private fun permissionState(capability: OemCapability): OemCapabilityState {
+    /** Snapshot + typed diff for Lumo/Amande, from the latest read only. */
+    fun capabilitySnapshot(
+        previous: List<OemCapabilityState> = emptyList(),
+    ): OemCapabilitySnapshot =
+        capabilitySnapshot(previous, capabilityStates(previous))
+
+    /**
+     * Dynamic observation: re-reads the matrix, emits only when a state
+     * actually changes (grant, refusal, revocation, loss). Polling is
+     * the honest public-API mechanism here; no grant is ever cached.
+     */
+    fun observeCapabilityStates(
+        pollMillis: Long = 5_000,
+    ): Flow<OemCapabilitySnapshot> = flow {
+        var previous: List<OemCapabilityState> = emptyList()
+        while (true) {
+            val snapshot = capabilitySnapshot(previous)
+            if (previous.isEmpty() || snapshot.changes.isNotEmpty()) {
+                emit(snapshot)
+            }
+            previous = snapshot.states
+            delay(pollMillis)
+        }
+    }
+
+    /** Real probe for NONE rows: service/API presence, never assumed. */
+    private fun noneState(capability: OemCapability): OemCapabilityState {
+        fun ok(evidence: String) =
+            OemCapabilityState(capability, OemGrantState.GRANTED, evidence)
+        fun absent(evidence: String) =
+            OemCapabilityState(capability, OemGrantState.UNAVAILABLE, evidence)
+        return try {
+            when (capability.id) {
+                "sources.discover", "sources.preview" ->
+                    if (context.getSystemService(Context.TV_INPUT_SERVICE) != null)
+                        ok("TvInputManager service present")
+                    else absent("TvInputManager service absent; Live hidden")
+                "display.modes", "display.hdr" ->
+                    if (context.getSystemService(DisplayManager::class.java) != null)
+                        ok("DisplayManager present; modes/HDR read at use site")
+                    else absent("DisplayManager absent")
+                "audio.output", "audio.formats" ->
+                    if (context.getSystemService(AudioManager::class.java) != null)
+                        ok("AudioManager present; formats read at use site")
+                    else absent("AudioManager absent")
+                "energy.state" ->
+                    if (context.getSystemService(PowerManager::class.java) != null)
+                        ok("PowerManager present")
+                    else absent("PowerManager absent")
+                "peripherals.input" ->
+                    if (context.getSystemService(InputManager::class.java) != null)
+                        ok("InputManager present")
+                    else absent("InputManager absent")
+                "peripherals.usb" ->
+                    if (context.getSystemService(UsbManager::class.java) != null)
+                        ok("UsbManager present; per-device consent still required")
+                    else absent("UsbManager absent")
+                "accessibility.state" ->
+                    if (context.getSystemService(AccessibilityManager::class.java) != null)
+                        ok("AccessibilityManager present (read only)")
+                    else absent("AccessibilityManager absent")
+                "accessibility.captions" ->
+                    if (context.getSystemService(CaptioningManager::class.java) != null)
+                        ok("CaptioningManager present (read only)")
+                    else absent("CaptioningManager absent")
+                else -> ok("public API, no permission (${capability.id})")
+            }
+        } catch (e: RuntimeException) {
+            OemCapabilityState(capability, OemGrantState.UNKNOWN,
+                "probe failed: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private fun declaredPermissions(): Set<String> = try {
+        @Suppress("DEPRECATION")
+        val info: PackageInfo = context.packageManager
+            .getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+        info.requestedPermissions?.toSet() ?: emptySet()
+    } catch (e: RuntimeException) {
+        emptySet()
+    }
+
+    private fun permissionState(
+        capability: OemCapability,
+        previous: OemGrantState?,
+    ): OemCapabilityState {
         val permission = capability.permission
             ?: return OemCapabilityState(
                 capability, OemGrantState.UNKNOWN, "no permission name")
@@ -145,13 +246,18 @@ class AndroidOemIntegration(
             return OemCapabilityState(
                 capability, OemGrantState.UNKNOWN, "checkSelfPermission failed")
         }
+        val declared = permission in declaredPermissions()
         return OemCapabilityState(
             capability,
-            if (granted) OemGrantState.GRANTED else OemGrantState.DENIED,
-            "checkSelfPermission($permission)")
+            classifyPermissionState(declared, granted, previous),
+            "checkSelfPermission($permission), declared=$declared, " +
+                "previous=${previous ?: "none"}")
     }
 
-    private fun specialAccessState(capability: OemCapability): OemCapabilityState =
+    private fun specialAccessState(
+        capability: OemCapability,
+        previous: OemGrantState? = null,
+    ): OemCapabilityState =
         when (capability.id) {
             "overlay.draw" -> OemCapabilityState(
                 capability,
@@ -164,10 +270,98 @@ class AndroidOemIntegration(
                     OemGrantState.GRANTED else OemGrantState.DENIED,
                 "PackageManager.canRequestPackageInstalls (read only)")
             "home.role" -> homeRoleState(capability)
+            "usage.stats" -> usageStatsState(capability, previous)
+            "settings.write" -> OemCapabilityState(
+                capability,
+                if (Settings.System.canWrite(context)) OemGrantState.GRANTED
+                else OemGrantState.DENIED,
+                "Settings.System.canWrite (read only)")
+            "notifications.listener" -> notificationListenerState(capability)
+            "alarm.exact" -> exactAlarmState(capability)
+            "roles.other" -> otherRolesState(capability)
             else -> OemCapabilityState(
                 capability, OemGrantState.UNKNOWN,
                 "special access not probed by this module")
         }
+
+    private fun usageStatsState(
+        capability: OemCapability,
+        previous: OemGrantState?,
+    ): OemCapabilityState {
+        val appOps = context.getSystemService(AppOpsManager::class.java)
+            ?: return OemCapabilityState(
+                capability, OemGrantState.UNAVAILABLE, "AppOpsManager absent")
+        val mode = try {
+            @Suppress("DEPRECATION")
+            appOps.checkOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                Process.myUid(), context.packageName)
+        } catch (e: RuntimeException) {
+            return OemCapabilityState(
+                capability, OemGrantState.UNKNOWN, "AppOps check failed")
+        }
+        val granted = mode == AppOpsManager.MODE_ALLOWED
+        val declared = capability.permission in declaredPermissions()
+        return OemCapabilityState(
+            capability,
+            classifyPermissionState(declared, granted, previous),
+            "AppOps OPSTR_GET_USAGE_STATS mode=$mode, declared=$declared")
+    }
+
+    private fun notificationListenerState(
+        capability: OemCapability,
+    ): OemCapabilityState {
+        val enabled = try {
+            Settings.Secure.getString(
+                context.contentResolver, "enabled_notification_listeners")
+        } catch (e: RuntimeException) { null }
+        val held = enabled?.split(':')?.any {
+            it.startsWith(context.packageName + "/")
+        } == true
+        return OemCapabilityState(
+            capability,
+            if (held) OemGrantState.GRANTED else OemGrantState.DENIED,
+            "enabled_notification_listeners contains own package=$held")
+    }
+
+    private fun exactAlarmState(capability: OemCapability): OemCapabilityState {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return OemCapabilityState(
+                capability, OemGrantState.GRANTED,
+                "exact alarms unrestricted before API 31")
+        }
+        val alarm = context.getSystemService(AlarmManager::class.java)
+            ?: return OemCapabilityState(
+                capability, OemGrantState.UNAVAILABLE, "AlarmManager absent")
+        return OemCapabilityState(
+            capability,
+            if (alarm.canScheduleExactAlarms()) OemGrantState.GRANTED
+            else OemGrantState.DENIED,
+            "AlarmManager.canScheduleExactAlarms (read only)")
+    }
+
+    private fun otherRolesState(capability: OemCapability): OemCapabilityState {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return OemCapabilityState(
+                capability, OemGrantState.UNKNOWN,
+                "RoleManager unavailable before API 29")
+        }
+        val roleManager = context.getSystemService(RoleManager::class.java)
+            ?: return OemCapabilityState(
+                capability, OemGrantState.UNAVAILABLE, "RoleManager absent")
+        val available = listOf(
+            RoleManager.ROLE_BROWSER, RoleManager.ROLE_DIALER,
+            RoleManager.ROLE_SMS,
+        ).filter { role ->
+            try { roleManager.isRoleAvailable(role) }
+            catch (e: RuntimeException) { false }
+        }
+        return OemCapabilityState(
+            capability,
+            if (available.isEmpty()) OemGrantState.UNAVAILABLE
+            else OemGrantState.GRANTED,
+            "non-HOME roles available on device: $available (read only)")
+    }
 
     private fun homeRoleState(capability: OemCapability): OemCapabilityState {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
