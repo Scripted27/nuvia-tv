@@ -65,7 +65,22 @@ class DiagnosticsConsentInstrumentedTest {
                     consentScopes = scopes,
                     onConsentScopeChange = { id, granted ->
                         scopes = scopes.map {
-                            if (it.id == id) it.copy(granted = granted) else it
+                            if (it.id == id) {
+                            it.copy(
+                                granted = granted,
+                                status = if (granted) {
+                                    DiagnosticsConsentStatus.GRANTED
+                                } else {
+                                    DiagnosticsConsentStatus.REVOKED
+                                },
+                                grantedAtMillis =
+                                    System.currentTimeMillis() - 1_000,
+                                expiresAtMillis =
+                                    System.currentTimeMillis() + 86_400_000,
+                            )
+                        } else {
+                            it
+                        }
                         }
                     },
                     onExportRequest = { requests += it },

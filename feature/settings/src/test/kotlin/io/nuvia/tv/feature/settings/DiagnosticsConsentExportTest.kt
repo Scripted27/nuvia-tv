@@ -28,6 +28,8 @@ class DiagnosticsConsentExportTest {
         ),
     )
 
+    private val nowMillis = System.currentTimeMillis()
+
     private val grantedScopes = listOf(
         DiagnosticsConsentScopeUi(
             id = "diagnostics",
@@ -35,6 +37,9 @@ class DiagnosticsConsentExportTest {
             description = "Événements anonymisés relus avant export.",
             required = true,
             granted = true,
+            status = DiagnosticsConsentStatus.GRANTED,
+            grantedAtMillis = nowMillis - 1_000,
+            expiresAtMillis = nowMillis + 86_400_000,
         ),
     )
 
@@ -179,6 +184,168 @@ class DiagnosticsConsentExportTest {
         assertEquals(
             ready().preview.fingerprint(),
             ready(generation = 8).preview.fingerprint(),
+        )
+    }
+
+    @Test fun absentConsentScopesRefuseExport() {
+        val confirmed = confirmDiagnosticsPreview(ready())
+        assertFalse(diagnosticsConsentComplete(emptyList(), nowMillis))
+        assertNull(
+            armDiagnosticsExport(
+                confirmed,
+                DiagnosticsExportMethod.SAF_CREATE_DOCUMENT,
+                emptyList(),
+                nowMillis,
+            ),
+        )
+    }
+
+    @Test fun everyNonGrantedStatusRefusesExport() {
+        val confirmed = confirmDiagnosticsPreview(ready())
+        DiagnosticsConsentStatus.entries
+            .filter { it != DiagnosticsConsentStatus.GRANTED }
+            .forEach { status ->
+                val scopes = listOf(
+                    grantedScopes[0].copy(status = status),
+                )
+                assertFalse(
+                    diagnosticsConsentComplete(scopes, nowMillis),
+                    status.name,
+                )
+                assertNull(
+                    armDiagnosticsExport(
+                        confirmed,
+                        DiagnosticsExportMethod.SAF_CREATE_DOCUMENT,
+                        scopes,
+                        nowMillis,
+                    ),
+                    status.name,
+                )
+            }
+    }
+
+    @Test fun expiredCorruptAndOverlongConsentRefuseExport() {
+        val confirmed = confirmDiagnosticsPreview(ready())
+        val day = 86_400_000L
+        val invalid = listOf(
+            grantedScopes[0].copy(expiresAtMillis = nowMillis),
+            grantedScopes[0].copy(grantedAtMillis = null),
+            grantedScopes[0].copy(expiresAtMillis = null),
+            grantedScopes[0].copy(
+                grantedAtMillis = nowMillis + 1_000,
+                expiresAtMillis = nowMillis + day,
+            ),
+            grantedScopes[0].copy(
+                grantedAtMillis = nowMillis - 31 * day,
+                expiresAtMillis = nowMillis + day,
+            ),
+            grantedScopes[0].copy(
+                grantedAtMillis = nowMillis - 1_000,
+                expiresAtMillis = nowMillis - 2_000,
+            ),
+        )
+        invalid.forEach { scope ->
+            assertFalse(scope.isValidAt(nowMillis))
+            assertNull(
+                armDiagnosticsExport(
+                    confirmed,
+                    DiagnosticsExportMethod.SAF_CREATE_DOCUMENT,
+                    listOf(scope),
+                    nowMillis,
+                ),
+            )
+        }
+        // Exactement 30 jours : valide.
+        val exact = grantedScopes[0].copy(
+            grantedAtMillis = nowMillis - 30 * day + 1_000,
+            expiresAtMillis = nowMillis + 1_000,
+        )
+        assertTrue(exact.isValidAt(nowMillis))
+        // Consentement expiré entre armement et confirmation : refus.
+        val armed = armDiagnosticsExport(
+            confirmed,
+            DiagnosticsExportMethod.SAF_CREATE_DOCUMENT,
+            grantedScopes,
+            nowMillis,
+        )
+        assertNull(
+            confirmArmedDiagnosticsExport(
+                confirmed,
+                armed,
+                grantedScopes,
+                nowMillis + 2 * day,
+            ),
+        )
+    }
+
+    @Test fun snapshotIsImmutableAndFingerprintCoversUtf8Bytes() {
+        val lines = mutableListOf("événement anonymisé")
+        val confirmed = confirmDiagnosticsPreview(ready(lines = lines))
+        val armed = armDiagnosticsExport(
+            confirmed,
+            DiagnosticsExportMethod.FILE_PROVIDER_SHARE,
+            grantedScopes,
+            nowMillis,
+        )
+        assertTrue(armed != null)
+        val frozen = armed.snapshot.contentUtf8()
+        // Mutation de la source après armement : instantané intact,
+        // confirmation refusée car l'aperçu courant a changé.
+        lines += "ajout après coup"
+        assertTrue(frozen.contentEquals(armed.snapshot.contentUtf8()))
+        assertNull(
+            confirmArmedDiagnosticsExport(
+                confirmed,
+                armed,
+                grantedScopes,
+                nowMillis,
+            ),
+        )
+        // Mutation de la copie retournée : instantané intact.
+        frozen[0] = 0
+        assertFalse(frozen.contentEquals(armed.snapshot.contentUtf8()))
+        // Empreinte = SHA-256 des octets UTF-8 définitifs.
+        val expected = java.security.MessageDigest
+            .getInstance("SHA-256")
+            .digest(armed.snapshot.contentUtf8())
+            .joinToString("") { "%02x".format(it) }
+        assertEquals(expected, armed.snapshot.fingerprint)
+        assertTrue(armed.snapshot.verifyFingerprint(expected))
+        assertFalse(armed.snapshot.verifyFingerprint("0".repeat(64)))
+        // Aucun contenu dans la représentation textuelle.
+        assertFalse(armed.snapshot.toString().contains("événement"))
+    }
+
+    @Test fun confirmationCannotBeReusedForAnotherPreview() {
+        val confirmed = confirmDiagnosticsPreview(ready())
+        val armed = armDiagnosticsExport(
+            confirmed,
+            DiagnosticsExportMethod.SAF_CREATE_DOCUMENT,
+            grantedScopes,
+            nowMillis,
+        )
+        val other = confirmDiagnosticsPreview(
+            ready(lines = listOf("autre aperçu"), generation = 8),
+        )
+        assertNull(
+            confirmArmedDiagnosticsExport(
+                other,
+                armed,
+                grantedScopes,
+                nowMillis,
+            ),
+        )
+        val request = confirmArmedDiagnosticsExport(
+            confirmed,
+            armed,
+            grantedScopes,
+            nowMillis,
+        )
+        assertEquals(armed?.snapshot, request?.snapshot)
+        assertEquals(
+            (confirmed as DiagnosticsUiState.ReadyToShare)
+                .preview.snapshot().contentUtf8().toList(),
+            request?.snapshot?.contentUtf8()?.toList(),
         )
     }
 }

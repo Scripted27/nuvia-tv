@@ -120,8 +120,10 @@ fun SettingsScreen(
     /**
      * Périmètres de consentement projetés par l'hôte (politique
      * métier Lumo non intégrée au socle) et requête d'export liée
-     * à l'aperçu validé (NUV-AMA-006). Vides/null = comportement
-     * antérieur, aucun périmètre inventé par l'interface.
+     * à l'aperçu validé (NUV-AMA-006, arbitrage LUM-007).
+     * Vides/null = consentement absent ou exporteur lié absent :
+     * export refusé, aucun repli permissif, aucun périmètre
+     * inventé par l'interface.
      */
     diagnosticsConsentScopes: List<DiagnosticsConsentScopeUi> = emptyList(),
     onDiagnosticsConsentScopeChange: ((String, Boolean) -> Unit)? = null,
@@ -818,7 +820,7 @@ fun DiagnosticsSection(
                     Spacer(Modifier.height(10.dp))
                     EngineText(
                         "Consentement : ${scope.label} — " +
-                            if (scope.granted) "consenti" else "non consenti",
+                            diagnosticsConsentStatusLabel(scope.status),
                         style = MaterialTheme.typography.bodyLarge,
                     )
                     Spacer(Modifier.height(4.dp))
@@ -829,25 +831,53 @@ fun DiagnosticsSection(
                     if (onConsentScopeChange != null) {
                         Spacer(Modifier.height(6.dp))
                         EngineButton(
-                            label = if (scope.granted) {
+                            label = if (scope.status ==
+                                DiagnosticsConsentStatus.GRANTED
+                            ) {
                                 "Retirer : ${scope.label}"
                             } else {
                                 "Consentir : ${scope.label}"
                             },
                             onClick = {
-                                onConsentScopeChange(scope.id, !scope.granted)
+                                onConsentScopeChange(
+                                    scope.id,
+                                    scope.status !=
+                                        DiagnosticsConsentStatus.GRANTED,
+                                )
                             },
                             focusTokens = focusTokens,
                         )
+                    } else {
+                        Spacer(Modifier.height(6.dp))
+                        EngineText(
+                            "Consentement et révocation indisponibles " +
+                                "pour ce périmètre.",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                     }
                 }
-                val missingScopes = missingDiagnosticsConsentScopes(consentScopes)
-                if (missingScopes.isNotEmpty()) {
+                // Réévalué à chaque recomposition : expiration/révocation
+                // entre armement et confirmation doivent refuser.
+                val consentNowMillis = System.currentTimeMillis()
+                val missingScopes = missingDiagnosticsConsentScopes(
+                    consentScopes,
+                    consentNowMillis,
+                )
+                if (!diagnosticsConsentComplete(
+                        consentScopes,
+                        consentNowMillis,
+                    )
+                ) {
                     Spacer(Modifier.height(10.dp))
                     EngineText(
-                        "Export refusé : consentement requis manquant (" +
-                            missingScopes.joinToString(", ") { it.label } +
-                            ").",
+                        if (consentScopes.none { it.required }) {
+                            "Export refusé : consentement absent."
+                        } else {
+                            "Export refusé : consentement requis manquant (" +
+                                missingScopes.joinToString(", ") {
+                                    it.label
+                                } + ")."
+                        },
                         style = MaterialTheme.typography.bodyLarge,
                     )
                 }
@@ -901,16 +931,18 @@ fun DiagnosticsSection(
                                     state,
                                     armed,
                                     consentScopes,
+                                    consentNowMillis,
                                 )
                                 armedExport = null
-                                if (request == null) {
+                                // Aucun repli permissif (LUM-007) :
+                                // sans exporteur lié à l'instantané,
+                                // refus, jamais onExport/onShare.
+                                if (request == null ||
+                                    onExportRequest == null
+                                ) {
                                     exportRefused = true
-                                } else if (onExportRequest != null) {
-                                    onExportRequest(request)
-                                } else if (onExport != null) {
-                                    onExport(request.method)
                                 } else {
-                                    onShare()
+                                    onExportRequest(request)
                                 }
                             },
                             focusTokens = focusTokens,
@@ -921,8 +953,11 @@ fun DiagnosticsSection(
                             focusTokens = focusTokens,
                         )
                     } else if (state.canShare()) {
-                        val exportEnabled = missingScopes.isEmpty()
-                        if (onExport != null || onExportRequest != null) {
+                        val exportEnabled = diagnosticsConsentComplete(
+                            consentScopes,
+                            consentNowMillis,
+                        ) && onExportRequest != null
+                        if (onExportRequest != null) {
                             EngineButton(
                                 label = "Enregistrer le rapport",
                                 onClick = {
@@ -931,6 +966,7 @@ fun DiagnosticsSection(
                                         DiagnosticsExportMethod
                                             .SAF_CREATE_DOCUMENT,
                                         consentScopes,
+                                        consentNowMillis,
                                     )
                                     exportRefused = armedExport == null
                                 },
@@ -945,6 +981,7 @@ fun DiagnosticsSection(
                                         DiagnosticsExportMethod
                                             .FILE_PROVIDER_SHARE,
                                         consentScopes,
+                                        consentNowMillis,
                                     )
                                     exportRefused = armedExport == null
                                 },
@@ -952,19 +989,10 @@ fun DiagnosticsSection(
                                 focusTokens = focusTokens,
                             )
                         } else {
-                            EngineButton(
-                                label = "Partager",
-                                onClick = {
-                                    armedExport = armDiagnosticsExport(
-                                        state,
-                                        DiagnosticsExportMethod
-                                            .FILE_PROVIDER_SHARE,
-                                        consentScopes,
-                                    )
-                                    exportRefused = armedExport == null
-                                },
-                                enabled = exportEnabled,
-                                focusTokens = focusTokens,
+                            EngineText(
+                                "Export indisponible : aucun exporteur " +
+                                    "lié à l'aperçu confirmé.",
+                                style = MaterialTheme.typography.bodyLarge,
                             )
                         }
                     }
