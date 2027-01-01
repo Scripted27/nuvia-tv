@@ -1,13 +1,10 @@
 package io.nuvia.tv.feature.home
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -19,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,49 +25,62 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.nuvia.design.core.DesignTokens
+import io.nuvia.design.core.EngineFocusTokens
 import io.nuvia.design.core.HeroAction
 import io.nuvia.design.core.HeroArtwork
 import io.nuvia.design.core.HeroContentState
 import io.nuvia.design.core.HeroItem
-import io.nuvia.design.ui.EnginePanel
+import io.nuvia.design.ui.EngineButton
+import io.nuvia.design.ui.EngineCard
+import io.nuvia.design.ui.EngineEmptyState
+import io.nuvia.design.ui.EngineErrorState
+import io.nuvia.design.ui.EngineLoadingState
 import io.nuvia.design.ui.EngineText
+import io.nuvia.design.ui.EngineUnavailableState
 import io.nuvia.design.ui.HeroBanner
 import io.nuvia.tv.model.CatalogFailure
 import io.nuvia.tv.model.LauncherApp
 
 /**
- * Premier écran d'accueil NUV-AMA-001.
- * Le thème, le héros, les panneaux et les textes viennent de Nuvia Design via
- * :design:bridge. L'artwork reste fourni par l'appelant : aucun chargeur inventé.
+ * Écran d'accueil NUV-AMA-001, adapté aux composants TV du moteur
+ * (NUV-PIS-002, référence provisoire nuvia-design PR #6).
+ *
+ * Boutons, cartes et états viennent de Nuvia Design via :design:bridge.
+ * La rangée reste un LazyRow local avec état : `EngineRow` n'expose ni
+ * état de défilement ni restauration, or le focus restauré (retour HOME,
+ * désinstallation de l'entrée focalisée) exige de défiler jusqu'à
+ * l'élément mémorisé avant de demander le focus. L'artwork des favoris
+ * reste fourni par l'appelant via [appArtwork] : aucun chargeur inventé.
  */
 @Composable
 fun HomeScreen(
     state: HomeUiState,
     heroState: HeroContentState,
     tokens: DesignTokens = DesignTokens(),
+    focusTokens: EngineFocusTokens = EngineFocusTokens(),
     rememberedFavoriteKey: String? = null,
     rememberedFavoriteIndex: Int = 0,
     onAppClick: (LauncherApp) -> Unit,
     onOpenApps: () -> Unit,
     onOpenSettings: () -> Unit,
     onHeroAction: (HeroItem, HeroAction) -> Unit = { _, _ -> },
+    onRetry: (() -> Unit)? = null,
     onBack: () -> Unit = {},
     artworkContent: @Composable (HeroArtwork, Modifier) -> Unit,
+    appArtwork: @Composable (LauncherApp, Modifier) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
+    // Sans favori focalisable, le focus initial va au premier bouton
+    // d'en-tête : jamais d'écran sans cible D-pad.
+    val favoritesFocusable = state is HomeUiState.Ready && state.favorites.isNotEmpty()
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -99,9 +108,17 @@ fun HomeScreen(
                     style = MaterialTheme.typography.headlineLarge,
                     modifier = Modifier.weight(1f),
                 )
-                HomeActionButton("Applications", onOpenApps)
+                EngineButton(
+                    label = "Applications",
+                    onClick = onOpenApps,
+                    focusTokens = focusTokens.copy(requestInitialFocus = !favoritesFocusable),
+                )
                 Spacer(Modifier.width(12.dp))
-                HomeActionButton("Réglages", onOpenSettings)
+                EngineButton(
+                    label = "Réglages",
+                    onClick = onOpenSettings,
+                    focusTokens = focusTokens,
+                )
             }
             Spacer(Modifier.height(16.dp))
             HeroBanner(
@@ -116,29 +133,43 @@ fun HomeScreen(
             EngineText(text = "Favoris", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(10.dp))
             when (state) {
-                HomeUiState.Loading -> HomeMessage(tokens, "Chargement des applications…")
-                HomeUiState.Empty -> HomeMessage(tokens, "Aucune application installée à afficher.")
-                is HomeUiState.Unavailable -> HomeMessage(
-                    tokens,
-                    when (state.failure) {
+                // Un catalogue inaccessible n'est jamais présenté comme vide.
+                HomeUiState.Loading -> EngineLoadingState(
+                    title = "Chargement des applications…",
+                )
+                HomeUiState.Empty -> EngineEmptyState(
+                    title = "Aucune application installée à afficher.",
+                )
+                is HomeUiState.Unavailable -> EngineUnavailableState(
+                    title = when (state.failure) {
                         CatalogFailure.ACCESS_DENIED -> "Accès au catalogue refusé."
-                        CatalogFailure.PLATFORM_UNAVAILABLE -> "Catalogue indisponible sur cet appareil."
+                        CatalogFailure.PLATFORM_UNAVAILABLE ->
+                            "Catalogue indisponible sur cet appareil."
                     },
                 )
-                is HomeUiState.Error -> HomeMessage(tokens, state.message)
+                is HomeUiState.Error -> EngineErrorState(
+                    title = "Applications momentanément indisponibles.",
+                    message = state.message,
+                    onRetry = onRetry,
+                )
                 is HomeUiState.Ready -> {
                     if (state.favorites.isEmpty()) {
-                        HomeMessage(
-                            tokens,
-                            "Aucun favori pour le moment. ${state.appCount} application(s) dans Applications.",
+                        EngineEmptyState(
+                            title = "Aucun favori pour le moment.",
+                            message = "${state.appCount} application(s) dans Applications.",
+                            actionLabel = "Applications",
+                            onAction = onOpenApps,
                         )
                     } else {
                         FavoritesRow(
                             favorites = state.favorites,
+                            tvAppKeys = state.tvAppKeys,
                             tileWidthDp = layout.favoriteTileWidthDp,
+                            focusTokens = focusTokens,
                             rememberedKey = rememberedFavoriteKey,
                             rememberedIndex = rememberedFavoriteIndex,
                             onAppClick = onAppClick,
+                            appArtwork = appArtwork,
                         )
                     }
                 }
@@ -150,111 +181,53 @@ fun HomeScreen(
 @Composable
 private fun FavoritesRow(
     favorites: List<LauncherApp>,
+    tvAppKeys: Set<String>?,
     tileWidthDp: Int,
+    focusTokens: EngineFocusTokens,
     rememberedKey: String?,
     rememberedIndex: Int,
     onAppClick: (LauncherApp) -> Unit,
+    appArtwork: @Composable (LauncherApp, Modifier) -> Unit,
 ) {
     val listState = rememberLazyListState()
     val keys = remember(favorites) { favorites.map { it.stableKey() } }
     val initialIndex = remember(keys, rememberedKey, rememberedIndex) {
         restoreFocusIndex(keys, rememberedKey, rememberedIndex) ?: 0
     }
-    val focusRequesters = remember(keys) { keys.associateWith { FocusRequester() } }
+    // La demande de focus initial du moteur se déclenche à chaque entrée
+    // en composition de la carte : on la désarme dès le premier focus reçu,
+    // sinon une carte sortie puis revenue dans la rangée volerait le focus.
+    var initialFocusDone by remember(keys, initialIndex) { mutableStateOf(false) }
     LaunchedEffect(keys, initialIndex) {
+        // Défiler d'abord : l'élément restauré peut être hors écran
+        // (retour HOME, désinstallation de l'entrée focalisée).
         listState.scrollToItem(initialIndex)
-        // Focus initial / restauré, une seule autorité : cet écran.
-        runCatching { focusRequesters[keys[initialIndex]]?.requestFocus() }
     }
     LazyRow(
         state = listState,
+        contentPadding = PaddingValues(vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        itemsIndexed(favorites, key = { _, app -> app.stableKey() }) { _, app ->
-            AppTile(
-                app = app,
-                widthDp = tileWidthDp,
-                focusRequester = focusRequesters.getValue(app.stableKey()),
+        itemsIndexed(favorites, key = { _, app -> app.stableKey() }) { index, app ->
+            EngineCard(
+                title = app.label,
+                subtitle = homeAppKindLabel(app.stableKey(), tvAppKeys),
+                badge = "Favori",
                 onClick = { onAppClick(app) },
-            )
+                width = tileWidthDp.dp,
+                artworkHeight = ((tileWidthDp * 9 / 16) - 40).coerceAtLeast(72).dp,
+                focusTokens = focusTokens.copy(
+                    requestInitialFocus = index == initialIndex && !initialFocusDone,
+                ),
+                modifier = Modifier.onFocusChanged { focusState ->
+                    if (index == initialIndex && focusState.isFocused) {
+                        initialFocusDone = true
+                    }
+                },
+            ) {
+                appArtwork(app, Modifier.fillMaxSize())
+            }
         }
-    }
-}
-
-@Composable
-private fun AppTile(
-    app: LauncherApp,
-    widthDp: Int,
-    focusRequester: FocusRequester,
-    onClick: () -> Unit,
-) {
-    var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(16.dp)
-    Box(
-        modifier = Modifier
-            .width(widthDp.dp)
-            .height((widthDp * 9 / 16).dp)
-            .clip(shape)
-            .background(
-                if (focused) MaterialTheme.colorScheme.secondaryContainer
-                else MaterialTheme.colorScheme.surfaceVariant,
-            )
-            .border(
-                width = if (focused) 3.dp else 1.dp,
-                color = if (focused) MaterialTheme.colorScheme.secondary
-                else MaterialTheme.colorScheme.outline,
-                shape = shape,
-            )
-            .focusRequester(focusRequester)
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
-            .clickable(onClick = onClick)
-            .semantics { contentDescription = "Lancer ${app.label}" }
-            .padding(16.dp),
-        contentAlignment = Alignment.BottomStart,
-    ) {
-        EngineText(
-            text = app.label,
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-}
-
-@Composable
-private fun HomeActionButton(label: String, onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(999.dp)
-    Box(
-        modifier = Modifier
-            .clip(shape)
-            .background(
-                if (focused) MaterialTheme.colorScheme.secondaryContainer
-                else MaterialTheme.colorScheme.surfaceVariant,
-            )
-            .border(
-                if (focused) 3.dp else 1.dp,
-                if (focused) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline,
-                shape,
-            )
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
-            .clickable(onClick = onClick)
-            .semantics { contentDescription = label }
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-    ) {
-        EngineText(text = label, style = MaterialTheme.typography.labelLarge)
-    }
-}
-
-@Composable
-private fun HomeMessage(tokens: DesignTokens, message: String) {
-    EnginePanel(tokens = tokens, modifier = Modifier.fillMaxWidth()) {
-        EngineText(
-            text = message,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.semantics { contentDescription = message },
-        )
     }
 }

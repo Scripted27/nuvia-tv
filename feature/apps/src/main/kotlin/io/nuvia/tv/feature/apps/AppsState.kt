@@ -11,7 +11,16 @@ sealed interface AppsUiState {
     data object Empty : AppsUiState
     data class Unavailable(val failure: CatalogFailure) : AppsUiState
     data class Error(val message: String) : AppsUiState
-    data class Ready(val apps: List<LauncherApp>, val favoriteKeys: Set<String>) : AppsUiState
+    data class Ready(
+        val apps: List<LauncherApp>,
+        val favoriteKeys: Set<String>,
+        /**
+         * Clés (package/activité) des entrées TV découvertes par la
+         * plateforme et transmises par l'hôte. `null` = non fourni :
+         * l'écran n'affirme rien. Jamais reconstruit côté interface.
+         */
+        val tvAppKeys: Set<String>? = null,
+    ) : AppsUiState
 }
 
 fun LauncherApp.stableKey(): String = id.packageName + "/" + id.activityName
@@ -20,6 +29,7 @@ fun resolveAppsState(
     snapshot: CatalogSnapshot,
     favoriteKeys: Set<String>,
     locale: Locale = Locale.getDefault(),
+    tvAppKeys: Set<String>? = null,
 ): AppsUiState = when (snapshot) {
     CatalogSnapshot.Loading -> AppsUiState.Loading
     is CatalogSnapshot.Unavailable -> AppsUiState.Unavailable(snapshot.reason)
@@ -31,7 +41,12 @@ fun resolveAppsState(
             val sorted = snapshot.apps
                 .distinctBy { it.stableKey() }
                 .sortedWith(compareBy(collator) { it.label })
-            AppsUiState.Ready(sorted, favoriteKeys.intersect(sorted.map { it.stableKey() }.toSet()))
+            val presentKeys = sorted.map { it.stableKey() }.toSet()
+            AppsUiState.Ready(
+                apps = sorted,
+                favoriteKeys = favoriteKeys.intersect(presentKeys),
+                tvAppKeys = tvAppKeys?.intersect(presentKeys),
+            )
         }
     }
 }
@@ -71,4 +86,11 @@ fun appsColumnsForWidthDp(widthDp: Int): Int = when {
     widthDp < 960 -> 4
     widthDp < 1600 -> 6
     else -> 8
+}
+
+/** Libellé de type d'entrée, seulement si la plateforme l'a réellement fourni. */
+fun appsAppKindLabel(key: String, tvAppKeys: Set<String>?): String? = when {
+    tvAppKeys == null -> null
+    key in tvAppKeys -> "Application TV"
+    else -> "Sans entrée TV"
 }

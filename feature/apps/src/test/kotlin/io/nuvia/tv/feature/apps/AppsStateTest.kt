@@ -58,4 +58,60 @@ class AppsStateTest {
         assertEquals(6, appsColumnsForWidthDp(1280))
         assertEquals(8, appsColumnsForWidthDp(1920))
     }
+
+    @Test fun tvAppKeysAreCarriedScopedAndNeverInvented() {
+        val state = resolveAppsState(
+            CatalogSnapshot.Ready(listOf(app("b", "Beta"), app("a", "Alpha"))),
+            favoriteKeys = setOf("a/.Main"),
+            locale = Locale.FRENCH,
+            tvAppKeys = setOf("a/.Main", "missing/.Main"),
+        )
+        assertTrue(state is AppsUiState.Ready)
+        assertEquals(setOf("a/.Main"), state.tvAppKeys)
+        assertEquals("Application TV", appsAppKindLabel("a/.Main", state.tvAppKeys))
+        assertEquals("Sans entrée TV", appsAppKindLabel("b/.Main", state.tvAppKeys))
+        assertNull(appsAppKindLabel("a/.Main", null))
+    }
+
+    @Test fun focusProtocolHomeReturnAndUninstallFocused() {
+        // Retour HOME : l'entrée mémorisée existe encore, focus exact même
+        // si le catalogue a été réordonné entre-temps.
+        assertEquals(2, restoreAppsFocusIndex(listOf("c", "a", "b"), "b", 0))
+        // Désinstallation de l'entrée focalisée pendant la navigation :
+        // voisin à la même position.
+        assertEquals(1, restoreAppsFocusIndex(listOf("a", "c"), "b", 1))
+        // Dernière entrée focalisée désinstallée : repli borné.
+        assertEquals(1, restoreAppsFocusIndex(listOf("a", "b"), "c", 2))
+        // Seule entrée désinstallée : aucun focus, catalogue vide réel.
+        assertNull(restoreAppsFocusIndex(emptyList(), "a", 0))
+        assertEquals(
+            AppsUiState.Empty,
+            resolveAppsState(CatalogSnapshot.Ready(emptyList()), setOf("a/.Main")),
+        )
+    }
+
+    @Test fun loadingErrorAndUnavailableAreNeverEmpty() {
+        assertEquals(
+            AppsUiState.Loading,
+            resolveAppsState(CatalogSnapshot.Loading, emptySet()),
+        )
+        assertTrue(
+            resolveAppsState(
+                CatalogSnapshot.Unavailable(CatalogFailure.ACCESS_DENIED),
+                emptySet(),
+            ) is AppsUiState.Unavailable,
+        )
+        assertTrue(AppsUiState.Error("réseau") != AppsUiState.Empty)
+    }
+
+    @Test fun favoriteToggleKeepsFocusKeyStable() {
+        // Basculer un favori (touche Menu) ne change ni l'identité ni la
+        // clé de restauration de l'entrée focalisée.
+        val keys = listOf("a/.Main", "b/.Main")
+        val favorites = toggleFavorite(emptySet(), "b/.Main")
+        assertEquals(setOf("b/.Main"), favorites)
+        assertEquals(1, restoreAppsFocusIndex(keys, "b/.Main", 0))
+        assertEquals(emptySet(), toggleFavorite(favorites, "b/.Main"))
+        assertEquals(1, restoreAppsFocusIndex(keys, "b/.Main", 0))
+    }
 }

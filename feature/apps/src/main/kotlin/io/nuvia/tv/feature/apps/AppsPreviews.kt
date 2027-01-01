@@ -5,6 +5,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import io.nuvia.design.core.DesignTokens
 import io.nuvia.design.ui.EngineTheme
 import io.nuvia.tv.model.AppId
+import io.nuvia.tv.model.CatalogFailure
 import io.nuvia.tv.model.LauncherApp
 
 // Données simulées, previews uniquement.
@@ -17,7 +18,11 @@ private val previewApps = (1..12).map {
 private fun AppsPreview() {
     EngineTheme(tokens = DesignTokens()) {
         AppsScreen(
-            state = AppsUiState.Ready(previewApps, favoriteKeys = setOf(previewApps.first().stableKey())),
+            state = AppsUiState.Ready(
+                apps = previewApps,
+                favoriteKeys = setOf(previewApps.first().stableKey()),
+                tvAppKeys = previewApps.take(8).map { it.stableKey() }.toSet(),
+            ),
             onAppClick = {},
         )
     }
@@ -28,5 +33,16 @@ private fun AppsPreview() {
 private fun AppsLoadingPreview() {
     EngineTheme(tokens = DesignTokens()) {
         AppsScreen(state = AppsUiState.Loading, onAppClick = {})
+    }
+}
+
+@Preview(name = "Applications indisponible — données simulées", widthDp = 1280, heightDp = 720)
+@Composable
+private fun AppsUnavailablePreview() {
+    EngineTheme(tokens = DesignTokens()) {
+        AppsScreen(
+            state = AppsUiState.Unavailable(CatalogFailure.PLATFORM_UNAVAILABLE),
+            onAppClick = {},
+        )
     }
 }

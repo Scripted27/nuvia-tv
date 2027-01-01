@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class SettingsStateTest {
     @Test fun focusRestoreExactOrFirst() {
@@ -22,5 +23,20 @@ class SettingsStateTest {
         assertEquals(1, settingsColumnsForWidthDp(853))
         assertEquals(2, settingsColumnsForWidthDp(1280))
         assertEquals(2, settingsColumnsForWidthDp(1920))
+    }
+
+    @Test fun updateErrorAndUnavailableAreDistinctStates() {
+        assertTrue(UpdateUiState.Error("réseau") != UpdateUiState.Unavailable("réseau"))
+        assertTrue(UpdateUiState.Checking != UpdateUiState.Idle)
+        assertTrue(UpdateUiState.UpToDate != UpdateUiState.Idle)
+    }
+
+    @Test fun focusRestoreAfterEntryRemovalFallsBackToFirst() {
+        val remaining = SettingsEntry.entries.filter { it != SettingsEntry.UPDATE }
+        assertEquals(0, restoreSettingsFocusIndex(remaining, "update"))
+        assertEquals(
+            remaining.indexOf(SettingsEntry.ABOUT),
+            restoreSettingsFocusIndex(remaining, "about"),
+        )
     }
 }

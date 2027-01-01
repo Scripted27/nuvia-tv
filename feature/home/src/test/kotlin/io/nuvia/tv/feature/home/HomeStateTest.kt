@@ -48,4 +48,52 @@ class HomeStateTest {
         assertEquals(48, homeLayoutForWidthDp(1280).horizontalMarginDp)
         assertEquals(64, homeLayoutForWidthDp(1920).horizontalMarginDp)
     }
+
+    @Test fun tvAppKeysAreCarriedScopedAndNeverInvented() {
+        val state = resolveHomeState(
+            CatalogSnapshot.Ready(listOf(video, music)),
+            linkedSetOf(video.stableKey()),
+            tvAppKeys = setOf(video.stableKey(), "missing/.Main"),
+        )
+        assertTrue(state is HomeUiState.Ready)
+        assertEquals(setOf(video.stableKey()), state.tvAppKeys)
+        assertEquals("Application TV", homeAppKindLabel(video.stableKey(), state.tvAppKeys))
+        assertEquals("Sans entrée TV", homeAppKindLabel(music.stableKey(), state.tvAppKeys))
+        // Non fourni par la plateforme : aucun libellé affirmé.
+        assertNull(homeAppKindLabel(video.stableKey(), null))
+        val unknown = resolveHomeState(
+            CatalogSnapshot.Ready(listOf(video)),
+            linkedSetOf(video.stableKey()),
+        )
+        assertTrue(unknown is HomeUiState.Ready)
+        assertNull(unknown.tvAppKeys)
+    }
+
+    @Test fun focusProtocolHomeReturnAndUninstallFocused() {
+        // Retour HOME : l'entrée mémorisée existe encore, focus exact.
+        val keys = listOf("a/.Main", "b/.Main", "c/.Main")
+        assertEquals(1, restoreFocusIndex(keys, "b/.Main", 0))
+        // Désinstallation de l'entrée focalisée au milieu : le voisin prend
+        // sa place, le focus ne disparaît pas.
+        assertEquals(1, restoreFocusIndex(listOf("a/.Main", "c/.Main"), "b/.Main", 1))
+        // Désinstallation de la dernière entrée focalisée : repli sur la
+        // nouvelle dernière, jamais hors limites.
+        assertEquals(1, restoreFocusIndex(listOf("a/.Main", "b/.Main"), "c/.Main", 2))
+        // Désinstallation de la seule entrée : aucun focus, état vide réel.
+        assertNull(restoreFocusIndex(emptyList(), "a/.Main", 0))
+        assertEquals(
+            HomeUiState.Empty,
+            resolveHomeState(CatalogSnapshot.Ready(emptyList()), linkedSetOf("a/.Main")),
+        )
+    }
+
+    @Test fun errorAndUnavailableAreNeverEmpty() {
+        val unavailable = resolveHomeState(
+            CatalogSnapshot.Unavailable(CatalogFailure.PLATFORM_UNAVAILABLE),
+            emptySet(),
+        )
+        assertTrue(unavailable is HomeUiState.Unavailable)
+        assertTrue(HomeUiState.Error("réseau") != HomeUiState.Empty)
+        assertTrue(HomeUiState.Loading != HomeUiState.Empty)
+    }
 }

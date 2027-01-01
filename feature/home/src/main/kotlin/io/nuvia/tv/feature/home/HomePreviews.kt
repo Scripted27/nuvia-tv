@@ -51,12 +51,25 @@ private fun HomePreview720() {
     EngineTheme(tokens = DesignTokens()) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             HomeScreen(
-                state = HomeUiState.Ready(previewApps, appCount = previewApps.size),
+                state = HomeUiState.Ready(
+                    favorites = previewApps,
+                    appCount = previewApps.size,
+                    tvAppKeys = setOf(previewApps[0].stableKey(), previewApps[1].stableKey()),
+                ),
                 heroState = previewHero,
                 onAppClick = {},
                 onOpenApps = {},
                 onOpenSettings = {},
                 artworkContent = { artwork, modifier -> PreviewArtwork(artwork, modifier) },
+                appArtwork = { _, modifier ->
+                    Box(
+                        modifier.background(
+                            Brush.horizontalGradient(
+                                listOf(Color(0xFF243B53), Color(0xFF486581)),
+                            ),
+                        ),
+                    )
+                },
             )
         }
     }
@@ -67,7 +80,11 @@ private fun HomePreview720() {
 private fun HomePreview1080() {
     EngineTheme(tokens = DesignTokens()) {
         HomeScreen(
-            state = HomeUiState.Ready(previewApps, appCount = previewApps.size),
+            state = HomeUiState.Ready(
+                    favorites = previewApps,
+                    appCount = previewApps.size,
+                    tvAppKeys = setOf(previewApps[0].stableKey(), previewApps[1].stableKey()),
+                ),
             heroState = previewHero,
             onAppClick = {},
             onOpenApps = {},
