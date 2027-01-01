@@ -31,7 +31,7 @@ jobs:
         run: test "$(git -C nuvia-design rev-parse HEAD)" = 2bede668141ec60b204be9ec3e0e7319e6576ea2
       - name: JVM contracts
         working-directory: nuvia-tv
-        run: gradle --no-daemon :core:model:test :feature:updates:test --stacktrace
+        run: gradle --no-daemon :core:model:test :feature:updates:test :feature:diagnostics:test :feature:provisioning:test --stacktrace
       - name: Android host and platform
         working-directory: nuvia-tv
         run: gradle --no-daemon -PandroidBuild=true :platform:android:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :platform:android:assembleDebugAndroidTest --stacktrace
