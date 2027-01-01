@@ -10,6 +10,8 @@ object DiagnosticHardening {
     fun utf8Bytes(lines: List<String>): Int = DiagnosticRedactor.utf8Bytes(lines)
     fun exportMatchesPreview(preview: ExportPreview, exportLines: List<String>): Boolean =
         preview.matchesExport(exportLines)
-    fun logcatAccess(hasReadLogsGranted: Boolean): LogcatAccess =
-        LogcatPlanner.plan(hasReadLogsGranted, isSystemApp = false).access
+    /** Vérification effective à chaque appel, jamais un booléen en cache. */
+    fun logcatAccess(verifyReadLogs: () -> Boolean,
+                     isSystemApp: Boolean = false): LogcatAccess =
+        LogcatPlanner.planForCollect(verifyReadLogs, isSystemApp).access
 }
