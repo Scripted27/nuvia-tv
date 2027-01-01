@@ -1,0 +1,85 @@
+package io.nuvia.tv.platform
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
+import io.nuvia.tv.model.AppId
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** In-memory DataStore: repository behaviour without Android or files. */
+private class FakeDataStore : DataStore<Preferences> {
+    private val state = MutableStateFlow(emptyPreferences())
+    override val data: Flow<Preferences> = state
+    override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
+        val updated = transform(state.value)
+        state.value = updated
+        return updated
+    }
+}
+
+class PreferencesRepositoryTest {
+
+    private val alpha = AppId("a.app", "a.Main")
+    private val beta = AppId("b.app", "b.Main")
+
+    @Test fun favouritesToggleOrderAndPrune() = runBlocking {
+        val repo = LauncherPreferencesRepository(FakeDataStore())
+        repo.setFavourite(alpha, true)
+        repo.setFavourite(beta, true)
+        var prefs = repo.preferences.first()
+        assertEquals(setOf(alpha, beta), prefs.favourites)
+        assertEquals(listOf(alpha, beta), prefs.favouriteOrder)
+
+        repo.setFavouriteOrder(listOf(beta, alpha))
+        prefs = repo.preferences.first()
+        assertEquals(listOf(beta, alpha), prefs.favouriteOrder)
+
+        // Re-adding an existing favourite does not duplicate it.
+        repo.setFavourite(alpha, true)
+        prefs = repo.preferences.first()
+        assertEquals(2, prefs.favouriteOrder.size)
+
+        // Uninstall of a.app prunes only its favourite.
+        val removed = repo.pruneFavourites(installedPackages = setOf("b.app"))
+        assertEquals(1, removed)
+        prefs = repo.preferences.first()
+        assertEquals(setOf(beta), prefs.favourites)
+        assertEquals(listOf(beta), prefs.favouriteOrder)
+
+        repo.setFavourite(beta, false)
+        assertTrue(repo.preferences.first().favourites.isEmpty())
+    }
+
+    @Test fun themeAndLastLaunchPersist() = runBlocking {
+        val repo = LauncherPreferencesRepository(FakeDataStore())
+        repo.setThemeId("engine-theme-42")
+        repo.recordLaunch(alpha)
+        val prefs = repo.preferences.first()
+        assertEquals("engine-theme-42", prefs.themeId)
+        assertEquals(alpha, prefs.lastLaunched)
+        repo.setThemeId(null)
+        assertEquals(null, repo.preferences.first().themeId)
+    }
+
+    @Test fun catalogCacheRoundTripsThroughStore() = runBlocking {
+        val cache = CatalogCache(FakeDataStore())
+        assertTrue(cache.load().isEmpty())
+        val apps = listOf(
+            DiscoveredApp(alpha, "Alpha", isTvApp = true),
+            DiscoveredApp(beta, "Beta\twith\ttabs", isTvApp = false),
+        )
+        cache.store(apps)
+        val loaded = cache.load()
+        assertEquals(2, loaded.size)
+        assertEquals("Alpha", loaded[0].label)
+        assertTrue(loaded[0].isTvApp)
+        // Tabs in labels are sanitised, never breaking the encoding.
+        assertEquals("Beta with tabs", loaded[1].label)
+    }
+}

@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "nuvia-tv"
-include(":core:model")
+include(":core:model", ":platform:android", ":app")
