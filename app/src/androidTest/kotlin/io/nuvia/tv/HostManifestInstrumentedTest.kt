@@ -10,7 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** The host must be eligible as HOME and as a TV entry point, permission-free. */
+/** The host must be eligible as HOME and as a TV entry point, free of system permissions. */
 @RunWith(AndroidJUnit4::class)
 class HostManifestInstrumentedTest {
 
@@ -51,6 +51,16 @@ class HostManifestInstrumentedTest {
             context.packageName, PackageManager.GET_PERMISSIONS,
         )
         val requested = info.requestedPermissions?.toList().orEmpty()
-        assertEquals(emptyList<String>(), requested)
+        // AndroidX Core protects dynamic receivers on older Android versions.
+        // Permit only our own signature-level guard, never a system permission.
+        val guard = context.packageName + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+        assertTrue("Unexpected permissions: $requested", requested.all { it == guard })
+        if (guard in requested) {
+            val permission = context.packageManager.getPermissionInfo(guard, 0)
+            assertEquals(context.packageName, permission.packageName)
+            @Suppress("DEPRECATION")
+            val level = permission.protectionLevel and android.content.pm.PermissionInfo.PROTECTION_MASK_BASE
+            assertEquals(android.content.pm.PermissionInfo.PROTECTION_SIGNATURE, level)
+        }
     }
 }

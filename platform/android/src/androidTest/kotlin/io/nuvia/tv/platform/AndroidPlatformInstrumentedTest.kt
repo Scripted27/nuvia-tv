@@ -58,7 +58,7 @@ class AndroidPlatformInstrumentedTest {
         assertTrue(own.signingCertificateSha256.all { it.length == 64 })
         assertEquals(null, provider.installedAppInfo("io.nuvia.does.not.exist"))
         // Query only: must answer without any permission declared.
-        provider.canRequestPackageInstalls()
+        assertTrue(!provider.canRequestPackageInstalls())
     }
 
     /**

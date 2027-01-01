@@ -51,13 +51,21 @@ class AndroidInstalledAppInfoProvider(context: Context) : InstalledAppInfoProvid
 
     override fun ownAppInfo(): InstalledAppInfo? = installedAppInfo(appContext.packageName)
 
-    override fun canRequestPackageInstalls(): Boolean =
-        if (Build.VERSION.SDK_INT >= 26) {
-            appContext.packageManager.canRequestPackageInstalls()
-        } else {
-            // Before API 26 there is no per-app unknown-sources gate to query.
+    override fun canRequestPackageInstalls(): Boolean {
+        if (Build.VERSION.SDK_INT < 26) return false
+        val pm = appContext.packageManager
+        return try {
+            @Suppress("DEPRECATION")
+            val info = pm.getPackageInfo(appContext.packageName, PackageManager.GET_PERMISSIONS)
+            info.requestedPermissions?.contains("android.permission.REQUEST_INSTALL_PACKAGES") == true &&
+                pm.canRequestPackageInstalls()
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
+        } catch (_: RuntimeException) {
+            // Access denied or service unavailable. Never authorize installation on error.
             false
         }
+    }
 
     private fun packageInfo(packageName: String): PackageInfo {
         val pm = appContext.packageManager

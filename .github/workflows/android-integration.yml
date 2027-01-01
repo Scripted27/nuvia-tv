@@ -57,6 +57,7 @@ jobs:
           APK=app/build/outputs/apk/debug/app-debug.apk
           test -s "$APK"
           printf 'source=%s\n' "$(git rev-parse HEAD)"
+          stat -c "apkBytes=%s" "$APK"
           sha256sum "$APK"
           SDK="${ANDROID_HOME:?}"
           SIGNER="$(find "$SDK/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
@@ -162,7 +163,15 @@ jobs:
           verify_screen home "Favoris"
           adb shell input keyevent KEYCODE_DPAD_CENTER
           verify_screen apps "OK pour lancer"
+          adb shell input keyevent KEYCODE_MENU
+          sleep 2
           adb shell input keyevent KEYCODE_BACK
+          verify_screen favorite "Votre premier favori"
+          adb shell am force-stop io.nuvia.tv
+          adb shell am start -W -n io.nuvia.tv/.MainActivity
+          verify_screen persisted "Votre premier favori"
+          adb shell pm clear io.nuvia.tv
+          adb shell am start -W -n io.nuvia.tv/.MainActivity
           verify_screen return "Favoris"
           adb shell input keyevent KEYCODE_DPAD_RIGHT
           adb shell input keyevent KEYCODE_DPAD_CENTER
