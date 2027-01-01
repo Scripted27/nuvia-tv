@@ -272,4 +272,55 @@ class HomeAma004Test {
         assertEquals(12, homeRowContentPaddingDp(12, 0f))
     }
 
+
+    @Test fun upFromFavoritesTargetsHeaderWithoutLive() {
+        assertEquals(HomeUpTarget.HEADER, homeUpTargetFromFavorites(false))
+        assertEquals(HomeUpTarget.LIVE_SECTION, homeUpTargetFromFavorites(true))
+    }
+
+    @Test fun focusAfterLastFavoriteRemovalFallsBackToHeader() {
+        assertEquals(
+            null,
+            homeFocusIndexAfterRemoval(listOf("a"), "a", emptyList()),
+        )
+        assertEquals(
+            1,
+            homeFocusIndexAfterRemoval(
+                listOf("a", "b", "c"), "c", listOf("a", "b"),
+            ),
+        )
+        assertEquals(
+            1,
+            homeFocusIndexAfterRemoval(
+                listOf("a", "b", "c"), "b", listOf("a", "c"),
+            ),
+        )
+        assertEquals(
+            null,
+            homeFocusIndexAfterRemoval(listOf("a", "b"), "a", listOf("a", "b")),
+        )
+    }
+
+    @Test fun keyGuardRearmsAfterLostKeyUp() {
+        val guard = RemoteKeyRepeatGuard()
+        assertTrue(guard.onKeyDown("back"))
+        assertFalse(guard.onKeyDown("back"))
+        // KeyUp perdu (lancement d'app) puis retour du focus.
+        guard.reset()
+        assertTrue(guard.onKeyDown("back"))
+    }
+
+    @Test fun heroCappedOnLowViewport() {
+        assertEquals(280, homeHeroHeightDp(540, 0.60f))
+        assertEquals(200, homeHeroHeightDp(360, 0.52f))
+        assertEquals(480, homeHeroHeightDp(1080, 0.60f))
+    }
+
+    @Test fun largeFontScaleWidensTilesAndKeepsMargin() {
+        val normal = homeLayoutForWidthDp(960, 1f)
+        val large = homeLayoutForWidthDp(960, 1.5f)
+        assertTrue(large.favoriteTileWidthDp > normal.favoriteTileWidthDp)
+        assertTrue(large.horizontalMarginDp >= 24)
+        assertEquals(normal, homeLayoutForWidthDp(960, 1.1f))
+    }
 }

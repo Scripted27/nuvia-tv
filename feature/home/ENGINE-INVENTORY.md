@@ -193,3 +193,21 @@ dans `core:model` (son périmètre), pas dans `platform:android`.
   (ex. TvView) sans changement d'API imposé. Cadre interne actuel de
   l'hôte (`app/**`, hors périmètre) imbriqué : double spinner
   possible en chargement, simplification à l'architecte/hôte.
+
+## NUV-AMA-005 — coordination (2027-01-01 21:25 CET)
+
+- Base intégration `cc29412d58612d690f061dae666b95aa470adabf`
+  (AMA-004 intégré, 339/339, APK 14,69 Mo selon l'architecte).
+- Pistache (moteur) : aucun composant dupliqué ; focus/surfaces/
+  matériaux consommés tels quels. Demandes restantes côté moteur :
+  `FocusRequester` externe et callback Menu/appui long sur
+  `EngineCard`, restauration intégrée d'`EngineAnimatedVisibility`,
+  profil résolu par `EngineTheme`.
+- Noisette (plateforme) : focus remonté à l'hôte sans clic ni
+  lancement (id/index favoris et Live), restauration après
+  suppression/réorganisation/retour d'application portée côté
+  feature, session et catalogue inchangés côté plateforme.
+- Lumo (qualité) : états indisponibles/erreurs et descriptions
+  TalkBack uniques vérifiables en instrumenté ; diagnostics et
+  provisionnement inchangés, aucun envoi automatique.
+- Architecte : câblage Gradle, CI complète et assemblage final.

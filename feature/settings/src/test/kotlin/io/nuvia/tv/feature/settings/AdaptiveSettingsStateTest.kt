@@ -94,6 +94,7 @@ class AdaptiveSettingsStateTest {
                 eventCount = 3,
                 errorCount = 0,
                 previewLines = listOf("expurgé"),
+                contractFingerprint = "a".repeat(64),
             ),
         )
         assertFalse(ready.canShare())
@@ -238,6 +239,7 @@ class AdaptiveSettingsAlignmentTest {
             droppedEventCount = 2,
             includedSections = listOf("appareil anonymisé"),
             previewLines = listOf("expurgé"),
+            contractFingerprint = "a".repeat(64),
         )
         val ready = DiagnosticsUiState.ReadyToShare(preview)
         assertFalse(ready.canShare())
@@ -406,6 +408,7 @@ class AdaptiveSettingsAma004Test {
             eventCount = eventCount,
             errorCount = 0,
             previewGenerationId = generation,
+            contractFingerprint = "a".repeat(64),
         ),
     )
 
@@ -572,6 +575,7 @@ class AdaptiveSettingsAma004Test {
     fun adbExpiredConsentBecomesExplicitExpiredState() {
         val state = AdbIntegrationUiState.ConsentedVerified(
             setOf("android.permission.READ_LOGS"),
+            grantedAtMillis = 0,
             expiresAtMillis = 1_000,
         )
         assertFalse(state.isConsentExpiredAt(999))
@@ -583,6 +587,31 @@ class AdaptiveSettingsAma004Test {
         )
         assertTrue(AdbIntegrationUiState.ConsentExpired.canRequestConsent())
         assertTrue(AdbIntegrationUiState.ConsentExpired.canReturnToClassic())
+    }
+
+    @Test
+    fun adbConsentWithoutValidBoundsIsNeverVerified() {
+        val day = 86_400_000L
+        val noBounds = AdbIntegrationUiState.ConsentedVerified(
+            setOf("android.permission.READ_LOGS"),
+        )
+        assertTrue(noBounds.isConsentExpiredAt(1_000))
+        assertEquals(
+            AdbIntegrationUiState.ConsentExpired,
+            noBounds.effectiveAt(1_000),
+        )
+        val overlong = AdbIntegrationUiState.ConsentedVerified(
+            setOf("android.permission.READ_LOGS"),
+            grantedAtMillis = 0,
+            expiresAtMillis = 31 * day,
+        )
+        assertTrue(overlong.isConsentExpiredAt(day))
+        val exact = AdbIntegrationUiState.ConsentedVerified(
+            setOf("android.permission.READ_LOGS"),
+            grantedAtMillis = 0,
+            expiresAtMillis = 30 * day,
+        )
+        assertFalse(exact.isConsentExpiredAt(day))
     }
 
     @Test

@@ -37,6 +37,7 @@ jobs:
           :platform:android:testDebugUnitTest :feature:home:testDebugUnitTest :feature:apps:testDebugUnitTest
           :feature:settings:testDebugUnitTest :feature:live:testDebugUnitTest :app:testDebugUnitTest
           :app:assembleDebug :app:assembleDebugAndroidTest :platform:android:assembleDebugAndroidTest
+          :feature:home:assembleDebugAndroidTest :feature:settings:assembleDebugAndroidTest
       - name: Report executed JVM tests
         working-directory: nuvia-tv
         run: |
@@ -181,7 +182,7 @@ jobs:
           adb logcat -b crash -d > artifacts/crashes.txt
           if grep -Fq 'Process: io.nuvia.tv,' artifacts/crashes.txt; then exit 1; fi
           cd nuvia-tv
-          gradle --no-daemon -PandroidBuild=true :app:connectedDebugAndroidTest :platform:android:connectedDebugAndroidTest --continue
+          gradle --no-daemon -PandroidBuild=true :app:connectedDebugAndroidTest :platform:android:connectedDebugAndroidTest :feature:home:connectedDebugAndroidTest :feature:settings:connectedDebugAndroidTest --continue
       - name: Save emulator evidence
         if: always()
         uses: actions/upload-artifact@v4
