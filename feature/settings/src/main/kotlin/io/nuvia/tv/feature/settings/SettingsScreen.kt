@@ -2,6 +2,8 @@ package io.nuvia.tv.feature.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -64,6 +66,7 @@ import io.nuvia.design.ui.rememberEngineRenderCapabilities
 import io.nuvia.tv.model.CapabilityStatus
 import io.nuvia.tv.model.DeviceCapabilities
 import io.nuvia.tv.model.SettingsKind
+import kotlinx.coroutines.launch
 
 /**
  * Écran de paramètres (NUV-AMA-001), adapté aux composants TV du moteur
@@ -225,6 +228,7 @@ fun SettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .onFocusChanged { if (it.hasFocus) backGuard.reset() }
             .onPreviewKeyEvent { event ->
                 if (event.key == Key.Back || event.key == Key.Escape) {
                     when (event.type) {
@@ -245,7 +249,11 @@ fun SettingsScreen(
                 }
             },
     ) {
-        val margin = if (maxWidth < 960.dp) 32.dp else 48.dp
+        val margin = when {
+            maxWidth < 960.dp -> 32.dp
+            maxWidth < 1600.dp -> 48.dp
+            else -> 64.dp
+        }
         val twoColumns = settingsColumnsForWidthDp(maxWidth.value.toInt()) >= 2
         Column(
             modifier = Modifier
@@ -500,10 +508,16 @@ private fun SettingsEntries(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .horizontalScroll(rememberScrollState())
-            // Marge interne : contour de focus non rogné par la rangée.
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            // Marge interne : contour de focus non rogné par la rangée,
+            // marge de fin élargie pour le dernier onglet.
+            .padding(start = 8.dp, end = 24.dp, top = 8.dp, bottom = 8.dp),
     ) {
         entries.forEachIndexed { index, entry ->
+            // Dernier onglet partiellement visible : le focus le
+            // ramène entièrement dans le champ (bringIntoView),
+            // au lieu de rester coupé au bord.
+            val bringIntoView = remember(entry.id) { BringIntoViewRequester() }
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
             EngineButton(
                 label = entry.label,
                 onClick = { onEntrySelected(entry) },
@@ -512,6 +526,7 @@ private fun SettingsEntries(
                         index == initialIndex && !initialFocusDone,
                 ),
                 modifier = Modifier
+                    .bringIntoViewRequester(bringIntoView)
                     .then(
                         if (index == 0 && firstEntryFocusRequester != null) {
                             Modifier.focusRequester(firstEntryFocusRequester)
@@ -520,7 +535,10 @@ private fun SettingsEntries(
                         },
                     )
                     .onFocusChanged { focusState ->
-                        if (focusState.isFocused) initialFocusDone = true
+                        if (focusState.isFocused) {
+                            initialFocusDone = true
+                            scope.launch { bringIntoView.bringIntoView() }
+                        }
                     },
             )
         }
@@ -577,7 +595,7 @@ fun UpdateSection(
         modifier = modifier,
         material = surfaceMaterial,
         capabilities = caps,
-        contentDescription = "Mise à jour",
+        contentDescription = null,
     ) {
       Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
         EngineText(text = "Mise à jour", style = MaterialTheme.typography.titleLarge)
@@ -711,7 +729,7 @@ fun DiagnosticsSection(
         modifier = modifier,
         material = surfaceMaterial,
         capabilities = caps,
-        contentDescription = "Diagnostics",
+        contentDescription = null,
     ) {
       Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
         EngineText(text = "Diagnostics", style = MaterialTheme.typography.titleLarge)
