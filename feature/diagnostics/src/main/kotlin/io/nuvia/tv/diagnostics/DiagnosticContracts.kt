@@ -193,7 +193,9 @@ data class LogcatPolicy(
     /** Accès élargi seulement si READ_LOGS est effectivement accordé
      *  au moment de l'appel ; le statut système ne donne aucun droit,
      *  et un droit retiré referme immédiatement l'accès complet. */
-    fun fullAccessGranted(hasReadLogsGranted: Boolean): Boolean =
+    /** Interne au module : seul planForCollect, avec vérification
+     *  effective à chaque collecte, peut l'atteindre. */
+    internal fun fullAccessGranted(hasReadLogsGranted: Boolean): Boolean =
         extendedAccessVerified && hasReadLogsGranted
 
     /** Tronque en gardant les lignes les plus récentes ; retourne lignes + drapeau. */
@@ -266,37 +268,66 @@ data class ExportPreview(
     fun matchesExport(exportLines: List<String>): Boolean =
         lines == exportLines && totalBytes == DiagnosticRedactor.utf8Bytes(exportLines)
 
-    /** Empreinte SHA-256 de l'aperçu exact : lignes filtrées et taille
-     *  UTF-8. Toute modification après consentement change l'empreinte
-     *  et exige une nouvelle validation avant export. */
-    fun fingerprint(): String {
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-        digest.update(totalBytes.toString().toByteArray(Charsets.UTF_8))
-        digest.update(0)
+    /** Octets UTF-8 définitifs après anonymisation : chaque ligne
+     *  filtrée suivie d'un saut de ligne. C'est exactement le contenu
+     *  exporté, et la seule entrée de l'empreinte. */
+    fun canonicalBytes(): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
         lines.forEach { line ->
-            digest.update(line.toByteArray(Charsets.UTF_8))
-            digest.update(0)
+            out.write(line.toByteArray(Charsets.UTF_8))
+            out.write('\n'.code)
         }
-        return digest.digest().joinToString("") { "%02x".format(it) }
+        return out.toByteArray()
     }
 
-    /** Confirmation de l'utilisateur liée à cette empreinte exacte. */
-    fun confirm(): ConfirmedPreview =
-        ConfirmedPreview(fingerprint(), totalBytes, lines.size)
+    /** Empreinte SHA-256 calculée sur les octets UTF-8 définitifs
+     *  après anonymisation. Toute modification après consentement
+     *  change l'empreinte et exige une nouvelle validation. L'empreinte
+     *  seule n'est jamais une preuve de consentement : le geste
+     *  utilisateur et la confirmation restent exigés à l'export. */
+    fun fingerprint(): String =
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(canonicalBytes())
+            .joinToString("") { "%02x".format(it) }
+
+    /** Confirmation liée à un instantané immuable de cet aperçu
+     *  précis : copie défensive non modifiable des lignes filtrées.
+     *  L'export utilise cet instantané, jamais une nouvelle collecte. */
+    fun confirm(): ConfirmedPreview = ConfirmedPreview(
+        fingerprint = fingerprint(),
+        totalBytes = totalBytes,
+        lineCount = lines.size,
+        snapshotLines = java.util.Collections.unmodifiableList(ArrayList(lines)),
+    )
 
     fun matchesConfirmed(confirmed: ConfirmedPreview): Boolean =
         fingerprint() == confirmed.fingerprint &&
-            totalBytes == confirmed.totalBytes && lines.size == confirmed.lineCount
+            totalBytes == confirmed.totalBytes && lines.size == confirmed.lineCount &&
+            lines == confirmed.snapshotLines
 }
 
-/** Aperçu confirmé par l'utilisateur, identifié par son empreinte.
- *  L'export n'est autorisé que si l'aperçu présenté à l'export a
- *  exactement la même empreinte ; sinon nouvelle validation exigée. */
-data class ConfirmedPreview(
+/** Instantané immuable du contenu autorisé, créé uniquement par
+ *  [ExportPreview.confirm] dans ce module : l'interface ne peut ni
+ *  le fabriquer ni le réutiliser pour un autre aperçu. L'export
+ *  revérifie l'empreinte sur ces lignes exactes et exige toujours
+ *  le geste utilisateur ; le SHA-256 seul ne prouve aucun consentement. */
+@ConsistentCopyVisibility
+data class ConfirmedPreview internal constructor(
     val fingerprint: String,
     val totalBytes: Int,
     val lineCount: Int,
-)
+    val snapshotLines: List<String>,
+) {
+    /** Empreinte recalculée sur l'instantané : détecte toute copie
+     *  modifiée après confirmation. */
+    fun snapshotFingerprint(): String =
+        ExportPreview(lines = snapshotLines).fingerprint()
+
+    fun isIntact(): Boolean =
+        snapshotLines.size == lineCount &&
+            DiagnosticRedactor.utf8Bytes(snapshotLines) == totalBytes &&
+            snapshotFingerprint() == fingerprint
+}
 
 fun DiagnosticBundle.preview(): ExportPreview {
     val lines = buildList {
@@ -354,27 +385,10 @@ sealed interface ExportDecision {
 object ExportPolicy {
     const val MIME_TYPE = "application/json"
 
-    /**
-     * Aucune transmission automatique : sans geste utilisateur explicite
-     * et sans aperçu confirmé, l'export est refusé. Il n'existe aucun
-     * chemin d'envoi en arrière-plan dans ce contrat.
-     */
-    fun evaluate(
-        bundle: DiagnosticBundle,
-        method: ExportMethod,
-        userInitiated: Boolean,
-        previewConfirmed: Boolean,
-        requestedFileName: String,
-    ): ExportDecision {
-        if (!userInitiated) return ExportDecision.Rejected(ExportRejection.NOT_USER_INITIATED)
-        if (!previewConfirmed) return ExportDecision.Rejected(ExportRejection.PREVIEW_NOT_CONFIRMED)
-        if (bundle.events.isEmpty() && bundle.errors.isEmpty() && bundle.logcatLines.isEmpty()) {
-            return ExportDecision.Rejected(ExportRejection.EMPTY_BUNDLE)
-        }
-        val fileName = sanitizeFileName(requestedFileName)
-            ?: return ExportDecision.Rejected(ExportRejection.INVALID_FILENAME)
-        return ExportDecision.Allowed(method, fileName)
-    }
+    // Aucun exporteur permissif sans aperçu confirmé : l'ancien
+    // evaluate(bundle, previewConfirmed: Boolean) est retiré, il
+    // permettait de contourner l'empreinte et l'instantané. Le seul
+    // chemin produit est DiagnosticExportFlow, dans ce module.
 
     /**
      * Appel produit unique : geste, confirmation, empreinte de
@@ -383,7 +397,7 @@ object ExportPolicy {
      * consentement ou export divergent : refus typé, nouvelle
      * validation exigée, jamais d'export silencieux.
      */
-    fun evaluateConfirmed(
+    internal fun evaluateConfirmed(
         preview: ExportPreview,
         confirmed: ConfirmedPreview?,
         exportLines: List<String>,
@@ -393,13 +407,38 @@ object ExportPolicy {
     ): ExportDecision {
         if (!userInitiated) return ExportDecision.Rejected(ExportRejection.NOT_USER_INITIATED)
         if (confirmed == null) return ExportDecision.Rejected(ExportRejection.PREVIEW_NOT_CONFIRMED)
-        if (!preview.matchesConfirmed(confirmed)) {
+        if (!confirmed.isIntact() || !preview.matchesConfirmed(confirmed)) {
             return ExportDecision.Rejected(ExportRejection.PREVIEW_CHANGED_AFTER_CONSENT)
         }
         if (!preview.matchesExport(exportLines)) {
             return ExportDecision.Rejected(ExportRejection.EXPORT_DIFFERS_FROM_PREVIEW)
         }
         if (preview.lines.isEmpty()) return ExportDecision.Rejected(ExportRejection.EMPTY_BUNDLE)
+        val fileName = sanitizeFileName(requestedFileName)
+            ?: return ExportDecision.Rejected(ExportRejection.INVALID_FILENAME)
+        return ExportDecision.Allowed(method, fileName)
+    }
+
+    /**
+     * Export depuis l'instantané immuable confirmé, sans nouvelle
+     * collecte ni nouvel aperçu : empreinte et geste revérifiés,
+     * confirmation réutilisée pour un autre contenu impossible par
+     * construction, contenu modifié après consentement refusé.
+     */
+    internal fun evaluateSnapshot(
+        confirmed: ConfirmedPreview?,
+        method: ExportMethod,
+        userInitiated: Boolean,
+        requestedFileName: String,
+    ): ExportDecision {
+        if (!userInitiated) return ExportDecision.Rejected(ExportRejection.NOT_USER_INITIATED)
+        if (confirmed == null) return ExportDecision.Rejected(ExportRejection.PREVIEW_NOT_CONFIRMED)
+        if (!confirmed.isIntact()) {
+            return ExportDecision.Rejected(ExportRejection.PREVIEW_CHANGED_AFTER_CONSENT)
+        }
+        if (confirmed.snapshotLines.isEmpty()) {
+            return ExportDecision.Rejected(ExportRejection.EMPTY_BUNDLE)
+        }
         val fileName = sanitizeFileName(requestedFileName)
             ?: return ExportDecision.Rejected(ExportRejection.INVALID_FILENAME)
         return ExportDecision.Allowed(method, fileName)
