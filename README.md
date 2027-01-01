@@ -2,4 +2,4 @@
 
 Launcher Android TV, travaillé from scratch sur Nuvia Design.
 
-Package : `io.nuvia.launcher`
+Package : `io.nuvia.tv`
