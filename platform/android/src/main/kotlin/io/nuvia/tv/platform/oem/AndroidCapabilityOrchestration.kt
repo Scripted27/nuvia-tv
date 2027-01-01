@@ -181,9 +181,19 @@ fun Context.observeOrchestratedCapabilities(
         orchestrator.snapshots.filterNotNull().collect { trySend(it) }
     }
     val triggerJob = launch(Dispatchers.Default) {
-        capabilityTriggers().collect { trigger ->
-            currentCoroutineContext().ensureActive()
-            orchestrator.refresh(trigger)
+        try {
+            capabilityTriggers().collect { trigger ->
+                currentCoroutineContext().ensureActive()
+                orchestrator.refresh(trigger)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            // Trigger registration failed (receiver/listener
+            // refused): manual/lifecycle refreshes and the
+            // snapshot stream keep working; a dead trigger
+            // source must not kill capability observation
+            // (NUV-NOI-011). Recollecting retries registration.
         }
     }
     launch(Dispatchers.Default) {

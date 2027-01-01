@@ -23,13 +23,26 @@ data class PlatformCapabilities(
     /** False when RoleManager answers could not be read: available/
      *  held are then unknown, not proven false (NUV-NOI-010). */
     val homeRoleProbeKnown: Boolean = true,
+    /** False when a hasSystemFeature probe itself failed: the
+     *  leanback/television flags are then unknown, not proven
+     *  absent (NUV-NOI-011). */
+    val featureProbeKnown: Boolean = true,
     val sdkInt: Int,
 )
 
 fun Context.platformCapabilities(): PlatformCapabilities {
-    val leanback = packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    // A failed feature probe must never crash the launcher nor
+    // claim "not a TV": flags read false, probeKnown says unknown.
+    val leanbackProbe = runCatching {
+        packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    }.getOrNull()
     @Suppress("DEPRECATION")
-    val television = packageManager.hasSystemFeature(PackageManager.FEATURE_TELEVISION)
+    val televisionProbe = runCatching {
+        packageManager.hasSystemFeature(PackageManager.FEATURE_TELEVISION)
+    }.getOrNull()
+    val leanback = leanbackProbe == true
+    val television = televisionProbe == true
+    val featureProbeKnown = leanbackProbe != null && televisionProbe != null
     var roleAvailable = false
     var roleHeld = false
     var roleProbeKnown = Build.VERSION.SDK_INT < 29
@@ -61,6 +74,7 @@ fun Context.platformCapabilities(): PlatformCapabilities {
         homeRoleAvailable = roleAvailable,
         homeRoleHeld = roleHeld,
         homeRoleProbeKnown = roleProbeKnown,
+        featureProbeKnown = featureProbeKnown,
         sdkInt = Build.VERSION.SDK_INT,
     )
 }
