@@ -1,6 +1,10 @@
 package io.nuvia.tv.feature.diagnostics
 
+import io.nuvia.tv.diagnostics.ConfirmedPreview
 import io.nuvia.tv.diagnostics.DiagnosticRedactor
+import io.nuvia.tv.diagnostics.ExportDecision
+import io.nuvia.tv.diagnostics.ExportMethod
+import io.nuvia.tv.diagnostics.ExportPolicy
 import io.nuvia.tv.diagnostics.ExportPreview
 import io.nuvia.tv.diagnostics.LogcatPolicy
 
@@ -71,6 +75,16 @@ data class LogcatPlan(val access: LogcatAccess, val maxLines: Int, val note: Str
  *  [LogcatPolicy] : complet uniquement si READ_LOGS est effectivement
  *  accordé, le statut système ne donne aucun droit supplémentaire. */
 object LogcatPlanner {
+    /**
+     * Contrat de raccordement réel : [verifyReadLogs] est la
+     * vérification Android effective du droit READ_LOGS, appelée à
+     * chaque collecte, jamais un état mis en cache. Permission
+     * retirée entre deux collectes : la collecte suivante retombe
+     * immédiatement en OWN_PROCESS, statut système sans effet.
+     */
+    fun planForCollect(verifyReadLogs: () -> Boolean, isSystemApp: Boolean): LogcatPlan =
+        plan(hasReadLogs = verifyReadLogs(), isSystemApp = isSystemApp)
+
     fun plan(hasReadLogs: Boolean, isSystemApp: Boolean): LogcatPlan {
         val policy = LogcatPolicy(
             maxLines = if (hasReadLogs) 2000 else 1000,
@@ -108,4 +122,38 @@ object DiagnosticExporter {
                     previewConfirmed: Boolean): List<String>? =
         if (canExport(userGesture, previewConfirmed) && preview.matchesExport(preview.lines))
             preview.lines else null
+}
+
+
+/** Résultat typé de l'appel produit unique d'export diagnostics. */
+sealed interface DiagnosticExportResult {
+    data class Exported(val lines: List<String>, val fileName: String) : DiagnosticExportResult
+    data class Refused(val decision: ExportDecision.Rejected) : DiagnosticExportResult
+}
+
+/**
+ * Appel produit unique collecte, aperçu, confirmation, export :
+ * aucun chemin ne contourne le filtrage, l'empreinte confirmée ni
+ * l'identité stricte entre aperçu autorisé et lignes exportées.
+ * Aperçu modifié après consentement : refus, nouvelle validation.
+ */
+object DiagnosticExportFlow {
+    fun preview(snapshot: Map<String, String>, events: List<String>,
+                perf: Map<String, Long>): ExportPreview =
+        DiagnosticExporter.preview(snapshot, events, perf)
+
+    fun confirm(preview: ExportPreview): ConfirmedPreview = preview.confirm()
+
+    fun export(preview: ExportPreview, confirmed: ConfirmedPreview?,
+               userGesture: Boolean, requestedFileName: String,
+               method: ExportMethod = ExportMethod.SAF_CREATE_DOCUMENT): DiagnosticExportResult =
+        when (val decision = ExportPolicy.evaluateConfirmed(
+            preview = preview, confirmed = confirmed,
+            exportLines = preview.lines, method = method,
+            userInitiated = userGesture, requestedFileName = requestedFileName,
+        )) {
+            is ExportDecision.Allowed ->
+                DiagnosticExportResult.Exported(preview.lines, decision.fileName)
+            is ExportDecision.Rejected -> DiagnosticExportResult.Refused(decision)
+        }
 }
