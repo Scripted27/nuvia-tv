@@ -31,6 +31,7 @@ android {
 
 
 dependencies {
+    implementation(libs.datastore.preferences)
     implementation(project(":design:bridge"))
     implementation(project(":feature:home"))
     implementation(project(":feature:apps"))

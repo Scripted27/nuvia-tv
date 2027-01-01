@@ -33,6 +33,7 @@ import io.nuvia.tv.platform.LauncherCatalogEntry
 import io.nuvia.tv.platform.oem.*
 import io.nuvia.tv.platform.tvinput.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 
 internal enum class Page { HOME, APPS, SETTINGS, LIVE }
 internal data class CatalogUi(
@@ -86,7 +87,29 @@ internal fun Launcher(
         }
     }
     val capabilities = discovery.toDeviceCapabilities(settings = options.keys)
+    val prefs = remember(context) { RenderPreferences(context) }
+    val scope = rememberCoroutineScope()
+    var choices by remember { mutableStateOf(RenderChoices()) }
     var appearance by remember { mutableStateOf(ThemeAppearanceTokens()) }
+    var changed by remember { mutableStateOf(false) }
+    var launchFailure by remember { mutableStateOf<ManufacturerLaunchFailure?>(null) }
+    LaunchedEffect(prefs) {
+        val saved = prefs.choices.first()
+        if (!changed) {
+            choices = saved
+            saved.material?.let { appearance = appearanceForMaterialKind(appearance, it) }
+        }
+    }
+    fun updateChoices(value: RenderChoices) {
+        changed = true
+        choices = value
+        scope.launch {
+            try { prefs.save(value) }
+            catch (_: java.io.IOException) {
+                Toast.makeText(context, "Profil non enregistré", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     var typography by remember { mutableStateOf(TypographyCustomizationTokens()) }
     var tabs by remember { mutableStateOf(TabPresentationTokens()) }
     var menu by remember { mutableStateOf(MenuPresentationTokens()) }
@@ -99,14 +122,15 @@ internal fun Launcher(
     val capabilitiesRender = rememberEngineRenderCapabilities()
     val reduceMotion = foreground && android.os.Build.VERSION.SDK_INT >= 26 &&
         !android.animation.ValueAnimator.areAnimatorsEnabled()
-    val profile = remember(appearance, capabilitiesRender, reduceMotion) {
-        EngineRenderProfileTokens(
-            profile = EngineRenderProfile.BALANCED,
-            reduceMotion = reduceMotion,
-            material = EngineMaterialTokens.fromAppearance(appearance),
-            backdrop = EngineBackdropTokens(kind = EngineBackdropKind.HOST_CONTENT, scrimAlpha = .25f),
-        ).resolve(capabilitiesRender)
-    }
+    val transitions = EngineTransitionTokens(kind = choices.transition)
+    val rawProfile = EngineRenderProfileTokens(
+        profile = choices.tier, reduceMotion = reduceMotion || choices.reduced,
+        material = EngineMaterialTokens.fromAppearance(appearance).let { material ->
+            choices.material?.let { material.copy(kind = it) } ?: material
+        },
+        backdrop = EngineBackdropTokens(kind = EngineBackdropKind.HOST_CONTENT, scrimAlpha = .25f),
+    )
+    val profile = rawProfile.resolve(capabilitiesRender)
     val focus = profile.focus.toEngineFocusTokens()
     EngineTheme(tokens = tokens, renderProfile = profile, appearance = appearance, typographyCustomization = typography,
         visualTokens = VisualTokens(darkColors = palette, lightColors = palette)) {
@@ -125,6 +149,13 @@ internal fun Launcher(
                 }
                 HomeScreen(focusTokens = focus, state = catalog.home, heroState = hero, tokens = tokens,
                     rememberedFavoriteKey = homeKey,
+                    renderProfile = rawProfile, renderCapabilities = capabilitiesRender,
+                    transitionTokens = transitions,
+                    backdropHostContent = {
+                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
+                            MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.background
+                        ))))
+                    },
                     onAppClick = { homeKey = it.stableKey(); launch(it) },
                     onOpenApps = { navigate(Page.APPS) }, onOpenSettings = { navigate(Page.SETTINGS) },
                     onHeroAction = { _, _ -> if (favorite == null) navigate(Page.APPS) else launch(favorite) },
@@ -144,16 +175,34 @@ internal fun Launcher(
                     appArtwork = { app, modifier -> AppIcon(app, modifier, revision) })
             }
             Page.APPS -> AppsScreen(focusTokens = focus, state = catalog.apps, tokens = tokens, rememberedKey = appKey,
+                renderProfile = rawProfile, renderCapabilities = capabilitiesRender,
                 onAppClick = { appKey = it.stableKey(); launch(it) },
                 onToggleFavorite = { appKey = it.stableKey(); toggle(it) },
                 onRetry = refresh, onBack = back,
                 appArtwork = { app, modifier -> AppIcon(app, modifier, revision) })
             Page.SETTINGS -> SettingsScreen(focusTokens = focus, tokens = tokens, appearance = appearance,
-                onAppearanceChange = { appearance = it }, palette = palette, onPaletteChange = { palette = it },
+                onAppearanceChange = { changed = true; appearance = it },
+                renderProfile = rawProfile, renderCapabilities = capabilitiesRender,
+                transitionTokens = transitions,
+                onRenderProfileChange = { next ->
+                    updateChoices(choices.copy(tier = next.profile,
+                        material = if (next.material.kind != rawProfile.material.kind ||
+                            next.profile == EngineRenderProfile.CUSTOM) next.material.kind else choices.material,
+                        reduced = if (reduceMotion) choices.reduced else next.reduceMotion))
+                },
+                onTransitionTokensChange = { updateChoices(choices.copy(transition = it.kind)) }, palette = palette, onPaletteChange = { palette = it },
                 typography = typography, onTypographyChange = { typography = it },
                 tabs = tabs, onTabsChange = { tabs = it }, menu = menu, onMenuChange = { menu = it },
                 capabilities = capabilities, onOpenLiveSettings = { navigate(Page.LIVE) },
-                onOpenManufacturerSettings = { kind -> options[kind]?.let { oem.launch(it.candidate.id) } },
+                manufacturerLaunchFailure = launchFailure,
+                onOpenManufacturerSettings = { kind ->
+                    launchFailure = when (options[kind]?.let { oem.launch(it.candidate.id) }) {
+                        is OemLaunchResult.Started -> null
+                        is OemLaunchResult.Denied -> ManufacturerLaunchFailure.DENIED
+                        is OemLaunchResult.Vanished -> ManufacturerLaunchFailure.VANISHED
+                        else -> ManufacturerLaunchFailure.NOT_OFFERABLE
+                    }
+                },
                 updateState = UpdateUiState.Unavailable("Vérification indisponible sur cette version de test"),
                 onEntrySelected = { entry ->
                     when (entry) {
@@ -165,7 +214,7 @@ internal fun Launcher(
             Page.LIVE -> {
                 if (capabilities.showLive && discovery is TvDiscoveryResult.Ready) {
                     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp)) {
-                        LiveHost(discovery.inputs, capabilities, foreground)
+                        LiveHost(discovery.inputs, capabilities, foreground, rawProfile, capabilitiesRender)
                     }
                 } else LaunchedEffect(Unit) { back() }
             }

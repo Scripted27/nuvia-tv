@@ -1,5 +1,10 @@
 package io.nuvia.tv.feature.apps
 
+import io.nuvia.design.core.EngineAdvancedFocusTokens
+import io.nuvia.design.core.EngineFocusTokens
+import io.nuvia.design.core.EngineRenderProfile
+import io.nuvia.design.core.EngineRenderProfileTokens
+import io.nuvia.design.core.RenderCapabilities
 import io.nuvia.tv.model.AppId
 import io.nuvia.tv.model.CatalogFailure
 import io.nuvia.tv.model.CatalogSnapshot
@@ -7,6 +12,7 @@ import io.nuvia.tv.model.LauncherApp
 import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -114,4 +120,109 @@ class AppsStateTest {
         assertEquals(emptySet(), toggleFavorite(favorites, "b/.Main"))
         assertEquals(1, restoreAppsFocusIndex(keys, "b/.Main", 0))
     }
+}
+
+/** NUV-AMA-004 : demandeur unique, anti-répétition Menu/Back. */
+class AppsAma004Test {
+    private val app = LauncherApp(AppId("a", ".Main"), "A")
+
+    @Test fun initialFocusGridWhenReadyWithApps() {
+        assertEquals(
+            AppsInitialFocusTarget.GRID,
+            appsInitialFocusTarget(
+                AppsUiState.Ready(listOf(app), favoriteKeys = emptySet()),
+            ),
+        )
+    }
+
+    @Test fun initialFocusStateActionWhenLoadingOrError() {
+        assertEquals(
+            AppsInitialFocusTarget.STATE_ACTION,
+            appsInitialFocusTarget(AppsUiState.Loading),
+        )
+        assertEquals(
+            AppsInitialFocusTarget.STATE_ACTION,
+            appsInitialFocusTarget(AppsUiState.Error("réseau")),
+        )
+        assertEquals(
+            AppsInitialFocusTarget.STATE_ACTION,
+            appsInitialFocusTarget(AppsUiState.Empty),
+        )
+    }
+
+    @Test fun initialFocusStateActionWhenReadyButEmpty() {
+        assertEquals(
+            AppsInitialFocusTarget.STATE_ACTION,
+            appsInitialFocusTarget(
+                AppsUiState.Ready(emptyList(), favoriteKeys = emptySet()),
+            ),
+        )
+    }
+
+    @Test fun initialFocusNoneWhenHostDisables() {
+        assertEquals(
+            AppsInitialFocusTarget.NONE,
+            appsInitialFocusTarget(
+                AppsUiState.Ready(listOf(app), favoriteKeys = emptySet()),
+                requestInitialFocus = false,
+            ),
+        )
+    }
+
+    @Test fun menuRepeatTogglesFavoriteOnlyOncePerPress() {
+        val guard = RemoteKeyRepeatGuard()
+        var toggles = 0
+        repeat(5) {
+            if (guard.onKeyDown("menu")) toggles++
+        }
+        assertEquals(1, toggles)
+        guard.onKeyUp("menu")
+        if (guard.onKeyDown("menu")) toggles++
+        assertEquals(2, toggles)
+        // Back indépendant de Menu.
+        assertTrue(guard.onKeyDown("back"))
+        assertFalse(guard.onKeyDown("back"))
+    }
+
+    @Test fun appsPremiumFocusWithoutProfileKeepsHostTokens() {
+        val host = EngineFocusTokens(focusedScale = 1.1f, animationDurationMs = 90)
+        assertEquals(
+            host,
+            appsPremiumFocusTokens(
+                null,
+                RenderCapabilities(supportsBlur = true, supportsTransparency = true),
+                host,
+            ),
+        )
+    }
+
+    @Test fun appsPremiumFocusReducedProfileIsInstant() {
+        val tokens = appsPremiumFocusTokens(
+            EngineRenderProfileTokens(
+                profile = EngineRenderProfile.REDUCED,
+                focus = EngineAdvancedFocusTokens(
+                    focusedScale = 1.08f,
+                    outlineWidthDp = 4f,
+                    animationDurationMs = 150,
+                ),
+            ),
+            RenderCapabilities(supportsBlur = true, supportsTransparency = true),
+            EngineFocusTokens(),
+        )
+        assertEquals(0, tokens.animationDurationMs)
+        assertEquals(1.08f, tokens.focusedScale)
+        assertEquals(4f, tokens.borderWidthDp)
+    }
+
+    @Test fun appsGridPaddingCoversPremiumHalo() {
+        val caps = RenderCapabilities(supportsBlur = false, supportsTransparency = true)
+        assertEquals(6f, appsPremiumHaloWidthDp(null, caps))
+        val wide = EngineRenderProfileTokens(
+            focus = EngineAdvancedFocusTokens(haloWidthDp = 20f),
+        )
+        assertEquals(20f, appsPremiumHaloWidthDp(wide, caps))
+        assertEquals(20, appsGridContentPaddingDp(12, 20f))
+        assertEquals(12, appsGridContentPaddingDp(12, 6f))
+    }
+
 }

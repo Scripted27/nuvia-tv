@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,26 +19,30 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.nuvia.design.core.DesignTokens
+import io.nuvia.design.core.EngineAspectRatio
 import io.nuvia.design.core.EngineFocusTokens
+import io.nuvia.design.core.EngineMediaSurfaceKind
+import io.nuvia.design.core.EngineRenderProfileTokens
+import io.nuvia.design.core.RenderCapabilities
 import io.nuvia.design.ui.EngineButton
 import io.nuvia.design.ui.EngineCard
 import io.nuvia.design.ui.EngineErrorState
-import io.nuvia.design.ui.EngineLoadingState
+import io.nuvia.design.ui.EngineMediaFrame
 import io.nuvia.design.ui.EnginePanel
 import io.nuvia.design.ui.EngineText
 import io.nuvia.design.ui.EngineUnavailableState
+import io.nuvia.design.ui.rememberEngineRenderCapabilities
 import io.nuvia.tv.model.LiveInput
 
 /**
@@ -53,16 +56,27 @@ import io.nuvia.tv.model.LiveInput
  *   sélection = intention seule, démarrage explicite hors session
  *   active, arrêt propre émis par l'hôte (Idle). La session et la
  *   surface appartiennent à l'hôte/plateforme.
- * - La fenêtre vidéo est un slot fourni par l'hôte ([videoSlot]) :
- *   `feature:live` ne crée ni TvView ni session TIF. `EngineMediaFrame`
- *   ne sera consommé que dans son API réelle stabilisée et épinglée
- *   (PIS-004) ; en attendant, libellé et état sont sous la fenêtre,
- *   jamais en surimpression non garantie au-dessus de la surface.
- * - Focus : requesters stables par id, focus initial désarmé dès le
+ * - La fenêtre vidéo est un slot fourni par l'hôte ([videoSlot])
+ *   encadré par `EngineMediaFrame` (variante slot Compose, référence
+ *   moteur épinglée `f1311d8`, NUV-AMA-004 lot B), non focalisable :
+ *   `feature:live` ne crée ni TvView ni session TIF, la surface et son
+ *   cycle de vie restent à l'hôte. État du cadre :
+ *   [liveMediaFramePresentation] (spinner chargement/tampon, badge
+ *   pause, aucun overlay en lecture). Bloqué/déconnecté/erreur/
+ *   indisponible : fenêtre absente, message unique hors fenêtre,
+ *   jamais d'overlay opaque moteur qui masquerait la raison fermée.
+ *   [videoSurfaceKind] documente la surface réelle placée par l'hôte
+ *   dans le slot ; défaut `COMPOSE`, ce que voit la feature.
+ * - Focus : requesters stables par id (map ordinaire hors snapshot,
+ *   purgée des entrées disparues), focus initial désarmé dès le
  *   premier focus reçu sur n'importe quelle carte et jamais réarmé par
  *   un changement de liste, défilement seulement à la première
  *   composition ou sur demande explicite de restauration, résultat
  *   booléen de `requestFocus()` respecté avec repli [onFocusRestore].
+ * - Arbitrage du focus initial (NUV-AMA-004) : [requestInitialFocus]
+ *   vaut `false` par défaut. Composée dans l'accueil, la section ne
+ *   concurrence jamais le demandeur unique de l'écran hôte ; l'hôte
+ *   ne l'arme que lorsque Live est l'écran principal.
  */
 @Composable
 fun LiveSection(
@@ -71,6 +85,8 @@ fun LiveSection(
     focusTokens: EngineFocusTokens = EngineFocusTokens(),
     rememberedInputId: String? = null,
     rememberedIndex: Int = 0,
+    /** Armé par l'hôte seulement si Live est l'écran principal. */
+    requestInitialFocus: Boolean = false,
     /** Demande explicite de restauration (retour HOME) : clé live:<id>. */
     focusRestoreRequestKey: String? = null,
     onSelectInput: (LiveInput) -> Unit = {},
@@ -81,13 +97,36 @@ fun LiveSection(
     onFocusRestore: (String?) -> Unit = {},
     onFocusedInputChanged: (inputId: String, index: Int) -> Unit = { _, _ -> },
     videoSlot: @Composable (LiveInput, Modifier) -> Unit = { _, _ -> },
+    /**
+     * Nature réelle de la surface hôte dans [videoSlot], déclarée par
+     * l'hôte (ex. `SURFACE_VIEW` pour une TvView) ; la feature ne voit
+     * qu'un slot Compose, d'où le défaut. Documentation/audit moteur,
+     * aucun comportement d'écran n'en dépend.
+     */
+    videoSurfaceKind: EngineMediaSurfaceKind = EngineMediaSurfaceKind.COMPOSE,
+    /**
+     * Profil premium explicite (lot C) : résolu puis ponté vers le
+     * focus des cartes sources. `null` = [focusTokens] inchangés.
+     * La fenêtre vidéo n'est jamais enveloppée d'un cadre de focus :
+     * elle est non focalisable, les cartes portent le focus.
+     */
+    renderProfile: EngineRenderProfileTokens? = null,
+    renderCapabilities: RenderCapabilities? = null,
     modifier: Modifier = Modifier,
 ) {
+    val measuredCaps = rememberEngineRenderCapabilities()
+    val renderCaps = renderCapabilities ?: measuredCaps
+    val effectiveFocusTokens = livePremiumFocusTokens(
+        renderProfile,
+        renderCaps,
+        focusTokens,
+    )
+    val haloWidthDp = livePremiumHaloWidthDp(renderProfile, renderCaps)
     // État hissé au-dessus du retour Hidden : sans cela, la disparition
     // de la section emporterait la restauration avec elle.
     var wasVisible by remember { mutableStateOf(false) }
     var windowInputId by remember { mutableStateOf<String?>(null) }
-    val cardFocusRequesters = remember { mutableStateMapOf<String, FocusRequester>() }
+    val cardFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
     val listState = rememberLazyListState()
 
     LaunchedEffect(state) {
@@ -102,14 +141,23 @@ fun LiveSection(
     if (state !is LiveUiState.Visible) return
     val selected = state.inputs.firstOrNull { it.id == state.selectedInputId }
         ?: state.inputs.first()
+    // Paused(null) projeté tel quel par un hôte non normalisé = repos.
+    val session = normalizeLiveSession(state.session)
+    val inputIds = state.inputs.map { it.id }
+    LaunchedEffect(inputIds) {
+        pruneLiveFocusRequesters(cardFocusRequesters, inputIds)
+    }
 
     // Restauration quand la fenêtre disparaît : défiler jusqu'à la
     // carte cible (possiblement hors écran), puis demander le focus en
     // respectant le booléen retourné ; échec = repli appelant.
-    LaunchedEffect(state.session) {
-        when (val session = state.session) {
+    LaunchedEffect(session) {
+        when (session) {
             is LiveSessionState.Loading -> windowInputId = session.inputId
             is LiveSessionState.Playing -> windowInputId = session.inputId
+            // Pause sur entrée nommée : fenêtre conservée (badge),
+            // pas de restauration de focus « fenêtre disparue ».
+            is LiveSessionState.Paused -> windowInputId = session.inputId
             else -> {
                 val gone = windowInputId
                 if (gone != null) {
@@ -124,7 +172,7 @@ fun LiveSection(
                         cardFocusRequesters.getOrPut(it) { FocusRequester() }
                     }
                     val restored = requester?.let {
-                        runCatching { it.requestFocus() }.getOrDefault(false)
+                        requestFocusAfterLayout(it)
                     } ?: false
                     if (!restored) onFocusRestore(targetKey)
                 }
@@ -145,7 +193,7 @@ fun LiveSection(
         }
         listState.scrollToItem(targetIndex)
         val requester = cardFocusRequesters.getOrPut(targetId) { FocusRequester() }
-        val restored = runCatching { requester.requestFocus() }.getOrDefault(false)
+        val restored = requestFocusAfterLayout(requester)
         if (!restored) onFocusRestore(key)
     }
 
@@ -155,57 +203,58 @@ fun LiveSection(
         LiveSourceSelector(
             inputs = state.inputs,
             selectedInputId = selected.id,
-            focusTokens = focusTokens,
+            focusTokens = effectiveFocusTokens,
+            haloWidthDp = haloWidthDp,
             rememberedInputId = rememberedInputId,
             rememberedIndex = rememberedIndex,
+            requestInitialFocus = requestInitialFocus,
             listState = listState,
             cardFocusRequesters = cardFocusRequesters,
             onSelectInput = { source -> onSelectInput(source.input) },
             onFocusedInputChanged = onFocusedInputChanged,
         )
         Spacer(Modifier.height(12.dp))
-        when (val session = state.session) {
+        when (session) {
             LiveSessionState.Idle -> {
                 Row {
                     if (state.canStartSelected()) {
                         EngineButton(
                             label = "Démarrer l'aperçu",
                             onClick = { onStartPreview(selected.input) },
-                            focusTokens = focusTokens,
+                            focusTokens = effectiveFocusTokens,
                         )
                     } else if (selected.isFallbackOnly()) {
                         EngineButton(
                             label = "Ouvrir la source du constructeur",
                             onClick = { onOpenManufacturerFallback(selected.input) },
-                            focusTokens = focusTokens,
+                            focusTokens = effectiveFocusTokens,
                         )
                     } else {
                         EngineUnavailableState(
                             title = "Source non utilisable pour le moment.",
-                            message = liveConnectionLabel(selected),
+                            message = selected.startBlockReason()
+                                ?.let { liveReasonLabel(it) }
+                                ?: liveConnectionLabel(selected),
                         )
                     }
                 }
             }
             is LiveSessionState.Loading -> {
+                // Spinner + message portés par le cadre moteur :
+                // pas d'état de chargement doublé sous la fenêtre.
                 LiveWindow(
                     source = state.inputs.firstOrNull { it.id == session.inputId }
                         ?: selected,
+                    session = session,
                     tokens = tokens,
                     videoSlot = videoSlot,
-                )
-                Spacer(Modifier.height(8.dp))
-                EngineLoadingState(
-                    title = when (session.phase) {
-                        LiveLoadingPhase.TUNING -> "Démarrage de la source…"
-                        LiveLoadingPhase.BUFFERING -> "Mise en mémoire tampon…"
-                    },
+                    videoSurfaceKind = videoSurfaceKind,
                 )
                 ActiveSessionActions(
                     state = state,
                     selected = selected,
                     sessionInputId = session.inputId,
-                    focusTokens = focusTokens,
+                    focusTokens = effectiveFocusTokens,
                     onStopPreview = onStopPreview,
                 )
             }
@@ -213,28 +262,37 @@ fun LiveSection(
                 LiveWindow(
                     source = state.inputs.firstOrNull { it.id == session.inputId }
                         ?: selected,
+                    session = session,
                     tokens = tokens,
                     videoSlot = videoSlot,
+                    videoSurfaceKind = videoSurfaceKind,
                 )
                 Spacer(Modifier.height(8.dp))
                 ActiveSessionActions(
                     state = state,
                     selected = selected,
                     sessionInputId = session.inputId,
-                    focusTokens = focusTokens,
+                    focusTokens = effectiveFocusTokens,
                     onStopPreview = onStopPreview,
                 )
             }
             is LiveSessionState.Paused -> {
-                EngineUnavailableState(
-                    title = "Aperçu en pause.",
-                    message = "La source reprendra depuis l'hôte.",
+                // Fenêtre conservée, badge pause du cadre moteur ;
+                // Paused(null) a déjà été normalisé en Idle plus haut.
+                LiveWindow(
+                    source = state.inputs.firstOrNull { it.id == session.inputId }
+                        ?: selected,
+                    session = session,
+                    tokens = tokens,
+                    videoSlot = videoSlot,
+                    videoSurfaceKind = videoSurfaceKind,
                 )
-                Spacer(Modifier.height(8.dp))
-                EngineButton(
-                    label = "Arrêter l'aperçu",
-                    onClick = onStopPreview,
-                    focusTokens = focusTokens,
+                ActiveSessionActions(
+                    state = state,
+                    selected = selected,
+                    sessionInputId = session.inputId ?: selected.id,
+                    focusTokens = effectiveFocusTokens,
+                    onStopPreview = onStopPreview,
                 )
             }
             is LiveSessionState.Disconnected -> {
@@ -248,14 +306,27 @@ fun LiveSection(
                     EngineButton(
                         label = "Réessayer",
                         onClick = { onRetry(input.input) },
-                        focusTokens = focusTokens,
+                        focusTokens = effectiveFocusTokens,
                     )
                 }
             }
-            is LiveSessionState.Blocked -> EngineUnavailableState(
-                title = "Contenu bloqué.",
-                message = liveReasonLabel(LiveUnavailableReason.PARENTAL_BLOCKED),
-            )
+            is LiveSessionState.Blocked -> {
+                // Session active : arrêt explicite proposé, et choisir
+                // une autre source demande cet arrêt d'abord.
+                EngineUnavailableState(
+                    title = "Contenu bloqué.",
+                    message = liveReasonLabel(
+                        LiveUnavailableReason.PARENTAL_BLOCKED,
+                    ),
+                )
+                ActiveSessionActions(
+                    state = state,
+                    selected = selected,
+                    sessionInputId = session.inputId,
+                    focusTokens = effectiveFocusTokens,
+                    onStopPreview = onStopPreview,
+                )
+            }
             is LiveSessionState.Unavailable -> EngineUnavailableState(
                 title = "Live TV indisponible.",
                 message = liveReasonLabel(session.reason),
@@ -310,8 +381,10 @@ private fun LiveSourceSelector(
     inputs: List<LiveSourceUi>,
     selectedInputId: String,
     focusTokens: EngineFocusTokens,
+    haloWidthDp: Float = 6f,
     rememberedInputId: String?,
     rememberedIndex: Int,
+    requestInitialFocus: Boolean,
     listState: LazyListState,
     cardFocusRequesters: MutableMap<String, FocusRequester>,
     onSelectInput: (LiveSourceUi) -> Unit,
@@ -334,7 +407,12 @@ private fun LiveSourceSelector(
     }
     LazyRow(
         state = listState,
-        contentPadding = PaddingValues(vertical = 8.dp),
+        // Marge interne : halo/contour (échelle + bordure) des cartes
+        // de bord non rognés par la rangée.
+        contentPadding = PaddingValues(
+            horizontal = liveRowContentPaddingDp(12, haloWidthDp).dp,
+            vertical = liveRowContentPaddingDp(12, haloWidthDp).dp,
+        ),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -352,10 +430,13 @@ private fun LiveSourceSelector(
                 width = 220.dp,
                 artworkHeight = 72.dp,
                 focusTokens = focusTokens.copy(
-                    requestInitialFocus = index == initialIndex && !initialFocusDone,
+                    requestInitialFocus = requestInitialFocus &&
+                        index == initialIndex && !initialFocusDone,
                 ),
+                // Pas de sémantique externe : EngineCard porte déjà le
+                // nœud TalkBack unique (titre, sous-titre, badge), un
+                // contentDescription ici créerait un double arrêt.
                 modifier = Modifier
-                    .semantics { contentDescription = liveContentDescription(source) }
                     .focusRequester(
                         cardFocusRequesters.getOrPut(source.id) { FocusRequester() },
                     )
@@ -378,23 +459,38 @@ private fun LiveSourceSelector(
 @Composable
 private fun LiveWindow(
     source: LiveSourceUi,
+    session: LiveSessionState,
     tokens: DesignTokens,
     videoSlot: @Composable (LiveInput, Modifier) -> Unit,
+    videoSurfaceKind: EngineMediaSurfaceKind,
 ) {
-    EnginePanel(tokens = tokens, modifier = Modifier.fillMaxWidth()) {
+    // Aucune présentation = aucune fenêtre (bloqué, déconnecté,
+    // erreur, indisponible, repos) : le message reste hors fenêtre.
+    val presentation = session.liveMediaFramePresentation() ?: return
+    // Hauteur non bornée : le défaut moteur (menu) rognerait la
+    // fenêtre 16:9 et son libellé sur les écrans bas.
+    EnginePanel(
+        tokens = tokens,
+        maxHeight = Dp.Infinity,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Column(modifier = Modifier.padding(12.dp)) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .semantics {
-                        contentDescription = liveContentDescription(source)
-                    },
+            // Cadre moteur slot Compose, non focalisable et sans
+            // activation : les cartes restent les seuls arrêts D-pad
+            // de la section, le slot hôte garde sa surface et son
+            // cycle de vie. Ratio 16:9 porté par le cadre, plus de
+            // Box locale concurrente.
+            EngineMediaFrame(
+                state = presentation.state,
+                contentDescription = liveContentDescription(source),
+                modifier = Modifier.fillMaxWidth(),
+                aspectRatio = EngineAspectRatio.WIDESCREEN_16_9,
+                surfaceKind = videoSurfaceKind,
+                focusable = false,
+                requestInitialFocus = false,
+                stateMessage = presentation.stateMessage,
+                onActivate = null,
             ) {
-                // Slot hôte non focalisable : le cadre et les cartes
-                // restent les seuls arrêts D-pad de la section. Aucun
-                // cadre vidéo concurrent : EngineMediaFrame seulement
-                // dans son API réelle stabilisée.
                 videoSlot(source.input, Modifier.fillMaxSize())
             }
             Spacer(Modifier.height(8.dp))
@@ -411,5 +507,23 @@ private fun LiveWindow(
                 )
             }
         }
+    }
+}
+
+/**
+ * Demande de focus après layout : attendre une frame (la carte cible
+ * vient d'être défilée/composée), demander, et réessayer une seule
+ * fois après une frame de plus si la demande échoue. Le booléen
+ * retourné décide du repli chez l'appelant.
+ */
+private suspend fun requestFocusAfterLayout(requester: FocusRequester): Boolean {
+    val policy = FocusRestoreRetryPolicy()
+    var attempt = 0
+    while (true) {
+        attempt++
+        withFrameNanos { }
+        val restored = runCatching { requester.requestFocus() }
+            .getOrDefault(false)
+        if (!policy.shouldRetry(attempt, restored)) return restored
     }
 }

@@ -150,14 +150,15 @@ fun adaptiveSettingsEntries(
     val entries = mutableListOf<AdaptiveSettingsEntry>()
     entries += SettingsEntry.entries.map { AdaptiveSettingsEntry.Base(it) }
     if (capabilities.showLive) entries += AdaptiveSettingsEntry.Live
-    if (manufacturerEntries.isNotEmpty()) {
-        entries += manufacturerEntries
-            .filter { it.offerable }
-            .sortedWith(compareBy({ it.kind.ordinal }, { it.id }))
-            .map {
-                AdaptiveSettingsEntry.Manufacturer(it.kind, it.quality, it.id)
-            }
+    val selected = selectManufacturerSettings(manufacturerEntries)
+    if (selected.isNotEmpty()) {
+        entries += selected.map {
+            AdaptiveSettingsEntry.Manufacturer(it.kind, it.quality, it.id)
+        }
     } else {
+        // Repli : aucune entrée projetée offerable (liste vide ou
+        // toutes non offerables) -> les kinds déclarés par les
+        // capacités, en qualité inconnue donc libellés neutres.
         entries += capabilities.settings
             .sortedBy { it.ordinal }
             .map { AdaptiveSettingsEntry.Manufacturer(it) }
@@ -171,6 +172,64 @@ fun adaptiveSettingsEntries(
         entries += AdaptiveSettingsEntry.AdbIntegration
     }
     return entries
+}
+
+/**
+ * Sélection OEM affichable (NUV-AMA-004) : une seule entrée par kind,
+ * la meilleure qualité offerable (spécifique, puis repli générique,
+ * puis qualité inconnue), départagée par id stable. La qualité
+ * affichée est celle de la sélection retenue, jamais celle d'une
+ * autre candidate du même kind. Aucune offerable -> liste vide,
+ * l'appelant replie sur les kinds déclarés.
+ */
+fun selectManufacturerSettings(
+    manufacturerEntries: List<ManufacturerSettingsUi>,
+): List<ManufacturerSettingsUi> =
+    manufacturerEntries
+        .filter { it.offerable }
+        .groupBy { it.kind }
+        .values
+        .map { candidates ->
+            candidates.sortedWith(
+                compareBy(
+                    {
+                        when (it.quality) {
+                            ManufacturerSettingsQuality.SPECIFIC -> 0
+                            ManufacturerSettingsQuality.GENERIC_FALLBACK -> 1
+                            ManufacturerSettingsQuality.UNKNOWN_QUALITY -> 2
+                        }
+                    },
+                    { it.id },
+                ),
+            ).first()
+        }
+        .sortedWith(compareBy({ it.kind.ordinal }, { it.id }))
+
+/**
+ * Raison fermée d'échec de lancement d'un réglage constructeur,
+ * projetée par l'hôte depuis le résultat plateforme
+ * (Denied/Vanished/NotOfferable) : jamais un texte d'exception.
+ */
+enum class ManufacturerLaunchFailure { DENIED, VANISHED, NOT_OFFERABLE }
+
+fun manufacturerLaunchFailureLabel(failure: ManufacturerLaunchFailure): String =
+    when (failure) {
+        ManufacturerLaunchFailure.DENIED ->
+            "Ouverture refusée par le système."
+        ManufacturerLaunchFailure.VANISHED ->
+            "Ce réglage n'est plus disponible sur cet appareil."
+        ManufacturerLaunchFailure.NOT_OFFERABLE ->
+            "Ce réglage n'est pas proposable pour le moment."
+    }
+
+/** Projection depuis le nom du résultat plateforme ; inconnu = null. */
+fun manufacturerLaunchFailureFromContractName(
+    name: String,
+): ManufacturerLaunchFailure? = when (name.trim().uppercase()) {
+    "DENIED" -> ManufacturerLaunchFailure.DENIED
+    "VANISHED" -> ManufacturerLaunchFailure.VANISHED
+    "NOTOFFERABLE", "NOT_OFFERABLE" -> ManufacturerLaunchFailure.NOT_OFFERABLE
+    else -> null
 }
 
 /** Restauration de focus des entrées adaptatives, par identifiant stable. */
@@ -204,6 +263,12 @@ data class DiagnosticsPreviewUi(
     ),
     /** Lignes d'aperçu déjà expurgées par le fournisseur. */
     val previewLines: List<String> = emptyList(),
+    /**
+     * Génération de cet aperçu (NUV-AMA-004) : chaque préparation en
+     * produit une nouvelle ; une confirmation ne vaut que pour la
+     * génération relue, jamais pour un aperçu régénéré entre-temps.
+     */
+    val previewGenerationId: Long = 0,
 ) {
     init {
         require(eventCount >= 0 && errorCount >= 0 && logcatLineCount >= 0)
@@ -224,6 +289,56 @@ enum class DiagnosticsErrorReason {
     EMPTY_BUNDLE,
     EXPORT_REJECTED,
     UNAVAILABLE,
+}
+
+/**
+ * Rejets d'export du contrat diagnostics, projetés tels quels
+ * (INVALID_FILENAME / NOT_USER_INITIATED / PREVIEW_NOT_CONFIRMED /
+ * EMPTY_BUNDLE) : raisons fermées localisables, aucun texte libre.
+ */
+enum class DiagnosticsExportRejection {
+    INVALID_FILENAME,
+    NOT_USER_INITIATED,
+    PREVIEW_NOT_CONFIRMED,
+    EMPTY_BUNDLE,
+}
+
+fun diagnosticsExportRejectionLabel(
+    rejection: DiagnosticsExportRejection,
+): String = when (rejection) {
+    DiagnosticsExportRejection.INVALID_FILENAME ->
+        "Nom de fichier invalide : choisissez un autre nom."
+    DiagnosticsExportRejection.NOT_USER_INITIATED ->
+        "Export refusé : il exige votre geste explicite."
+    DiagnosticsExportRejection.PREVIEW_NOT_CONFIRMED ->
+        "Relisez et confirmez l'aperçu avant l'export."
+    DiagnosticsExportRejection.EMPTY_BUNDLE ->
+        "Aucun événement à exporter."
+}
+
+/** Projection depuis le nom du rejet du contrat ; inconnu = null. */
+fun diagnosticsExportRejectionFromContractName(
+    name: String,
+): DiagnosticsExportRejection? =
+    DiagnosticsExportRejection.entries.firstOrNull { it.name == name.trim() }
+
+/**
+ * Lignes d'aperçu affichées, bornées : au-delà de [maxLines], le
+ * reste est compté explicitement au lieu d'être rogné en silence par
+ * le panneau. Retourne lignes affichées + nombre masqué.
+ */
+const val DIAGNOSTICS_PREVIEW_MAX_LINES: Int = 50
+
+fun boundedDiagnosticsPreviewLines(
+    lines: List<String>,
+    maxLines: Int = DIAGNOSTICS_PREVIEW_MAX_LINES,
+): Pair<List<String>, Int> {
+    require(maxLines > 0)
+    return if (lines.size <= maxLines) {
+        lines to 0
+    } else {
+        lines.take(maxLines) to (lines.size - maxLines)
+    }
 }
 
 fun diagnosticsErrorLabel(reason: DiagnosticsErrorReason): String = when (reason) {
@@ -248,25 +363,97 @@ sealed interface DiagnosticsUiState {
         val preview: DiagnosticsPreviewUi,
         /** Aperçu relu et confirmé par l'utilisateur. */
         val previewConfirmed: Boolean = false,
+        /**
+         * Génération effectivement confirmée ; différente de
+         * `preview.previewGenerationId` = confirmation périmée,
+         * partage bloqué jusqu'à relecture du nouvel aperçu.
+         */
+        val confirmedGenerationId: Long? = null,
     ) : DiagnosticsUiState
     data object Sharing : DiagnosticsUiState
-    data class Error(val reason: DiagnosticsErrorReason) : DiagnosticsUiState
+    data class Error(
+        val reason: DiagnosticsErrorReason,
+        /** Rejet d'export fermé projeté par l'hôte, si c'est la cause. */
+        val rejection: DiagnosticsExportRejection? = null,
+    ) : DiagnosticsUiState
 }
 
-/** Partage seulement après préparation, aperçu non vide et confirmation. */
+/**
+ * Partage seulement après préparation, aperçu non vide et
+ * confirmation de cette génération précise d'aperçu.
+ */
 fun DiagnosticsUiState.canShare(): Boolean =
     this is DiagnosticsUiState.ReadyToShare &&
-        previewConfirmed && preview.totalCount > 0
+        previewConfirmed &&
+        confirmedGenerationId == preview.previewGenerationId &&
+        preview.totalCount > 0
 
-fun DiagnosticsUiState.canConfirmPreview(): Boolean =
-    this is DiagnosticsUiState.ReadyToShare && !previewConfirmed
+fun DiagnosticsUiState.canConfirmPreview(
+    generationId: Long? = null,
+): Boolean =
+    this is DiagnosticsUiState.ReadyToShare &&
+        (generationId == null || generationId == preview.previewGenerationId) &&
+        !(previewConfirmed &&
+            confirmedGenerationId == preview.previewGenerationId)
 
-fun confirmDiagnosticsPreview(state: DiagnosticsUiState): DiagnosticsUiState =
-    if (state is DiagnosticsUiState.ReadyToShare) {
-        state.copy(previewConfirmed = true)
+/**
+ * Confirme l'aperçu courant. Une confirmation portant une génération
+ * périmée (aperçu régénéré entre relecture et geste) est ignorée :
+ * elle ne confirme jamais un contenu non relu.
+ */
+fun confirmDiagnosticsPreview(
+    state: DiagnosticsUiState,
+    generationId: Long? = null,
+): DiagnosticsUiState =
+    if (state is DiagnosticsUiState.ReadyToShare &&
+        (generationId == null ||
+            generationId == state.preview.previewGenerationId)
+    ) {
+        state.copy(
+            previewConfirmed = true,
+            confirmedGenerationId = state.preview.previewGenerationId,
+        )
     } else {
         state
     }
+
+/**
+ * Blocage d'export côté interface, dans l'ordre du contrat :
+ * geste utilisateur, aperçu confirmé (génération comprise), bundle
+ * non vide, nom de fichier valide. `null` = export proposable.
+ * Le contrat plateforme reste l'autorité finale.
+ */
+fun diagnosticsExportBlock(
+    state: DiagnosticsUiState,
+    userInitiated: Boolean,
+    requestedFileName: String? = null,
+): DiagnosticsExportRejection? {
+    if (!userInitiated) {
+        return DiagnosticsExportRejection.NOT_USER_INITIATED
+    }
+    val ready = state as? DiagnosticsUiState.ReadyToShare
+        ?: return DiagnosticsExportRejection.PREVIEW_NOT_CONFIRMED
+    if (!ready.previewConfirmed ||
+        ready.confirmedGenerationId != ready.preview.previewGenerationId
+    ) {
+        return DiagnosticsExportRejection.PREVIEW_NOT_CONFIRMED
+    }
+    if (ready.preview.totalCount <= 0) {
+        return DiagnosticsExportRejection.EMPTY_BUNDLE
+    }
+    if (requestedFileName != null && !isValidDiagnosticsFileName(requestedFileName)) {
+        return DiagnosticsExportRejection.INVALID_FILENAME
+    }
+    return null
+}
+
+/** Nom sûr : pas de chemin, pas de fichier caché, un caractère utile. */
+fun isValidDiagnosticsFileName(name: String): Boolean {
+    val base = name.trim()
+    if (base.isEmpty() || base.startsWith(".")) return false
+    if (base.contains('/') || base.contains('\\')) return false
+    return base.any { it.isLetterOrDigit() }
+}
 
 fun DiagnosticsUiState.canPrepare(): Boolean =
     this is DiagnosticsUiState.Idle || this is DiagnosticsUiState.Error
@@ -297,6 +484,31 @@ fun adbUnavailableLabel(reason: AdbUnavailableReason): String = when (reason) {
  * un droit n'est « vérifié » qu'après mesure réelle sur l'appareil,
  * jamais depuis le seul réglage ADB.
  */
+/** État réel d'un droit, mesuré sur l'appareil (NUV-AMA-004). */
+enum class AdbPermissionAccessibility {
+    VERIFIED_ON_DEVICE,
+    /** Consenti mais non mesuré : jamais présenté comme vérifié. */
+    UNVERIFIED,
+    NOT_ACCESSIBLE,
+}
+
+fun adbPermissionAccessibilityLabel(
+    accessibility: AdbPermissionAccessibility,
+): String = when (accessibility) {
+    AdbPermissionAccessibility.VERIFIED_ON_DEVICE -> "vérifié sur l'appareil"
+    AdbPermissionAccessibility.UNVERIFIED -> "non vérifié sur l'appareil"
+    AdbPermissionAccessibility.NOT_ACCESSIBLE -> "non accessible sur cet appareil"
+}
+
+/** Un droit consenti et son état mesuré, projetés par l'hôte. */
+data class AdbPermissionUi(
+    val name: String,
+    val accessibility: AdbPermissionAccessibility =
+        AdbPermissionAccessibility.UNVERIFIED,
+) {
+    init { require(name.isNotBlank()) }
+}
+
 sealed interface AdbIntegrationUiState {
     /** Non proposée sur cet appareil : rubrique absente. */
     data object NotOffered : AdbIntegrationUiState
@@ -309,9 +521,21 @@ sealed interface AdbIntegrationUiState {
         /** Noms exacts des droits consentis, jamais un blanc-seing. */
         val consentedPermissions: Set<String>,
         val expiresAtMillis: Long? = null,
+        /**
+         * État mesuré par droit, projeté par l'hôte. Vide = non
+         * projeté : chaque droit est alors affiché UNVERIFIED,
+         * jamais « vérifié » sur la seule foi du consentement.
+         */
+        val permissions: List<AdbPermissionUi> = emptyList(),
     ) : AdbIntegrationUiState {
         init { require(consentedPermissions.isNotEmpty()) }
     }
+    /**
+     * Consentement arrivé à expiration : état explicite, distinct de
+     * la révocation. Le mode effectif est déjà retombé en classique ;
+     * un renouvellement exige une nouvelle demande explicite.
+     */
+    data object ConsentExpired : AdbIntegrationUiState
     data object Revoked : AdbIntegrationUiState
     /** Retour au mode classique : l'état normal, pas une dégradation. */
     data object ReturnedToClassic : AdbIntegrationUiState
@@ -319,9 +543,17 @@ sealed interface AdbIntegrationUiState {
         AdbIntegrationUiState
 }
 
+/**
+ * Décision UI sur la contradiction du contrat de provisionnement
+ * (NUV-AMA-004) : `requestPairing` y accepte un état REVOKED, mais
+ * `grant` le rejette (ALREADY_REVOKED). Côté interface, pas de
+ * demande directe depuis Revoked : retour au mode classique d'abord,
+ * puis nouvelle demande. Aucun chemin affiché ne mène à un rejet.
+ */
 fun AdbIntegrationUiState.canRequestConsent(): Boolean =
     this is AdbIntegrationUiState.OfferedOptional ||
-        this is AdbIntegrationUiState.ReturnedToClassic
+        this is AdbIntegrationUiState.ReturnedToClassic ||
+        this is AdbIntegrationUiState.ConsentExpired
 
 fun AdbIntegrationUiState.canRevoke(): Boolean =
     this is AdbIntegrationUiState.ConsentedVerified ||
@@ -329,8 +561,50 @@ fun AdbIntegrationUiState.canRevoke(): Boolean =
 
 fun AdbIntegrationUiState.canReturnToClassic(): Boolean =
     this is AdbIntegrationUiState.Revoked ||
+        this is AdbIntegrationUiState.ConsentExpired ||
         this is AdbIntegrationUiState.ConsentedVerified ||
         this is AdbIntegrationUiState.PairingPending
+
+/** Lignes par droit affichées : projetées si fournies, sinon UNVERIFIED. */
+fun AdbIntegrationUiState.ConsentedVerified.permissionRows():
+    List<AdbPermissionUi> {
+    val projected = permissions.associateBy { it.name }
+    return consentedPermissions.sorted().map { name ->
+        projected[name] ?: AdbPermissionUi(name)
+    }
+}
+
+/** Vrai si le consentement est échu à [nowMillis] (borne incluse). */
+fun AdbIntegrationUiState.isConsentExpiredAt(nowMillis: Long): Boolean =
+    this is AdbIntegrationUiState.ConsentedVerified &&
+        expiresAtMillis != null && nowMillis >= expiresAtMillis
+
+/**
+ * État effectif à un instant donné : un consentement échu devient
+ * [AdbIntegrationUiState.ConsentExpired], jamais « vérifié » fantôme.
+ */
+fun AdbIntegrationUiState.effectiveAt(
+    nowMillis: Long,
+): AdbIntegrationUiState =
+    if (isConsentExpiredAt(nowMillis)) {
+        AdbIntegrationUiState.ConsentExpired
+    } else {
+        this
+    }
+
+/**
+ * Date d'expiration affichable (jour/mois/année, heure), ou `null`
+ * sans borne. Formatage `java.text` : disponible dès minSdk 24,
+ * contrairement à `java.time` (API 26+).
+ */
+fun adbConsentExpiryLabel(expiresAtMillis: Long?): String? {
+    if (expiresAtMillis == null) return null
+    val format = java.text.SimpleDateFormat(
+        "dd/MM/yyyy 'à' HH:mm",
+        java.util.Locale.FRANCE,
+    )
+    return format.format(java.util.Date(expiresAtMillis))
+}
 
 /**
  * Confirmation d'installation (adaptation dialogue PIS-003).

@@ -28,4 +28,20 @@ class LauncherTest {
         assertTrue(mediaState("HDMI1", event) is LiveSessionState.Playing)
         assertTrue(mediaState("HDMI1", TvViewState.ContentBlocked("HDMI1")) is LiveSessionState.Blocked)
     }
+    @Test fun projectedStatesKeepIdleAndReleaseSeparateFromPlayback() {
+        assertEquals(LiveSessionState.Idle, mediaState("A", TvViewState.Idle))
+        assertEquals(LiveSessionState.Idle, mediaState("A", TvViewState.Released))
+        assertEquals(LiveSessionState.Idle, mediaState("A", TvViewState.Paused(null)))
+        assertEquals(LiveSessionState.Paused("A"), mediaState("A", TvViewState.Paused("A")))
+        assertTrue(mediaState("A", TvViewState.ConnectionFailed("B")) is LiveSessionState.Loading)
+    }
+
+    @Test fun allPlatformReasonsHaveUiEquivalents() {
+        VideoRestriction.entries.forEach {
+            assertFalse(mediaState("A", TvViewState.VideoUnavailable("A", it, 0)) is LiveSessionState.Playing)
+        }
+        TuneRefusal.entries.forEach {
+            assertFalse(mediaState("A", TvViewState.Refused("A", it)) is LiveSessionState.Playing)
+        }
+    }
 }

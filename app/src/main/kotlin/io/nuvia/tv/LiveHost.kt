@@ -6,31 +6,47 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import io.nuvia.design.core.EngineMediaState
-import io.nuvia.design.ui.EngineMediaFrame
+import androidx.compose.ui.viewinterop.AndroidView
+import io.nuvia.design.core.EngineMediaSurfaceKind
+import io.nuvia.design.core.EngineRenderProfileTokens
+import io.nuvia.design.core.RenderCapabilities
+import io.nuvia.tv.feature.live.LiveHostSessionProjection as Projection
 import io.nuvia.tv.feature.live.*
 import io.nuvia.tv.model.DeviceCapabilities
 import io.nuvia.tv.model.LiveInput
 import io.nuvia.tv.platform.tvinput.*
 
-internal fun mediaState(id: String, state: TvViewState): LiveSessionState = when (state) {
-    is TvViewState.VideoAvailable -> if (state.inputId == id)
-        LiveSessionState.Playing(id, state.width, state.height) else LiveSessionState.Loading(id)
-    is TvViewState.ContentBlocked -> LiveSessionState.Blocked(id)
-    is TvViewState.Disconnected -> LiveSessionState.Disconnected(id)
-    is TvViewState.ConnectionFailed -> LiveSessionState.Error(id, LiveUnavailableReason.CONNECTION_FAILED)
-    is TvViewState.Refused -> LiveSessionState.Unavailable(LiveUnavailableReason.PREVIEW_NOT_ELIGIBLE, id)
-    is TvViewState.VideoUnavailable -> when (state.restriction) {
-        VideoRestriction.TUNING -> LiveSessionState.Loading(id)
-        VideoRestriction.BUFFERING -> LiveSessionState.Loading(id, LiveLoadingPhase.BUFFERING)
-        VideoRestriction.PROTECTED_CAS -> LiveSessionState.Unavailable(LiveUnavailableReason.PROTECTED_CONTENT, id)
-        else -> LiveSessionState.Unavailable(LiveUnavailableReason.VIDEO_UNAVAILABLE, id)
+internal fun mediaState(id: String, state: TvViewState): LiveSessionState {
+    val projected = when (state) {
+        TvViewState.Idle -> Projection.Idle
+        TvViewState.Released -> Projection.Released
+        is TvViewState.Tuning -> Projection.Tuning(state.inputId)
+        is TvViewState.VideoAvailable -> Projection.VideoAvailable(state.inputId, state.width, state.height)
+        is TvViewState.VideoUnavailable -> Projection.VideoUnavailable(state.inputId,
+            LiveVideoRestriction.valueOf(state.restriction.name))
+        is TvViewState.Disconnected -> Projection.Disconnected(state.inputId)
+        is TvViewState.ConnectionFailed -> Projection.ConnectionFailed(state.inputId)
+        is TvViewState.ContentBlocked -> Projection.ContentBlocked(state.inputId)
+        is TvViewState.Paused -> Projection.Paused(state.inputId)
+        is TvViewState.Refused -> Projection.Refused(state.inputId, LiveTuneRefusal.valueOf(state.refusal.name))
     }
-    else -> LiveSessionState.Loading(id)
+    val session = liveSessionForHostProjection(projected)
+    val source = session.sessionInputId()
+    return if (source != null && source != id) LiveSessionState.Loading(id) else session
+}
+
+internal fun liveSources(inputs: List<PhysicalInput>) = inputs.associate { source ->
+    source.id to LiveSourceUi(
+        input = source.toLiveInput(), label = source.label,
+        previewCandidate = source.previewCandidate,
+        hidden = source.isHidden.takeIf { source.isHiddenKnown },
+        passthrough = source.isPassthrough,
+    )
 }
 
 @Composable
-internal fun LiveHost(inputs: List<PhysicalInput>, capabilities: DeviceCapabilities, foreground: Boolean) {
+internal fun LiveHost(inputs: List<PhysicalInput>, capabilities: DeviceCapabilities, foreground: Boolean,
+    profile: EngineRenderProfileTokens, renderCaps: RenderCapabilities) {
     val context = LocalContext.current
     var selected by remember { mutableStateOf<String?>(null) }
     var requested by remember { mutableStateOf<String?>(null) }
@@ -59,28 +75,29 @@ internal fun LiveHost(inputs: List<PhysicalInput>, capabilities: DeviceCapabilit
         mediaState(input.id, session.state.collectAsState().value)
     } else failure ?: LiveSessionState.Idle
     LaunchedEffect(state) {
-        if (session != null && !state.showsWindow()) {
+        if (session != null && state !is LiveSessionState.Idle && !state.showsWindow()) {
             failure = state
             requested = null
         }
     }
     val start: (LiveInput) -> Unit = { failure = null; selected = it.id; requested = it.id }
     LiveSection(
-        state = resolveLiveUiState(capabilities, state, selected),
+        state = resolveLiveUiState(capabilities, state, selected, liveSources(inputs)),
+        requestInitialFocus = true,
+        renderProfile = profile, renderCapabilities = renderCaps,
+        videoSurfaceKind = EngineMediaSurfaceKind.SURFACE_VIEW,
         modifier = Modifier.verticalScroll(rememberScrollState()),
         onSelectInput = { requested = null; failure = null; selected = it.id },
         onStartPreview = start, onRetry = start,
         onStopPreview = { requested = null; failure = null },
         videoSlot = { source, modifier ->
             if (session != null && source.id == input?.id) {
-                EngineMediaFrame(
-                    state = if (state is LiveSessionState.Playing) EngineMediaState.PRESENTING else EngineMediaState.LOADING,
-                    contentDescription = liveInputLabel(source),
+                AndroidView(
                     factory = {
                         (session.view.parent as? ViewGroup)?.removeView(session.view)
                         session.view
                     },
-                    modifier = modifier, focusable = false,
+                    modifier = modifier,
                 )
             }
         },

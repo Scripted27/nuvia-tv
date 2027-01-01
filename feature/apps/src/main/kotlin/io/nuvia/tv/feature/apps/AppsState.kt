@@ -1,5 +1,10 @@
 package io.nuvia.tv.feature.apps
 
+import io.nuvia.design.core.EngineAdvancedFocusTokens
+import io.nuvia.design.core.EngineFocusTokens
+import io.nuvia.design.core.EngineRenderProfileTokens
+import io.nuvia.design.core.RenderCapabilities
+import io.nuvia.design.core.resolve
 import io.nuvia.tv.model.CatalogFailure
 import io.nuvia.tv.model.CatalogSnapshot
 import io.nuvia.tv.model.LauncherApp
@@ -94,3 +99,63 @@ fun appsAppKindLabel(key: String, tvAppKeys: Set<String>?): String? = when {
     key in tvAppKeys -> "Application TV"
     else -> "Sans entrée TV"
 }
+
+/** Demandeur unique du focus initial des applications (NUV-AMA-004). */
+enum class AppsInitialFocusTarget { NONE, GRID, STATE_ACTION }
+
+/**
+ * Arbitrage : grille prête avec éléments -> première carte restaurée ;
+ * chargement/erreur/vide/indisponible -> action d'état (Retour),
+ * jamais un écran sans cible D-pad.
+ */
+fun appsInitialFocusTarget(
+    state: AppsUiState,
+    requestInitialFocus: Boolean = true,
+): AppsInitialFocusTarget = when {
+    !requestInitialFocus -> AppsInitialFocusTarget.NONE
+    state is AppsUiState.Ready && state.apps.isNotEmpty() ->
+        AppsInitialFocusTarget.GRID
+    else -> AppsInitialFocusTarget.STATE_ACTION
+}
+
+/**
+ * Anti-répétition télécommande : Back/Menu maintenu ne déclenche
+ * qu'une fois jusqu'au relâchement. Équivalent pur de
+ * `repeatCount == 0`, sans type Android.
+ */
+class RemoteKeyRepeatGuard {
+    private val pressed = mutableSetOf<String>()
+
+    fun onKeyDown(key: String): Boolean = pressed.add(key)
+
+    fun onKeyUp(key: String) {
+        pressed.remove(key)
+    }
+}
+
+/**
+ * Pont focus premium (lot C) : profil explicite de l'hôte résolu
+ * contre les capacités, puis converti par le pont moteur
+ * `toEngineFocusTokens` — pas de second système de focus, les
+ * cartes gardent leur focus propre (aucun EngineFocusFrame autour
+ * d'EngineCard). Sans profil explicite, les tokens hôte inchangés.
+ */
+fun appsPremiumFocusTokens(
+    renderProfile: EngineRenderProfileTokens?,
+    capabilities: RenderCapabilities,
+    fallback: EngineFocusTokens,
+): EngineFocusTokens = renderProfile
+    ?.resolve(capabilities)
+    ?.focus
+    ?.toEngineFocusTokens()
+    ?: fallback
+
+/** Halo effectif pour la marge de grille (cartes de bord non rognées). */
+fun appsPremiumHaloWidthDp(
+    renderProfile: EngineRenderProfileTokens?,
+    capabilities: RenderCapabilities,
+): Float = renderProfile?.resolve(capabilities)?.focus?.haloWidthDp
+    ?: EngineAdvancedFocusTokens().haloWidthDp
+
+fun appsGridContentPaddingDp(currentDp: Int, haloWidthDp: Float): Int =
+    maxOf(currentDp, kotlin.math.ceil(haloWidthDp).toInt())
