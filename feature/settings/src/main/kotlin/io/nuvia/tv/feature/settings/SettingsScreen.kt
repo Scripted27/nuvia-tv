@@ -1128,20 +1128,6 @@ fun AdbIntegrationSection(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
-                // Focus D-pad stabilisé pendant les transitions de
-                // boutons (confirmer -> armer -> confirmer/annuler) :
-                // le bouton principal de chaque état reçoit le focus
-                // dès son apparition, jamais de focus perdu au vide.
-                val diagnosticsPrimaryFocus = remember { FocusRequester() }
-                val diagnosticsActionKey = when {
-                    state.canConfirmPreview() -> "confirm-preview"
-                    armedExport != null -> "confirm-export"
-                    state.canShare() -> "arm-export"
-                    else -> "prepare-again"
-                }
-                LaunchedEffect(diagnosticsActionKey) {
-                    runCatching { diagnosticsPrimaryFocus.requestFocus() }
-                }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     EngineButton(
