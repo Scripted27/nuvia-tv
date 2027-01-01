@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,16 +27,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.nuvia.design.core.DesignTokens
+import io.nuvia.design.core.EngineAspectRatio
 import io.nuvia.design.core.EngineFocusTokens
+import io.nuvia.design.core.EngineMediaSurfaceKind
 import io.nuvia.design.ui.EngineButton
 import io.nuvia.design.ui.EngineCard
 import io.nuvia.design.ui.EngineErrorState
-import io.nuvia.design.ui.EngineLoadingState
+import io.nuvia.design.ui.EngineMediaFrame
 import io.nuvia.design.ui.EnginePanel
 import io.nuvia.design.ui.EngineText
 import io.nuvia.design.ui.EngineUnavailableState
@@ -54,11 +53,17 @@ import io.nuvia.tv.model.LiveInput
  *   sélection = intention seule, démarrage explicite hors session
  *   active, arrêt propre émis par l'hôte (Idle). La session et la
  *   surface appartiennent à l'hôte/plateforme.
- * - La fenêtre vidéo est un slot fourni par l'hôte ([videoSlot]) :
- *   `feature:live` ne crée ni TvView ni session TIF. `EngineMediaFrame`
- *   ne sera consommé que dans son API réelle stabilisée et épinglée
- *   (PIS-004) ; en attendant, libellé et état sont sous la fenêtre,
- *   jamais en surimpression non garantie au-dessus de la surface.
+ * - La fenêtre vidéo est un slot fourni par l'hôte ([videoSlot])
+ *   encadré par `EngineMediaFrame` (variante slot Compose, référence
+ *   moteur épinglée `f1311d8`, NUV-AMA-004 lot B), non focalisable :
+ *   `feature:live` ne crée ni TvView ni session TIF, la surface et son
+ *   cycle de vie restent à l'hôte. État du cadre :
+ *   [liveMediaFramePresentation] (spinner chargement/tampon, badge
+ *   pause, aucun overlay en lecture). Bloqué/déconnecté/erreur/
+ *   indisponible : fenêtre absente, message unique hors fenêtre,
+ *   jamais d'overlay opaque moteur qui masquerait la raison fermée.
+ *   [videoSurfaceKind] documente la surface réelle placée par l'hôte
+ *   dans le slot ; défaut `COMPOSE`, ce que voit la feature.
  * - Focus : requesters stables par id (map ordinaire hors snapshot,
  *   purgée des entrées disparues), focus initial désarmé dès le
  *   premier focus reçu sur n'importe quelle carte et jamais réarmé par
@@ -89,6 +94,13 @@ fun LiveSection(
     onFocusRestore: (String?) -> Unit = {},
     onFocusedInputChanged: (inputId: String, index: Int) -> Unit = { _, _ -> },
     videoSlot: @Composable (LiveInput, Modifier) -> Unit = { _, _ -> },
+    /**
+     * Nature réelle de la surface hôte dans [videoSlot], déclarée par
+     * l'hôte (ex. `SURFACE_VIEW` pour une TvView) ; la feature ne voit
+     * qu'un slot Compose, d'où le défaut. Documentation/audit moteur,
+     * aucun comportement d'écran n'en dépend.
+     */
+    videoSurfaceKind: EngineMediaSurfaceKind = EngineMediaSurfaceKind.COMPOSE,
     modifier: Modifier = Modifier,
 ) {
     // État hissé au-dessus du retour Hidden : sans cela, la disparition
@@ -124,6 +136,9 @@ fun LiveSection(
         when (session) {
             is LiveSessionState.Loading -> windowInputId = session.inputId
             is LiveSessionState.Playing -> windowInputId = session.inputId
+            // Pause sur entrée nommée : fenêtre conservée (badge),
+            // pas de restauration de focus « fenêtre disparue ».
+            is LiveSessionState.Paused -> windowInputId = session.inputId
             else -> {
                 val gone = windowInputId
                 if (gone != null) {
@@ -205,18 +220,15 @@ fun LiveSection(
                 }
             }
             is LiveSessionState.Loading -> {
+                // Spinner + message portés par le cadre moteur :
+                // pas d'état de chargement doublé sous la fenêtre.
                 LiveWindow(
                     source = state.inputs.firstOrNull { it.id == session.inputId }
                         ?: selected,
+                    session = session,
                     tokens = tokens,
                     videoSlot = videoSlot,
-                )
-                Spacer(Modifier.height(8.dp))
-                EngineLoadingState(
-                    title = when (session.phase) {
-                        LiveLoadingPhase.TUNING -> "Démarrage de la source…"
-                        LiveLoadingPhase.BUFFERING -> "Mise en mémoire tampon…"
-                    },
+                    videoSurfaceKind = videoSurfaceKind,
                 )
                 ActiveSessionActions(
                     state = state,
@@ -230,8 +242,10 @@ fun LiveSection(
                 LiveWindow(
                     source = state.inputs.firstOrNull { it.id == session.inputId }
                         ?: selected,
+                    session = session,
                     tokens = tokens,
                     videoSlot = videoSlot,
+                    videoSurfaceKind = videoSurfaceKind,
                 )
                 Spacer(Modifier.height(8.dp))
                 ActiveSessionActions(
@@ -243,15 +257,22 @@ fun LiveSection(
                 )
             }
             is LiveSessionState.Paused -> {
-                EngineUnavailableState(
-                    title = "Aperçu en pause.",
-                    message = "La source reprendra depuis l'hôte.",
+                // Fenêtre conservée, badge pause du cadre moteur ;
+                // Paused(null) a déjà été normalisé en Idle plus haut.
+                LiveWindow(
+                    source = state.inputs.firstOrNull { it.id == session.inputId }
+                        ?: selected,
+                    session = session,
+                    tokens = tokens,
+                    videoSlot = videoSlot,
+                    videoSurfaceKind = videoSurfaceKind,
                 )
-                Spacer(Modifier.height(8.dp))
-                EngineButton(
-                    label = "Arrêter l'aperçu",
-                    onClick = onStopPreview,
+                ActiveSessionActions(
+                    state = state,
+                    selected = selected,
+                    sessionInputId = session.inputId ?: selected.id,
                     focusTokens = focusTokens,
+                    onStopPreview = onStopPreview,
                 )
             }
             is LiveSessionState.Disconnected -> {
@@ -414,9 +435,14 @@ private fun LiveSourceSelector(
 @Composable
 private fun LiveWindow(
     source: LiveSourceUi,
+    session: LiveSessionState,
     tokens: DesignTokens,
     videoSlot: @Composable (LiveInput, Modifier) -> Unit,
+    videoSurfaceKind: EngineMediaSurfaceKind,
 ) {
+    // Aucune présentation = aucune fenêtre (bloqué, déconnecté,
+    // erreur, indisponible, repos) : le message reste hors fenêtre.
+    val presentation = session.liveMediaFramePresentation() ?: return
     // Hauteur non bornée : le défaut moteur (menu) rognerait la
     // fenêtre 16:9 et son libellé sur les écrans bas.
     EnginePanel(
@@ -425,18 +451,22 @@ private fun LiveWindow(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .semantics {
-                        contentDescription = liveContentDescription(source)
-                    },
+            // Cadre moteur slot Compose, non focalisable et sans
+            // activation : les cartes restent les seuls arrêts D-pad
+            // de la section, le slot hôte garde sa surface et son
+            // cycle de vie. Ratio 16:9 porté par le cadre, plus de
+            // Box locale concurrente.
+            EngineMediaFrame(
+                state = presentation.state,
+                contentDescription = liveContentDescription(source),
+                modifier = Modifier.fillMaxWidth(),
+                aspectRatio = EngineAspectRatio.WIDESCREEN_16_9,
+                surfaceKind = videoSurfaceKind,
+                focusable = false,
+                requestInitialFocus = false,
+                stateMessage = presentation.stateMessage,
+                onActivate = null,
             ) {
-                // Slot hôte non focalisable : le cadre et les cartes
-                // restent les seuls arrêts D-pad de la section. Aucun
-                // cadre vidéo concurrent : EngineMediaFrame seulement
-                // dans son API réelle stabilisée.
                 videoSlot(source.input, Modifier.fillMaxSize())
             }
             Spacer(Modifier.height(8.dp))

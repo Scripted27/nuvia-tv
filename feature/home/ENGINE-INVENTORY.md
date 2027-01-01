@@ -29,6 +29,7 @@ moteur parallèle, aucun composant graphique local restant.
 | `EngineButton` | home/apps/settings | en-tête, entrées réglages, retour, actions mise à jour |
 | `EngineBadge` | settings | version de mise à jour disponible/prête |
 | `EngineLoadingState`/`EngineEmptyState`/`EngineErrorState`/`EngineUnavailableState` | home/apps/settings | états chargement/vide/erreur/indisponible distincts, jamais confondus |
+| `EngineMediaFrame` (slot Compose) + `EngineMediaState`/`EngineMediaSurfaceKind`/`EngineAspectRatio` | live | fenêtre Live 16:9 non focalisable autour du slot hôte, spinner chargement/tampon, badge pause (référence `f1311d8`, NUV-AMA-004 lot B) |
 | `EngineThemePreview` | settings | aperçu des valeurs d'apparence courantes, sans prétendre à un flou réel |
 | `DesignTokens`, `ThemeAppearanceTokens`, `TypographyCustomizationTokens`, `TabPresentationTokens`, `MenuPresentationTokens`, `ColorPalettes` | settings/home/apps | tokens, aucune valeur graphique locale concurrente |
 
@@ -173,3 +174,22 @@ dans `core:model` (son périmètre), pas dans `platform:android`.
   stabilisée/épinglée ; slot hôte conservé, aucun cadre concurrent.
   CI intégrée 53176600784 : Home/Apps/Settings seulement, ni ces
   modifications ni Live.
+
+## NUV-AMA-004 lot B — EngineMediaFrame consommé (référence `f1311d8`)
+
+- `feature:live` consomme `EngineMediaFrame` variante slot Compose
+  (état, description, ratio 16:9, `surfaceKind`, non focalisable,
+  `onActivate=null`, `requestInitialFocus=false`, `stateMessage`)
+  autour du `videoSlot` hôte ; la `Box` locale `aspectRatio` est
+  supprimée. Remplace les mentions ci-dessus « non livré / seulement
+  quand stabilisé », qui décrivent la référence PR #6 `2bede668`.
+- Mapping pur testé `LiveSessionState.liveMediaFramePresentation()` :
+  syntonisation -> `LOADING`, tampon -> `BUFFERING`, lecture ->
+  `PRESENTING`, pause nommée -> `PAUSED` ; bloqué/déconnecté/erreur/
+  indisponible/repos -> aucune fenêtre, aucun overlay opaque
+  `IDLE`/`ERROR`/`UNAVAILABLE`, message unique hors fenêtre.
+- `videoSurfaceKind` ajouté à `LiveSection` avec défaut `COMPOSE`
+  (slot vu par la feature) : l'hôte déclare la surface réelle
+  (ex. TvView) sans changement d'API imposé. Cadre interne actuel de
+  l'hôte (`app/**`, hors périmètre) imbriqué : double spinner
+  possible en chargement, simplification à l'architecte/hôte.

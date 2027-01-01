@@ -1,5 +1,6 @@
 package io.nuvia.tv.feature.live
 
+import io.nuvia.design.core.EngineMediaState
 import io.nuvia.tv.model.CapabilityStatus
 import io.nuvia.tv.model.ConnectionStatus
 import io.nuvia.tv.model.DeviceCapabilities
@@ -477,9 +478,59 @@ fun focusKeyAfterWindowGone(
 fun liveSectionJustHidden(previousVisible: Boolean, state: LiveUiState): Boolean =
     previousVisible && state is LiveUiState.Hidden
 
-/** La fenêtre vidéo n'existe que pendant chargement/lecture prouvés. */
+/**
+ * Présentation du cadre média moteur (`EngineMediaFrame`, référence
+ * épinglée `f1311d8`) pour une session : état moteur + message localisé
+ * porté par l'overlay du cadre (spinner, badge pause).
+ */
+data class LiveMediaFramePresentation(
+    val state: EngineMediaState,
+    val stateMessage: String? = null,
+)
+
+/**
+ * Mapping pur session Live -> cadre média moteur (NUV-AMA-004 lot B).
+ *
+ * Fenêtre présente seulement quand une surface hôte a un sens :
+ * chargement (spinner), lecture (aucun overlay), pause sur une entrée
+ * nommée (badge). `null` = fenêtre absente, jamais un overlay opaque
+ * moteur : `Blocked` (contrôle parental), `Disconnected`, `Error`,
+ * `Unavailable` et `Idle` gardent leur message unique hors fenêtre
+ * dans la section, sans double message ni cadre `ERROR`/`UNAVAILABLE`
+ * qui masquerait la raison fermée localisée. `Paused(null)` est un
+ * retour au repos (voir [normalizeLiveSession]) : pas de fenêtre.
+ */
+fun LiveSessionState.liveMediaFramePresentation():
+    LiveMediaFramePresentation? = when (this) {
+    is LiveSessionState.Loading -> when (phase) {
+        LiveLoadingPhase.TUNING -> LiveMediaFramePresentation(
+            EngineMediaState.LOADING, "Démarrage de la source…",
+        )
+        LiveLoadingPhase.BUFFERING -> LiveMediaFramePresentation(
+            EngineMediaState.BUFFERING, "Mise en mémoire tampon…",
+        )
+    }
+    is LiveSessionState.Playing ->
+        LiveMediaFramePresentation(EngineMediaState.PRESENTING)
+    is LiveSessionState.Paused -> if (inputId == null) {
+        null
+    } else {
+        LiveMediaFramePresentation(
+            EngineMediaState.PAUSED, "Aperçu en pause.",
+        )
+    }
+    LiveSessionState.Idle, is LiveSessionState.Blocked,
+    is LiveSessionState.Disconnected, is LiveSessionState.Error,
+    is LiveSessionState.Unavailable -> null
+}
+
+/**
+ * La fenêtre vidéo existe exactement quand le cadre média a une
+ * présentation : chargement, lecture prouvée, pause sur entrée nommée.
+ * Source unique : [liveMediaFramePresentation].
+ */
 fun LiveSessionState.showsWindow(): Boolean =
-    this is LiveSessionState.Loading || this is LiveSessionState.Playing
+    liveMediaFramePresentation() != null
 
 /** Colonnes du sélecteur selon la largeur logique (720p/1080p/4K). */
 fun liveSelectorColumnsForWidthDp(widthDp: Int): Int = when {

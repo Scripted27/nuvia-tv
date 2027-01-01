@@ -1,5 +1,6 @@
 package io.nuvia.tv.feature.live
 
+import io.nuvia.design.core.EngineMediaState
 import io.nuvia.tv.model.CapabilityStatus
 import io.nuvia.tv.model.ConnectionStatus
 import io.nuvia.tv.model.DeviceCapabilities
@@ -93,7 +94,7 @@ class LiveStateTest {
     }
 
     @Test
-    fun loadingAndPlayingShowWindowOnly() {
+    fun loadingPlayingPausedShowWindowOnly() {
         assertTrue(LiveSessionState.Loading("hdmi1").showsWindow())
         assertTrue(LiveSessionState.Playing("hdmi1").showsWindow())
         assertFalse(LiveSessionState.Idle.showsWindow())
@@ -383,7 +384,7 @@ class LiveAlignmentTest {
         ) as LiveUiState.Visible
         assertEquals(LiveSessionState.Disconnected("gone"), paused.session)
         assertFalse(LiveSessionState.Blocked("hdmi1").showsWindow())
-        assertFalse(LiveSessionState.Paused("hdmi1").showsWindow())
+        assertTrue(LiveSessionState.Paused("hdmi1").showsWindow())
     }
 
     @Test
@@ -694,5 +695,109 @@ class LiveAma004Test {
             LiveSessionState.Disconnected("hdmi1"),
             visible.session,
         )
+    }
+}
+
+/**
+ * NUV-AMA-004 lot B : mapping pur session -> cadre média moteur
+ * (`EngineMediaFrame`, référence épinglée `f1311d8`).
+ */
+class LiveMediaFrameTest {
+    @Test
+    fun tuningMapsToLoadingWithLocalizedMessage() {
+        val presentation = LiveSessionState.Loading(
+            "hdmi1", LiveLoadingPhase.TUNING,
+        ).liveMediaFramePresentation()
+        assertEquals(EngineMediaState.LOADING, presentation?.state)
+        assertEquals("Démarrage de la source…", presentation?.stateMessage)
+    }
+
+    @Test
+    fun bufferingMapsToBufferingWithLocalizedMessage() {
+        val presentation = LiveSessionState.Loading(
+            "hdmi1", LiveLoadingPhase.BUFFERING,
+        ).liveMediaFramePresentation()
+        assertEquals(EngineMediaState.BUFFERING, presentation?.state)
+        assertEquals("Mise en mémoire tampon…", presentation?.stateMessage)
+    }
+
+    @Test
+    fun playingMapsToPresentingWithoutOverlayMessage() {
+        val presentation = LiveSessionState.Playing("hdmi1")
+            .liveMediaFramePresentation()
+        assertEquals(EngineMediaState.PRESENTING, presentation?.state)
+        assertNull(presentation?.stateMessage)
+    }
+
+    @Test
+    fun pausedOnNamedInputMapsToPausedBadge() {
+        val session = LiveSessionState.Paused("hdmi1")
+        val presentation = session.liveMediaFramePresentation()
+        assertEquals(EngineMediaState.PAUSED, presentation?.state)
+        assertEquals("Aperçu en pause.", presentation?.stateMessage)
+        assertTrue(session.showsWindow())
+    }
+
+    @Test
+    fun pausedWithoutInputHasNoFrame() {
+        val session = LiveSessionState.Paused(null)
+        assertNull(session.liveMediaFramePresentation())
+        assertFalse(session.showsWindow())
+    }
+
+    @Test
+    fun blockedHasNoFrameNeverErrorOrUnavailable() {
+        // Message de blocage hors fenêtre, aucun overlay opaque.
+        val session = LiveSessionState.Blocked("hdmi1")
+        assertNull(session.liveMediaFramePresentation())
+        assertFalse(session.showsWindow())
+    }
+
+    @Test
+    fun disconnectedErrorUnavailableIdleHaveNoFrame() {
+        // Fenêtre absente : message unique hors fenêtre, pas de double.
+        val sessions = listOf(
+            LiveSessionState.Idle,
+            LiveSessionState.Disconnected("hdmi1"),
+            LiveSessionState.Error(
+                "hdmi1", LiveUnavailableReason.CONNECTION_FAILED,
+            ),
+            LiveSessionState.Unavailable(
+                LiveUnavailableReason.PLATFORM_UNAVAILABLE, "hdmi1",
+            ),
+        )
+        sessions.forEach { session ->
+            assertNull(session.liveMediaFramePresentation())
+            assertFalse(session.showsWindow())
+        }
+    }
+
+    @Test
+    fun noSessionMapsToOpaqueOverlayState() {
+        val sessions = listOf(
+            LiveSessionState.Idle,
+            LiveSessionState.Loading("hdmi1"),
+            LiveSessionState.Loading("hdmi1", LiveLoadingPhase.BUFFERING),
+            LiveSessionState.Playing("hdmi1"),
+            LiveSessionState.Paused("hdmi1"),
+            LiveSessionState.Paused(null),
+            LiveSessionState.Blocked("hdmi1"),
+            LiveSessionState.Disconnected("hdmi1"),
+            LiveSessionState.Error(
+                "hdmi1", LiveUnavailableReason.WEAK_SIGNAL,
+            ),
+            LiveSessionState.Unavailable(
+                LiveUnavailableReason.NO_USABLE_SOURCE,
+            ),
+        )
+        val opaque = setOf(
+            EngineMediaState.IDLE,
+            EngineMediaState.ERROR,
+            EngineMediaState.UNAVAILABLE,
+        )
+        sessions.forEach { session ->
+            val state = session.liveMediaFramePresentation()?.state
+            assertTrue(state == null || state !in opaque)
+        }
     }
 }
