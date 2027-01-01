@@ -114,10 +114,12 @@ fun SettingsScreen(
     onOpenManufacturerSettingsEntry: (String) -> Unit = {},
     diagnosticsState: DiagnosticsUiState = DiagnosticsUiState.Unavailable,
     onPrepareDiagnostics: () -> Unit = {},
-    onShareDiagnostics: () -> Unit = {},
     onConfirmDiagnosticsPreview: () -> Unit = {},
-    onExportDiagnostics: ((DiagnosticsExportMethod) -> Unit)? = null,
     /**
+     * Révocation : point unique hôte `revokeAndClear(signal)`
+     * (Noisette PR21) — `onRevokeAdb` et
+     * `onDiagnosticsConsentScopeChange` signalent avant effacement,
+     * l'interface n'efface rien elle-même.
      * Périmètres de consentement projetés par l'hôte (politique
      * métier Lumo non intégrée au socle) et requête d'export liée
      * à l'aperçu validé (NUV-AMA-006, arbitrage LUM-007).
@@ -440,9 +442,7 @@ fun SettingsScreen(
                     focusTokens = focusTokens,
                     state = diagnosticsState,
                     onPrepare = onPrepareDiagnostics,
-                    onShare = onShareDiagnostics,
                     onConfirmPreview = onConfirmDiagnosticsPreview,
-                    onExport = onExportDiagnostics,
                     consentScopes = diagnosticsConsentScopes,
                     onConsentScopeChange = onDiagnosticsConsentScopeChange,
                     onExportRequest = onExportDiagnosticsRequest,
@@ -726,9 +726,7 @@ fun DiagnosticsSection(
     tokens: DesignTokens,
     state: DiagnosticsUiState,
     onPrepare: () -> Unit,
-    onShare: () -> Unit,
     onConfirmPreview: () -> Unit = {},
-    onExport: ((DiagnosticsExportMethod) -> Unit)? = null,
     consentScopes: List<DiagnosticsConsentScopeUi> = emptyList(),
     onConsentScopeChange: ((String, Boolean) -> Unit)? = null,
     onExportRequest: ((DiagnosticsExportRequest) -> Unit)? = null,
@@ -886,9 +884,9 @@ fun DiagnosticsSection(
                 // sans confirmation aucun export, et tout aperçu
                 // modifié entre-temps désarme (clé génération +
                 // empreinte) et exige une nouvelle validation.
-                val previewFingerprint = remember(state.preview) {
-                    state.preview.fingerprint()
-                }
+                // Empreinte canonique projetée par l'hôte, jamais
+                // recalculée par l'interface (LUM-007 23f2c4f).
+                val previewFingerprint = state.preview.contractFingerprint
                 var armedExport by remember(
                     state.preview.previewGenerationId,
                     previewFingerprint,
@@ -905,6 +903,20 @@ fun DiagnosticsSection(
                         style = MaterialTheme.typography.bodyLarge,
                     )
                 }
+                // Focus D-pad stabilisé pendant les transitions de
+                // boutons (confirmer -> armer -> confirmer/annuler) :
+                // le bouton principal de chaque état reçoit le focus
+                // dès son apparition, jamais de focus perdu au vide.
+                val diagnosticsPrimaryFocus = remember { FocusRequester() }
+                val diagnosticsActionKey = when {
+                    state.canConfirmPreview() -> "confirm-preview"
+                    armedExport != null -> "confirm-export"
+                    state.canShare() -> "arm-export"
+                    else -> "prepare-again"
+                }
+                LaunchedEffect(diagnosticsActionKey) {
+                    runCatching { diagnosticsPrimaryFocus.requestFocus() }
+                }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     // Confirmation liée à la génération et à
@@ -915,11 +927,17 @@ fun DiagnosticsSection(
                     if (state.canConfirmPreview()) {
                         EngineButton(
                             label = "J'ai relu l'aperçu",
+                            modifier = Modifier.focusRequester(
+                                diagnosticsPrimaryFocus,
+                            ),
                             onClick = onConfirmPreview,
                             focusTokens = focusTokens,
                         )
                     } else if (armed != null) {
                         EngineButton(
+                            modifier = Modifier.focusRequester(
+                                diagnosticsPrimaryFocus,
+                            ),
                             label = when (armed.method) {
                                 DiagnosticsExportMethod.SAF_CREATE_DOCUMENT ->
                                     "Confirmer l'enregistrement"
@@ -936,7 +954,7 @@ fun DiagnosticsSection(
                                 armedExport = null
                                 // Aucun repli permissif (LUM-007) :
                                 // sans exporteur lié à l'instantané,
-                                // refus, jamais onExport/onShare.
+                                // refus, aucun repli permissif.
                                 if (request == null ||
                                     onExportRequest == null
                                 ) {
@@ -959,6 +977,9 @@ fun DiagnosticsSection(
                         ) && onExportRequest != null
                         if (onExportRequest != null) {
                             EngineButton(
+                                modifier = Modifier.focusRequester(
+                                    diagnosticsPrimaryFocus,
+                                ),
                                 label = "Enregistrer le rapport",
                                 onClick = {
                                     armedExport = armDiagnosticsExport(
@@ -1007,8 +1028,10 @@ fun DiagnosticsSection(
                 EngineLoadingState(title = "Partage en cours…")
             is DiagnosticsUiState.Error -> EngineErrorState(
                 title = "Préparation impossible pour le moment.",
-                message = state.rejection
-                    ?.let { diagnosticsExportRejectionLabel(it) }
+                message = state.collectionError
+                    ?.let { diagnosticsCollectionErrorLabel(it) }
+                    ?: state.rejection
+                        ?.let { diagnosticsExportRejectionLabel(it) }
                     ?: diagnosticsErrorLabel(state.reason),
                 onRetry = onPrepare,
             )
@@ -1105,6 +1128,20 @@ fun AdbIntegrationSection(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
+                // Focus D-pad stabilisé pendant les transitions de
+                // boutons (confirmer -> armer -> confirmer/annuler) :
+                // le bouton principal de chaque état reçoit le focus
+                // dès son apparition, jamais de focus perdu au vide.
+                val diagnosticsPrimaryFocus = remember { FocusRequester() }
+                val diagnosticsActionKey = when {
+                    state.canConfirmPreview() -> "confirm-preview"
+                    armedExport != null -> "confirm-export"
+                    state.canShare() -> "arm-export"
+                    else -> "prepare-again"
+                }
+                LaunchedEffect(diagnosticsActionKey) {
+                    runCatching { diagnosticsPrimaryFocus.requestFocus() }
+                }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     EngineButton(

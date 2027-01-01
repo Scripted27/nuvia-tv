@@ -247,14 +247,14 @@ fun restoreAdaptiveSettingsFocusIndex(
  * (ExportPreview, PR #5) : contenu exact déjà anonymisé, sections
  * incluses et exclues par conception toujours explicites.
  */
-data class DiagnosticsPreviewUi(
+class DiagnosticsPreviewUi(
     val eventCount: Int,
     val errorCount: Int,
     val logcatLineCount: Int = 0,
     val logcatTruncated: Boolean = false,
     val droppedEventCount: Long = 0,
-    val includedSections: List<String> = emptyList(),
-    val excludedByDesign: List<String> = listOf(
+    includedSections: List<String> = emptyList(),
+    excludedByDesign: List<String> = listOf(
         "identifiants d'appareil et de compte",
         "adresses réseau et SSID",
         "jetons, mots de passe et secrets",
@@ -262,30 +262,24 @@ data class DiagnosticsPreviewUi(
         "vidéo, captures et contenu des applications",
     ),
     /** Lignes d'aperçu déjà expurgées par le fournisseur. */
-    val previewLines: List<String> = emptyList(),
-    /**
-     * Génération de cet aperçu (NUV-AMA-004) : chaque préparation en
-     * produit une nouvelle ; une confirmation ne vaut que pour la
-     * génération relue, jamais pour un aperçu régénéré entre-temps.
-     */
+    previewLines: List<String> = emptyList(),
     val previewGenerationId: Long = 0,
+    /** `ExportPreview.totalBytes` Lumo, projeté par l'hôte. */
+    val totalBytes: Int = 0,
     /**
-     * Taille UTF-8 du contrat Lumo `ExportPreview.totalBytes`
-     * (chaque ligne + 1 octet de fin de ligne), projetée par l'hôte.
-     * L'interface ne recalcule pas une canonicalisation concurrente :
-     * elle refuse seulement une projection incohérente avec les lignes.
-     */
-    val totalBytes: Int = previewLines.sumOf {
-        it.toByteArray(Charsets.UTF_8).size + 1
-    },
-    /**
-     * Empreinte projetée par l'hôte depuis
-     * `ExportPreview.fingerprint()` Lumo, si disponible. Présente et
-     * différente de l'empreinte des lignes présentées = refus.
-     * Elle ne constitue jamais une autorisation autonome.
+     * Empreinte canonique `ExportPreview.fingerprint()` Lumo
+     * (référence diagnostics 23f2c4f), projetée par l'hôte.
+     * L'interface ne la recalcule jamais : absente ou mal formée =
+     * refus. Elle ne constitue jamais une autorisation autonome.
      */
     val contractFingerprint: String? = null,
 ) {
+    // Projection réellement immuable : copies défensives, aucune
+    // liste mutable de l'appelant n'est conservée par référence.
+    val includedSections: List<String> = includedSections.toList()
+    val excludedByDesign: List<String> = excludedByDesign.toList()
+    val previewLines: List<String> = previewLines.toList()
+
     init {
         require(eventCount >= 0 && errorCount >= 0 && logcatLineCount >= 0)
         require(droppedEventCount >= 0)
@@ -297,14 +291,53 @@ data class DiagnosticsPreviewUi(
         )
     }
 
-    /** Cohérence de projection avec le contrat Lumo, sans décision métier. */
-    fun isContractConsistent(): Boolean =
-        totalBytes == previewLines.sumOf {
-            it.toByteArray(Charsets.UTF_8).size + 1
-        } && (contractFingerprint == null ||
-            contractFingerprint == fingerprint())
+    /** Empreinte canonique hôte présente et bien formée. */
+    fun isContractConsistent(): Boolean = contractFingerprint != null
 
     val totalCount: Int get() = eventCount + errorCount + logcatLineCount
+
+    fun copy(
+        eventCount: Int = this.eventCount,
+        errorCount: Int = this.errorCount,
+        logcatLineCount: Int = this.logcatLineCount,
+        logcatTruncated: Boolean = this.logcatTruncated,
+        droppedEventCount: Long = this.droppedEventCount,
+        includedSections: List<String> = this.includedSections,
+        excludedByDesign: List<String> = this.excludedByDesign,
+        previewLines: List<String> = this.previewLines,
+        previewGenerationId: Long = this.previewGenerationId,
+        totalBytes: Int = this.totalBytes,
+        contractFingerprint: String? = this.contractFingerprint,
+    ): DiagnosticsPreviewUi = DiagnosticsPreviewUi(
+        eventCount, errorCount, logcatLineCount, logcatTruncated,
+        droppedEventCount, includedSections, excludedByDesign,
+        previewLines, previewGenerationId, totalBytes,
+        contractFingerprint,
+    )
+
+    override fun equals(other: Any?): Boolean =
+        other is DiagnosticsPreviewUi &&
+            eventCount == other.eventCount &&
+            errorCount == other.errorCount &&
+            logcatLineCount == other.logcatLineCount &&
+            logcatTruncated == other.logcatTruncated &&
+            droppedEventCount == other.droppedEventCount &&
+            includedSections == other.includedSections &&
+            excludedByDesign == other.excludedByDesign &&
+            previewLines == other.previewLines &&
+            previewGenerationId == other.previewGenerationId &&
+            totalBytes == other.totalBytes &&
+            contractFingerprint == other.contractFingerprint
+
+    override fun hashCode(): Int {
+        var result = eventCount
+        result = 31 * result + errorCount
+        result = 31 * result + previewGenerationId.hashCode()
+        result = 31 * result + totalBytes
+        result = 31 * result + (contractFingerprint?.hashCode() ?: 0)
+        result = 31 * result + previewLines.hashCode()
+        return result
+    }
 }
 
 /** Méthode d'export explicite (contrat Lumo) : destination choisie par l'utilisateur. */
@@ -319,6 +352,34 @@ enum class DiagnosticsErrorReason {
     EXPORT_REJECTED,
     UNAVAILABLE,
 }
+
+/**
+ * Erreurs typées de collecte projetées par l'hôte (Noisette PR21
+ * d197cea) : noms exacts du contrat plateforme, libellés fermés,
+ * aucune information sensible. La vérification de permission et
+ * le repli sécurisé restent à la plateforme.
+ */
+enum class DiagnosticsCollectionError {
+    PERMISSION_CHECK_FAILED,
+    PERMISSION_REVOKED_DURING_COLLECTION,
+    COLLECTION_FAILED,
+}
+
+fun diagnosticsCollectionErrorLabel(
+    error: DiagnosticsCollectionError,
+): String = when (error) {
+    DiagnosticsCollectionError.PERMISSION_CHECK_FAILED ->
+        "Vérification d'autorisation impossible : collecte interrompue."
+    DiagnosticsCollectionError.PERMISSION_REVOKED_DURING_COLLECTION ->
+        "Autorisation révoquée pendant la collecte : collecte interrompue."
+    DiagnosticsCollectionError.COLLECTION_FAILED ->
+        "Collecte impossible pour le moment."
+}
+
+fun diagnosticsCollectionErrorFromContractName(
+    name: String,
+): DiagnosticsCollectionError? =
+    DiagnosticsCollectionError.entries.firstOrNull { it.name == name.trim() }
 
 /**
  * Rejets d'export du contrat diagnostics, projetés tels quels
@@ -416,6 +477,8 @@ sealed interface DiagnosticsUiState {
         val reason: DiagnosticsErrorReason,
         /** Rejet d'export fermé projeté par l'hôte, si c'est la cause. */
         val rejection: DiagnosticsExportRejection? = null,
+        /** Erreur typée de collecte projetée par l'hôte (PR21). */
+        val collectionError: DiagnosticsCollectionError? = null,
     ) : DiagnosticsUiState
 }
 
@@ -428,7 +491,7 @@ fun DiagnosticsUiState.canShare(): Boolean =
         preview.isContractConsistent() &&
         previewConfirmed &&
         confirmedGenerationId == preview.previewGenerationId &&
-        confirmedFingerprint == preview.fingerprint() &&
+        confirmedFingerprint == preview.contractFingerprint &&
         preview.totalCount > 0
 
 fun DiagnosticsUiState.canConfirmPreview(
@@ -438,7 +501,7 @@ fun DiagnosticsUiState.canConfirmPreview(
         (generationId == null || generationId == preview.previewGenerationId) &&
         !(previewConfirmed &&
             confirmedGenerationId == preview.previewGenerationId &&
-            confirmedFingerprint == preview.fingerprint())
+            confirmedFingerprint == preview.contractFingerprint)
 
 /**
  * Confirme l'aperçu courant. Une confirmation portant une génération
@@ -456,7 +519,7 @@ fun confirmDiagnosticsPreview(
         state.copy(
             previewConfirmed = true,
             confirmedGenerationId = state.preview.previewGenerationId,
-            confirmedFingerprint = state.preview.fingerprint(),
+            confirmedFingerprint = state.preview.contractFingerprint,
         )
     } else {
         state
@@ -480,7 +543,7 @@ fun diagnosticsExportBlock(
         ?: return DiagnosticsExportRejection.PREVIEW_NOT_CONFIRMED
     if (!ready.previewConfirmed ||
         ready.confirmedGenerationId != ready.preview.previewGenerationId ||
-        ready.confirmedFingerprint != ready.preview.fingerprint()
+        ready.confirmedFingerprint != ready.preview.contractFingerprint
     ) {
         return DiagnosticsExportRejection.PREVIEW_NOT_CONFIRMED
     }
@@ -697,92 +760,57 @@ fun resolveInstallConfirmation(
     InstallConfirmationState.Closed to (confirmed && state is InstallConfirmationState.Open)
 
 /**
- * Instantané immuable de l'aperçu confirmé, aligné sur le contrat
- * métier Lumo c2999d5 : les lignes exactes de `ExportPreview.lines`,
- * `totalBytes` (UTF-8, +1 par ligne) et l'empreinte
- * `ExportPreview.fingerprint()` (SHA-256 sur totalBytes décimal,
- * octet 0, puis chaque ligne UTF-8 suivie d'un octet 0).
- * Aucune canonicalisation d'interface concurrente. L'hôte transmet
- * ces valeurs à `DiagnosticExportFlow.export` /
- * `ExportPolicy.evaluateConfirmed`, seule décision finale ; cette
- * empreinte ne constitue jamais une autorisation autonome et aucun
- * contenu n'est journalisé ici.
+ * Identité immuable de l'aperçu confirmé, projetée par l'hôte
+ * depuis le contrat métier Lumo (diagnostics 23f2c4f,
+ * provisionnement d87d713) : génération, empreinte canonique,
+ * `totalBytes` et nombre de lignes. L'instantané canonique, son
+ * empreinte, la confirmation métier et l'autorisation appartiennent
+ * à Lumo ; l'hôte conserve les objets métier et projette cette
+ * identité ; Amande affiche, arme et recueille la confirmation
+ * explicite. Aucun calcul d'empreinte, aucune reconstruction de
+ * `ConfirmedPreview`, aucun contenu conservé ni journalisé ici.
  */
 class DiagnosticsExportSnapshot internal constructor(
     val previewGenerationId: Long,
-    lines: List<String>,
+    val fingerprint: String,
     val totalBytes: Int,
+    val lineCount: Int,
 ) {
-    /** Lignes exactes figées, copie défensive. */
-    val lines: List<String> = lines.toList()
-
-    val lineCount: Int get() = lines.size
-
-    /** Octets définitifs des lignes exactes, une fin de ligne par ligne. */
-    fun contentUtf8(): ByteArray =
-        if (lines.isEmpty()) {
-            ByteArray(0)
-        } else {
-            lines.joinToString(separator = "\n", postfix = "\n")
-                .toByteArray(Charsets.UTF_8)
-        }
-
-    val fingerprint: String = run {
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-        digest.update(totalBytes.toString().toByteArray(Charsets.UTF_8))
-        digest.update(0)
-        lines.forEach { line ->
-            digest.update(line.toByteArray(Charsets.UTF_8))
-            digest.update(0)
-        }
-        digest.digest().joinToString("") { "%02x".format(it) }
+    init {
+        require(fingerprint.length == 64 &&
+            fingerprint.all { it in '0'..'9' || it in 'a'..'f' })
+        require(totalBytes >= 0 && lineCount >= 0)
     }
-
-    /** Revérification d'identité, pas une autorisation d'export. */
-    fun verifyFingerprint(expected: String): Boolean =
-        expected.length == 64 &&
-            java.security.MessageDigest.isEqual(
-                expected.toByteArray(Charsets.UTF_8),
-                fingerprint.toByteArray(Charsets.UTF_8),
-            )
 
     override fun equals(other: Any?): Boolean =
         other is DiagnosticsExportSnapshot &&
             previewGenerationId == other.previewGenerationId &&
+            fingerprint == other.fingerprint &&
             totalBytes == other.totalBytes &&
-            lines == other.lines
+            lineCount == other.lineCount
 
     override fun hashCode(): Int =
-        31 * (31 * previewGenerationId.hashCode() + totalBytes) +
-            lines.hashCode()
+        31 * (31 * (31 * previewGenerationId.hashCode() +
+            fingerprint.hashCode()) + totalBytes) + lineCount
 
-    /** Jamais le contenu : génération, empreinte et taille seulement. */
     override fun toString(): String =
         "DiagnosticsExportSnapshot(generation=$previewGenerationId, " +
             "fingerprint=$fingerprint, bytes=$totalBytes, lines=$lineCount)"
 }
 
 /**
- * Instantané des lignes exactes présentées, sans recollecte ni
- * resérialisation : mêmes lignes, même `totalBytes` que le contrat
- * Lumo. Une projection incohérente est refusée par [canShare] et
- * par l'armement.
+ * Identité projetée de l'aperçu présenté, ou `null` si l'hôte n'a
+ * pas projeté l'empreinte canonique : refus, jamais recalcul.
  */
-fun DiagnosticsPreviewUi.snapshot(): DiagnosticsExportSnapshot =
-    DiagnosticsExportSnapshot(
-        previewGenerationId = previewGenerationId,
-        lines = previewLines,
-        totalBytes = totalBytes,
-    )
-
-/**
- * Empreinte d'identité de l'aperçu, algorithme exact du contrat
- * Lumo `ExportPreview.fingerprint()` (voir [snapshot]). Sert à
- * lier confirmation et présentation au même aperçu ; la décision
- * d'export reste à Lumo/hôte, et elle n'est jamais une preuve de
- * consentement ni une autorisation à elle seule.
- */
-fun DiagnosticsPreviewUi.fingerprint(): String = snapshot().fingerprint
+fun DiagnosticsPreviewUi.snapshot(): DiagnosticsExportSnapshot? =
+    contractFingerprint?.let { fingerprint ->
+        DiagnosticsExportSnapshot(
+            previewGenerationId = previewGenerationId,
+            fingerprint = fingerprint,
+            totalBytes = totalBytes,
+            lineCount = previewLines.size,
+        )
+    }
 
 /**
  * État fermé d'un consentement projeté par l'hôte (arbitrage
@@ -931,8 +959,8 @@ fun armDiagnosticsExport(
     val ready = state as? DiagnosticsUiState.ReadyToShare ?: return null
     if (!state.canShare()) return null
     if (!diagnosticsConsentComplete(consentScopes, nowMillis)) return null
-    val snapshot = ready.preview.snapshot()
-    if (!snapshot.verifyFingerprint(ready.confirmedFingerprint ?: "")) {
+    val snapshot = ready.preview.snapshot() ?: return null
+    if (snapshot.fingerprint != ready.confirmedFingerprint) {
         return null
     }
     return ArmedDiagnosticsExport(method, snapshot, requestedFileName)
@@ -941,7 +969,7 @@ fun armDiagnosticsExport(
 /**
  * Confirmation explicite d'un export armé : produit la requête
  * seulement si l'aperçu courant est toujours exactement
- * l'instantané armé (empreinte revérifiée sur les octets figés)
+ * l'identité canonique armée (génération + empreinte hôte)
  * et le consentement toujours complet et valide à cet instant ;
  * sinon `null` = refus. Une confirmation ne peut pas être
  * réutilisée pour un autre aperçu.
@@ -957,7 +985,6 @@ fun confirmArmedDiagnosticsExport(
     if (!state.canShare()) return null
     if (!diagnosticsConsentComplete(consentScopes, nowMillis)) return null
     if (armed.previewGenerationId != ready.preview.previewGenerationId ||
-        !armed.snapshot.verifyFingerprint(ready.preview.fingerprint()) ||
         armed.snapshot != ready.preview.snapshot()
     ) {
         return null

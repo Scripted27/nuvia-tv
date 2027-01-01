@@ -37,6 +37,7 @@ class DiagnosticsConsentInstrumentedTest {
                     includedSections = listOf("appareil anonymisé"),
                     previewLines = listOf("événement anonymisé"),
                     previewGenerationId = 7,
+                    contractFingerprint = "a".repeat(64),
                 ),
             ),
         )
@@ -58,7 +59,6 @@ class DiagnosticsConsentInstrumentedTest {
                     tokens = DesignTokens(),
                     state = state,
                     onPrepare = {},
-                    onShare = {},
                     onConfirmPreview = {
                         state = confirmDiagnosticsPreview(state)
                     },
@@ -113,7 +113,7 @@ class DiagnosticsConsentInstrumentedTest {
             assertEquals(7L, requests[0].previewGenerationId)
             assertEquals(
                 (state as DiagnosticsUiState.ReadyToShare)
-                    .preview.fingerprint(),
+                    .preview.contractFingerprint,
                 requests[0].previewFingerprint,
             )
         }
@@ -141,7 +141,6 @@ class DiagnosticsConsentInstrumentedTest {
                     tokens = DesignTokens(),
                     state = DiagnosticsUiState.Unavailable,
                     onPrepare = {},
-                    onShare = {},
                 )
             }
         }

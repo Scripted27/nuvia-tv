@@ -94,6 +94,7 @@ class AdaptiveSettingsStateTest {
                 eventCount = 3,
                 errorCount = 0,
                 previewLines = listOf("expurgé"),
+                contractFingerprint = "a".repeat(64),
             ),
         )
         assertFalse(ready.canShare())
@@ -238,6 +239,7 @@ class AdaptiveSettingsAlignmentTest {
             droppedEventCount = 2,
             includedSections = listOf("appareil anonymisé"),
             previewLines = listOf("expurgé"),
+            contractFingerprint = "a".repeat(64),
         )
         val ready = DiagnosticsUiState.ReadyToShare(preview)
         assertFalse(ready.canShare())
@@ -406,6 +408,7 @@ class AdaptiveSettingsAma004Test {
             eventCount = eventCount,
             errorCount = 0,
             previewGenerationId = generation,
+            contractFingerprint = "a".repeat(64),
         ),
     )
 

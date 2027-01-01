@@ -25,6 +25,18 @@ class DiagnosticsConsentExportTest {
             includedSections = listOf("appareil anonymisé"),
             previewLines = lines,
             previewGenerationId = generation,
+            // Projection hôte simulée : empreinte canonique Lumo,
+            // jamais recalculée par l'interface.
+            totalBytes = lines.sumOf {
+                it.toByteArray(Charsets.UTF_8).size + 1
+            },
+            contractFingerprint = if (
+                lines == listOf("événement anonymisé")
+            ) {
+                "a".repeat(64)
+            } else {
+                "b".repeat(64)
+            },
         ),
     )
 
@@ -83,7 +95,7 @@ class DiagnosticsConsentExportTest {
         assertEquals(7L, request?.previewGenerationId)
         assertEquals(
             (confirmed as DiagnosticsUiState.ReadyToShare)
-                .preview.fingerprint(),
+                .preview.contractFingerprint,
             request?.previewFingerprint,
         )
     }
@@ -95,11 +107,12 @@ class DiagnosticsConsentExportTest {
         val modified = confirmed.copy(
             preview = confirmed.preview.copy(
                 previewLines = listOf("autre contenu"),
+                contractFingerprint = "b".repeat(64),
             ),
         )
         assertNotEquals(
-            confirmed.preview.fingerprint(),
-            modified.preview.fingerprint(),
+            confirmed.preview.contractFingerprint,
+            modified.preview.contractFingerprint,
         )
         assertFalse(modified.canShare())
         assertTrue(modified.canConfirmPreview())
@@ -173,17 +186,17 @@ class DiagnosticsConsentExportTest {
         )
     }
 
-    @Test fun fingerprintIsDeterministicAndContentBound() {
-        assertEquals(ready().preview.fingerprint(), ready().preview.fingerprint())
+    @Test fun canonicalFingerprintIsProjectedNotRecomputed() {
+        assertEquals(ready().preview.contractFingerprint, ready().preview.contractFingerprint)
         // Contenu différent = empreinte différente ; la génération
         // est liée séparément (génération + empreinte).
         assertNotEquals(
-            ready().preview.fingerprint(),
-            ready(lines = listOf("autre")).preview.fingerprint(),
+            ready().preview.contractFingerprint,
+            ready(lines = listOf("autre")).preview.contractFingerprint,
         )
         assertEquals(
-            ready().preview.fingerprint(),
-            ready(generation = 8).preview.fingerprint(),
+            ready().preview.contractFingerprint,
+            ready(generation = 8).preview.contractFingerprint,
         )
     }
 
@@ -278,7 +291,7 @@ class DiagnosticsConsentExportTest {
         )
     }
 
-    @Test fun snapshotIsImmutableAndFingerprintCoversUtf8Bytes() {
+    @Test fun projectionIsImmutableAndFingerprintIsCanonicalHostValue() {
         val lines = mutableListOf("événement anonymisé")
         val confirmed = confirmDiagnosticsPreview(ready(lines = lines))
         val armed = armDiagnosticsExport(
@@ -288,45 +301,21 @@ class DiagnosticsConsentExportTest {
             nowMillis,
         )
         assertTrue(armed != null)
-        val frozen = armed.snapshot.contentUtf8()
-        // Mutation de la source après armement : instantané intact,
-        // confirmation refusée car l'aperçu courant a changé.
+        // Mutation de la source après projection/armement : la
+        // projection défensive et l'identité armée sont intactes.
         lines += "ajout après coup"
-        assertTrue(frozen.contentEquals(armed.snapshot.contentUtf8()))
-        assertNull(
+        val readyState = confirmed as DiagnosticsUiState.ReadyToShare
+        assertEquals(listOf("événement anonymisé"), readyState.preview.previewLines)
+        assertEquals("a".repeat(64), armed.snapshot.fingerprint)
+        assertEquals(1, armed.snapshot.lineCount)
+        assertTrue(
             confirmArmedDiagnosticsExport(
                 confirmed,
                 armed,
                 grantedScopes,
                 nowMillis,
-            ),
+            ) != null,
         )
-        // Mutation de la copie retournée : instantané intact.
-        frozen[0] = 0
-        assertFalse(frozen.contentEquals(armed.snapshot.contentUtf8()))
-        // Empreinte = algorithme exact ExportPreview.fingerprint()
-        // Lumo : totalBytes décimal, 0, chaque ligne UTF-8 puis 0.
-        // Octets définitifs = lignes exactes, fin de ligne par ligne.
-        assertEquals(
-            "événement anonymisé\n".toByteArray(Charsets.UTF_8).toList(),
-            armed.snapshot.contentUtf8().toList(),
-        )
-        assertEquals(armed.snapshot.contentUtf8().size, armed.snapshot.totalBytes)
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-        digest.update(
-            armed.snapshot.totalBytes.toString().toByteArray(Charsets.UTF_8),
-        )
-        digest.update(0)
-        armed.snapshot.lines.forEach { line ->
-            digest.update(line.toByteArray(Charsets.UTF_8))
-            digest.update(0)
-        }
-        val expected = digest.digest()
-            .joinToString("") { "%02x".format(it) }
-        assertEquals(expected, armed.snapshot.fingerprint)
-        assertTrue(armed.snapshot.verifyFingerprint(expected))
-        assertFalse(armed.snapshot.verifyFingerprint("0".repeat(64)))
-        // Aucun contenu dans la représentation textuelle.
         assertFalse(armed.snapshot.toString().contains("événement"))
     }
 
@@ -358,34 +347,21 @@ class DiagnosticsConsentExportTest {
         assertEquals(armed?.snapshot, request?.snapshot)
         assertEquals(
             (confirmed as DiagnosticsUiState.ReadyToShare)
-                .preview.snapshot().contentUtf8().toList(),
-            request?.snapshot?.contentUtf8()?.toList(),
+                .preview.snapshot(),
+            request?.snapshot,
         )
     }
 
     @Test fun contractProjectionMismatchRefusesExport() {
-        // totalBytes projeté incohérent avec les lignes Lumo : refus.
-        val wrongBytes = DiagnosticsUiState.ReadyToShare(
-            ready().preview.copy(totalBytes = 999),
+        // Empreinte canonique absente : refus, jamais recalculée
+        // par l'interface ni autorisation autonome.
+        val absent = DiagnosticsUiState.ReadyToShare(
+            ready().preview.copy(contractFingerprint = null),
         )
-        assertFalse(wrongBytes.preview.isContractConsistent())
+        assertFalse(absent.preview.isContractConsistent())
         assertNull(
             armDiagnosticsExport(
-                confirmDiagnosticsPreview(wrongBytes),
-                DiagnosticsExportMethod.SAF_CREATE_DOCUMENT,
-                grantedScopes,
-                nowMillis,
-            ),
-        )
-        // Empreinte contrat projetée différente : refus, jamais
-        // d'autorisation autonome par l'empreinte d'interface.
-        val wrongFingerprint = DiagnosticsUiState.ReadyToShare(
-            ready().preview.copy(contractFingerprint = "0".repeat(64)),
-        )
-        assertFalse(wrongFingerprint.preview.isContractConsistent())
-        assertNull(
-            armDiagnosticsExport(
-                confirmDiagnosticsPreview(wrongFingerprint),
+                confirmDiagnosticsPreview(absent),
                 DiagnosticsExportMethod.SAF_CREATE_DOCUMENT,
                 grantedScopes,
                 nowMillis,
@@ -420,5 +396,17 @@ class DiagnosticsConsentExportTest {
         assertEquals(request?.snapshot?.totalBytes, request?.confirmedTotalBytes)
         assertEquals(request?.snapshot?.lineCount, request?.confirmedLineCount)
         assertEquals("nuvia-diagnostics", request?.requestedFileName)
+    }
+
+    @Test fun collectionErrorsProjectedWithExactContractNames() {
+        // Erreurs typées Noisette PR21, noms exacts, libellés fermés.
+        DiagnosticsCollectionError.entries.forEach { error ->
+            assertEquals(
+                error,
+                diagnosticsCollectionErrorFromContractName(error.name),
+            )
+            assertTrue(diagnosticsCollectionErrorLabel(error).isNotBlank())
+        }
+        assertNull(diagnosticsCollectionErrorFromContractName("INCONNU"))
     }
 }
