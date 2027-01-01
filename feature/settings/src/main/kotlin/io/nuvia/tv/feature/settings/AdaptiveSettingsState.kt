@@ -247,14 +247,14 @@ fun restoreAdaptiveSettingsFocusIndex(
  * (ExportPreview, PR #5) : contenu exact déjà anonymisé, sections
  * incluses et exclues par conception toujours explicites.
  */
-data class DiagnosticsPreviewUi(
+class DiagnosticsPreviewUi(
     val eventCount: Int,
     val errorCount: Int,
     val logcatLineCount: Int = 0,
     val logcatTruncated: Boolean = false,
     val droppedEventCount: Long = 0,
-    val includedSections: List<String> = emptyList(),
-    val excludedByDesign: List<String> = listOf(
+    includedSections: List<String> = emptyList(),
+    excludedByDesign: List<String> = listOf(
         "identifiants d'appareil et de compte",
         "adresses réseau et SSID",
         "jetons, mots de passe et secrets",
@@ -262,20 +262,82 @@ data class DiagnosticsPreviewUi(
         "vidéo, captures et contenu des applications",
     ),
     /** Lignes d'aperçu déjà expurgées par le fournisseur. */
-    val previewLines: List<String> = emptyList(),
-    /**
-     * Génération de cet aperçu (NUV-AMA-004) : chaque préparation en
-     * produit une nouvelle ; une confirmation ne vaut que pour la
-     * génération relue, jamais pour un aperçu régénéré entre-temps.
-     */
+    previewLines: List<String> = emptyList(),
     val previewGenerationId: Long = 0,
+    /** `ExportPreview.totalBytes` Lumo, projeté par l'hôte. */
+    val totalBytes: Int = 0,
+    /**
+     * Empreinte canonique `ExportPreview.fingerprint()` Lumo
+     * (référence diagnostics 23f2c4f), projetée par l'hôte.
+     * L'interface ne la recalcule jamais : absente ou mal formée =
+     * refus. Elle ne constitue jamais une autorisation autonome.
+     */
+    val contractFingerprint: String? = null,
 ) {
+    // Projection réellement immuable : copies défensives, aucune
+    // liste mutable de l'appelant n'est conservée par référence.
+    val includedSections: List<String> = includedSections.toList()
+    val excludedByDesign: List<String> = excludedByDesign.toList()
+    val previewLines: List<String> = previewLines.toList()
+
     init {
         require(eventCount >= 0 && errorCount >= 0 && logcatLineCount >= 0)
         require(droppedEventCount >= 0)
+        require(totalBytes >= 0)
+        require(
+            contractFingerprint == null ||
+                (contractFingerprint.length == 64 &&
+                    contractFingerprint.all { it in '0'..'9' || it in 'a'..'f' }),
+        )
     }
 
+    /** Empreinte canonique hôte présente et bien formée. */
+    fun isContractConsistent(): Boolean = contractFingerprint != null
+
     val totalCount: Int get() = eventCount + errorCount + logcatLineCount
+
+    fun copy(
+        eventCount: Int = this.eventCount,
+        errorCount: Int = this.errorCount,
+        logcatLineCount: Int = this.logcatLineCount,
+        logcatTruncated: Boolean = this.logcatTruncated,
+        droppedEventCount: Long = this.droppedEventCount,
+        includedSections: List<String> = this.includedSections,
+        excludedByDesign: List<String> = this.excludedByDesign,
+        previewLines: List<String> = this.previewLines,
+        previewGenerationId: Long = this.previewGenerationId,
+        totalBytes: Int = this.totalBytes,
+        contractFingerprint: String? = this.contractFingerprint,
+    ): DiagnosticsPreviewUi = DiagnosticsPreviewUi(
+        eventCount, errorCount, logcatLineCount, logcatTruncated,
+        droppedEventCount, includedSections, excludedByDesign,
+        previewLines, previewGenerationId, totalBytes,
+        contractFingerprint,
+    )
+
+    override fun equals(other: Any?): Boolean =
+        other is DiagnosticsPreviewUi &&
+            eventCount == other.eventCount &&
+            errorCount == other.errorCount &&
+            logcatLineCount == other.logcatLineCount &&
+            logcatTruncated == other.logcatTruncated &&
+            droppedEventCount == other.droppedEventCount &&
+            includedSections == other.includedSections &&
+            excludedByDesign == other.excludedByDesign &&
+            previewLines == other.previewLines &&
+            previewGenerationId == other.previewGenerationId &&
+            totalBytes == other.totalBytes &&
+            contractFingerprint == other.contractFingerprint
+
+    override fun hashCode(): Int {
+        var result = eventCount
+        result = 31 * result + errorCount
+        result = 31 * result + previewGenerationId.hashCode()
+        result = 31 * result + totalBytes
+        result = 31 * result + (contractFingerprint?.hashCode() ?: 0)
+        result = 31 * result + previewLines.hashCode()
+        return result
+    }
 }
 
 /** Méthode d'export explicite (contrat Lumo) : destination choisie par l'utilisateur. */
@@ -292,15 +354,45 @@ enum class DiagnosticsErrorReason {
 }
 
 /**
+ * Erreurs typées de collecte projetées par l'hôte (Noisette PR21
+ * d197cea) : noms exacts du contrat plateforme, libellés fermés,
+ * aucune information sensible. La vérification de permission et
+ * le repli sécurisé restent à la plateforme.
+ */
+enum class DiagnosticsCollectionError {
+    PERMISSION_CHECK_FAILED,
+    PERMISSION_REVOKED_DURING_COLLECTION,
+    COLLECTION_FAILED,
+}
+
+fun diagnosticsCollectionErrorLabel(
+    error: DiagnosticsCollectionError,
+): String = when (error) {
+    DiagnosticsCollectionError.PERMISSION_CHECK_FAILED ->
+        "Vérification d'autorisation impossible : collecte interrompue."
+    DiagnosticsCollectionError.PERMISSION_REVOKED_DURING_COLLECTION ->
+        "Autorisation révoquée pendant la collecte : collecte interrompue."
+    DiagnosticsCollectionError.COLLECTION_FAILED ->
+        "Collecte impossible pour le moment."
+}
+
+fun diagnosticsCollectionErrorFromContractName(
+    name: String,
+): DiagnosticsCollectionError? =
+    DiagnosticsCollectionError.entries.firstOrNull { it.name == name.trim() }
+
+/**
  * Rejets d'export du contrat diagnostics, projetés tels quels
  * (INVALID_FILENAME / NOT_USER_INITIATED / PREVIEW_NOT_CONFIRMED /
  * EMPTY_BUNDLE) : raisons fermées localisables, aucun texte libre.
  */
 enum class DiagnosticsExportRejection {
-    INVALID_FILENAME,
     NOT_USER_INITIATED,
     PREVIEW_NOT_CONFIRMED,
+    PREVIEW_CHANGED_AFTER_CONSENT,
+    EXPORT_DIFFERS_FROM_PREVIEW,
     EMPTY_BUNDLE,
+    INVALID_FILENAME,
 }
 
 fun diagnosticsExportRejectionLabel(
@@ -314,6 +406,10 @@ fun diagnosticsExportRejectionLabel(
         "Relisez et confirmez l'aperçu avant l'export."
     DiagnosticsExportRejection.EMPTY_BUNDLE ->
         "Aucun événement à exporter."
+    DiagnosticsExportRejection.PREVIEW_CHANGED_AFTER_CONSENT ->
+        "Aperçu modifié depuis la confirmation : relisez-le."
+    DiagnosticsExportRejection.EXPORT_DIFFERS_FROM_PREVIEW ->
+        "Export refusé : il diffère de l'aperçu confirmé."
 }
 
 /** Projection depuis le nom du rejet du contrat ; inconnu = null. */
@@ -369,12 +465,20 @@ sealed interface DiagnosticsUiState {
          * partage bloqué jusqu'à relecture du nouvel aperçu.
          */
         val confirmedGenerationId: Long? = null,
+        /**
+         * Empreinte du contenu effectivement relu (NUV-AMA-006) :
+         * un aperçu modifié après consentement, même à génération
+         * égale, exige une nouvelle validation.
+         */
+        val confirmedFingerprint: String? = null,
     ) : DiagnosticsUiState
     data object Sharing : DiagnosticsUiState
     data class Error(
         val reason: DiagnosticsErrorReason,
         /** Rejet d'export fermé projeté par l'hôte, si c'est la cause. */
         val rejection: DiagnosticsExportRejection? = null,
+        /** Erreur typée de collecte projetée par l'hôte (PR21). */
+        val collectionError: DiagnosticsCollectionError? = null,
     ) : DiagnosticsUiState
 }
 
@@ -384,8 +488,10 @@ sealed interface DiagnosticsUiState {
  */
 fun DiagnosticsUiState.canShare(): Boolean =
     this is DiagnosticsUiState.ReadyToShare &&
+        preview.isContractConsistent() &&
         previewConfirmed &&
         confirmedGenerationId == preview.previewGenerationId &&
+        confirmedFingerprint == preview.contractFingerprint &&
         preview.totalCount > 0
 
 fun DiagnosticsUiState.canConfirmPreview(
@@ -394,7 +500,8 @@ fun DiagnosticsUiState.canConfirmPreview(
     this is DiagnosticsUiState.ReadyToShare &&
         (generationId == null || generationId == preview.previewGenerationId) &&
         !(previewConfirmed &&
-            confirmedGenerationId == preview.previewGenerationId)
+            confirmedGenerationId == preview.previewGenerationId &&
+            confirmedFingerprint == preview.contractFingerprint)
 
 /**
  * Confirme l'aperçu courant. Une confirmation portant une génération
@@ -412,6 +519,7 @@ fun confirmDiagnosticsPreview(
         state.copy(
             previewConfirmed = true,
             confirmedGenerationId = state.preview.previewGenerationId,
+            confirmedFingerprint = state.preview.contractFingerprint,
         )
     } else {
         state
@@ -434,7 +542,8 @@ fun diagnosticsExportBlock(
     val ready = state as? DiagnosticsUiState.ReadyToShare
         ?: return DiagnosticsExportRejection.PREVIEW_NOT_CONFIRMED
     if (!ready.previewConfirmed ||
-        ready.confirmedGenerationId != ready.preview.previewGenerationId
+        ready.confirmedGenerationId != ready.preview.previewGenerationId ||
+        ready.confirmedFingerprint != ready.preview.contractFingerprint
     ) {
         return DiagnosticsExportRejection.PREVIEW_NOT_CONFIRMED
     }
@@ -520,6 +629,7 @@ sealed interface AdbIntegrationUiState {
     data class ConsentedVerified(
         /** Noms exacts des droits consentis, jamais un blanc-seing. */
         val consentedPermissions: Set<String>,
+        val grantedAtMillis: Long? = null,
         val expiresAtMillis: Long? = null,
         /**
          * État mesuré par droit, projeté par l'hôte. Vide = non
@@ -574,10 +684,22 @@ fun AdbIntegrationUiState.ConsentedVerified.permissionRows():
     }
 }
 
-/** Vrai si le consentement est échu à [nowMillis] (borne incluse). */
-fun AdbIntegrationUiState.isConsentExpiredAt(nowMillis: Long): Boolean =
-    this is AdbIntegrationUiState.ConsentedVerified &&
-        expiresAtMillis != null && nowMillis >= expiresAtMillis
+/**
+ * Vrai si le consentement n'est plus présentable comme valide à
+ * [nowMillis] : échu (borne incluse), bornes absentes ou
+ * incohérentes, ou durée supérieure à 30 jours (arbitrage
+ * LUM-007). Absent/corrompu/illisible projeté ainsi = refus et
+ * nouvelle confirmation, jamais « vérifié » fantôme.
+ */
+fun AdbIntegrationUiState.isConsentExpiredAt(nowMillis: Long): Boolean {
+    if (this !is AdbIntegrationUiState.ConsentedVerified) return false
+    val grantedAt = grantedAtMillis ?: return true
+    val expiresAt = expiresAtMillis ?: return true
+    return grantedAt > nowMillis ||
+        expiresAt <= grantedAt ||
+        expiresAt - grantedAt > CONSENT_MAX_DURATION_MILLIS ||
+        nowMillis >= expiresAt
+}
 
 /**
  * État effectif à un instant donné : un consentement échu devient
@@ -636,3 +758,240 @@ fun resolveInstallConfirmation(
     confirmed: Boolean,
 ): Pair<InstallConfirmationState, Boolean> =
     InstallConfirmationState.Closed to (confirmed && state is InstallConfirmationState.Open)
+
+/**
+ * Identité immuable de l'aperçu confirmé, projetée par l'hôte
+ * depuis le contrat métier Lumo (diagnostics 23f2c4f,
+ * provisionnement d87d713) : génération, empreinte canonique,
+ * `totalBytes` et nombre de lignes. L'instantané canonique, son
+ * empreinte, la confirmation métier et l'autorisation appartiennent
+ * à Lumo ; l'hôte conserve les objets métier et projette cette
+ * identité ; Amande affiche, arme et recueille la confirmation
+ * explicite. Aucun calcul d'empreinte, aucune reconstruction de
+ * `ConfirmedPreview`, aucun contenu conservé ni journalisé ici.
+ */
+class DiagnosticsExportSnapshot internal constructor(
+    val previewGenerationId: Long,
+    val fingerprint: String,
+    val totalBytes: Int,
+    val lineCount: Int,
+) {
+    init {
+        require(fingerprint.length == 64 &&
+            fingerprint.all { it in '0'..'9' || it in 'a'..'f' })
+        require(totalBytes >= 0 && lineCount >= 0)
+    }
+
+    override fun equals(other: Any?): Boolean =
+        other is DiagnosticsExportSnapshot &&
+            previewGenerationId == other.previewGenerationId &&
+            fingerprint == other.fingerprint &&
+            totalBytes == other.totalBytes &&
+            lineCount == other.lineCount
+
+    override fun hashCode(): Int =
+        31 * (31 * (31 * previewGenerationId.hashCode() +
+            fingerprint.hashCode()) + totalBytes) + lineCount
+
+    override fun toString(): String =
+        "DiagnosticsExportSnapshot(generation=$previewGenerationId, " +
+            "fingerprint=$fingerprint, bytes=$totalBytes, lines=$lineCount)"
+}
+
+/**
+ * Identité projetée de l'aperçu présenté, ou `null` si l'hôte n'a
+ * pas projeté l'empreinte canonique : refus, jamais recalcul.
+ */
+fun DiagnosticsPreviewUi.snapshot(): DiagnosticsExportSnapshot? =
+    contractFingerprint?.let { fingerprint ->
+        DiagnosticsExportSnapshot(
+            previewGenerationId = previewGenerationId,
+            fingerprint = fingerprint,
+            totalBytes = totalBytes,
+            lineCount = previewLines.size,
+        )
+    }
+
+/**
+ * État fermé d'un consentement projeté par l'hôte (arbitrage
+ * LUM-007) : absent, corrompu, expiré, révoqué ou illisible
+ * conduisent tous au refus côté présentation. La validité métier
+ * reste à Lumo, le stockage à Noisette ; l'interface présente,
+ * recueille le geste et refuse tout état non explicitement consenti.
+ */
+enum class DiagnosticsConsentStatus {
+    GRANTED,
+    ABSENT,
+    REVOKED,
+    EXPIRED,
+    CORRUPT,
+    UNREADABLE,
+}
+
+fun diagnosticsConsentStatusLabel(
+    status: DiagnosticsConsentStatus,
+): String = when (status) {
+    DiagnosticsConsentStatus.GRANTED -> "consenti"
+    DiagnosticsConsentStatus.ABSENT -> "non consenti"
+    DiagnosticsConsentStatus.REVOKED -> "révoqué"
+    DiagnosticsConsentStatus.EXPIRED -> "expiré"
+    DiagnosticsConsentStatus.CORRUPT -> "illisible, nouvelle confirmation requise"
+    DiagnosticsConsentStatus.UNREADABLE -> "illisible, nouvelle confirmation requise"
+}
+
+/** Durée maximale d'un consentement : 30 jours (arbitrage LUM-007). */
+const val CONSENT_MAX_DURATION_MILLIS: Long =
+    30L * 24L * 60L * 60L * 1000L
+
+/**
+ * Périmètre de consentement projeté par l'hôte depuis la politique
+ * métier (ConsentPolicy Lumo) : l'interface présente et recueille
+ * le geste, elle ne décide ni des périmètres ni de leur effet.
+ * [status] fait foi ; [granted] n'est qu'un raccourci de projection
+ * et ne suffit jamais si le statut ou les bornes disent le contraire.
+ */
+data class DiagnosticsConsentScopeUi(
+    val id: String,
+    val label: String,
+    val description: String,
+    val required: Boolean = true,
+    val granted: Boolean = false,
+    val status: DiagnosticsConsentStatus =
+        if (granted) {
+            DiagnosticsConsentStatus.GRANTED
+        } else {
+            DiagnosticsConsentStatus.ABSENT
+        },
+    val grantedAtMillis: Long? = null,
+    val expiresAtMillis: Long? = null,
+) {
+    init {
+        require(id.isNotBlank() && label.isNotBlank())
+    }
+}
+
+/**
+ * Consentement présentable comme valide à [nowMillis] : statut
+ * explicitement consenti, bornes présentes et cohérentes, durée
+ * au plus 30 jours, pas encore expiré. Toute incohérence
+ * (corrompu/illisible projeté, bornes absentes ou inversées,
+ * durée excessive) = refus, sans dupliquer la politique Lumo.
+ */
+fun DiagnosticsConsentScopeUi.isValidAt(nowMillis: Long): Boolean {
+    if (status != DiagnosticsConsentStatus.GRANTED || !granted) return false
+    val grantedAt = grantedAtMillis ?: return false
+    val expiresAt = expiresAtMillis ?: return false
+    if (grantedAt > nowMillis || expiresAt <= grantedAt) return false
+    if (expiresAt - grantedAt > CONSENT_MAX_DURATION_MILLIS) {
+        return false
+    }
+    return nowMillis < expiresAt
+}
+
+/** Périmètres requis non valides ; vide seulement si consentement complet. */
+fun missingDiagnosticsConsentScopes(
+    scopes: List<DiagnosticsConsentScopeUi>,
+    nowMillis: Long = System.currentTimeMillis(),
+): List<DiagnosticsConsentScopeUi> =
+    scopes.filter { it.required && !it.isValidAt(nowMillis) }
+
+/**
+ * Consentement complet : au moins un périmètre requis projeté et
+ * tous valides, sans identifiant dupliqué (projection corrompue).
+ * Aucun périmètre projeté = consentement absent = refus.
+ */
+fun diagnosticsConsentComplete(
+    scopes: List<DiagnosticsConsentScopeUi>,
+    nowMillis: Long = System.currentTimeMillis(),
+): Boolean =
+    scopes.any { it.required } &&
+        scopes.distinctBy { it.id }.size == scopes.size &&
+        missingDiagnosticsConsentScopes(scopes, nowMillis).isEmpty()
+
+/**
+ * Requête d'export transmise à l'hôte : méthode choisie par geste
+ * explicite et instantané immuable exact de l'aperçu validé.
+ * L'hôte doit revérifier empreinte et consentement, exporter les
+ * octets de l'instantané tels quels ou refuser ; aucun exporteur
+ * permissif de repli n'existe côté interface.
+ */
+data class DiagnosticsExportRequest(
+    val method: DiagnosticsExportMethod,
+    val snapshot: DiagnosticsExportSnapshot,
+    /** Nom demandé, assaini et décidé par `ExportPolicy` Lumo. */
+    val requestedFileName: String = "nuvia-diagnostics",
+) {
+    val previewGenerationId: Long get() = snapshot.previewGenerationId
+    val previewFingerprint: String get() = snapshot.fingerprint
+    /** Champs exacts de `ConfirmedPreview` Lumo, pour l'hôte. */
+    val confirmedTotalBytes: Int get() = snapshot.totalBytes
+    val confirmedLineCount: Int get() = snapshot.lineCount
+}
+
+/**
+ * Export armé par un premier geste explicite, en attente de
+ * confirmation distincte : sans confirmation, aucun export.
+ * L'instantané est figé à l'armement ; tout changement d'aperçu
+ * ou de consentement entre armement et confirmation = refus et
+ * nouvelle validation exigée.
+ */
+data class ArmedDiagnosticsExport(
+    val method: DiagnosticsExportMethod,
+    val snapshot: DiagnosticsExportSnapshot,
+    val requestedFileName: String = "nuvia-diagnostics",
+) {
+    val previewGenerationId: Long get() = snapshot.previewGenerationId
+    val previewFingerprint: String get() = snapshot.fingerprint
+}
+
+/**
+ * Arme un export seulement si aperçu confirmé (génération +
+ * empreinte), bundle non vide et consentement complet et valide ;
+ * sinon `null` = refus, à afficher avec sa raison.
+ */
+fun armDiagnosticsExport(
+    state: DiagnosticsUiState,
+    method: DiagnosticsExportMethod,
+    consentScopes: List<DiagnosticsConsentScopeUi> = emptyList(),
+    nowMillis: Long = System.currentTimeMillis(),
+    requestedFileName: String = "nuvia-diagnostics",
+): ArmedDiagnosticsExport? {
+    val ready = state as? DiagnosticsUiState.ReadyToShare ?: return null
+    if (!state.canShare()) return null
+    if (!diagnosticsConsentComplete(consentScopes, nowMillis)) return null
+    val snapshot = ready.preview.snapshot() ?: return null
+    if (snapshot.fingerprint != ready.confirmedFingerprint) {
+        return null
+    }
+    return ArmedDiagnosticsExport(method, snapshot, requestedFileName)
+}
+
+/**
+ * Confirmation explicite d'un export armé : produit la requête
+ * seulement si l'aperçu courant est toujours exactement
+ * l'identité canonique armée (génération + empreinte hôte)
+ * et le consentement toujours complet et valide à cet instant ;
+ * sinon `null` = refus. Une confirmation ne peut pas être
+ * réutilisée pour un autre aperçu.
+ */
+fun confirmArmedDiagnosticsExport(
+    state: DiagnosticsUiState,
+    armed: ArmedDiagnosticsExport?,
+    consentScopes: List<DiagnosticsConsentScopeUi> = emptyList(),
+    nowMillis: Long = System.currentTimeMillis(),
+): DiagnosticsExportRequest? {
+    if (armed == null) return null
+    val ready = state as? DiagnosticsUiState.ReadyToShare ?: return null
+    if (!state.canShare()) return null
+    if (!diagnosticsConsentComplete(consentScopes, nowMillis)) return null
+    if (armed.previewGenerationId != ready.preview.previewGenerationId ||
+        armed.snapshot != ready.preview.snapshot()
+    ) {
+        return null
+    }
+    return DiagnosticsExportRequest(
+        method = armed.method,
+        snapshot = armed.snapshot,
+        requestedFileName = armed.requestedFileName,
+    )
+}

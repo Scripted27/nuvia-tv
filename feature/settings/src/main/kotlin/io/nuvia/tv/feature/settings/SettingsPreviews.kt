@@ -88,6 +88,7 @@ private fun SettingsPreview() {
                     errorCount = 0,
                     includedSections = listOf("appareil anonymisé"),
                     previewLines = listOf("Événement simulé, preview uniquement."),
+                    contractFingerprint = "a".repeat(64),
                 ),
             ),
             adbState = AdbIntegrationUiState.OfferedOptional,

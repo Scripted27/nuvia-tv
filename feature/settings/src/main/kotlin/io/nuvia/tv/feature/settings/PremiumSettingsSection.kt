@@ -28,6 +28,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.nativeKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -230,7 +231,13 @@ private fun RenderProfileTile(
                         Modifier
                     },
                 )
-                .onFocusChanged { focused = it.isFocused }
+                .onFocusChanged {
+                    focused = it.isFocused
+                    // KeyUp perdu (focus parti touche maintenue,
+                    // changement de fenêtre) : réarmer, sinon la
+                    // tuile reste morte au retour (NUV-AMA-006).
+                    if (!it.isFocused) centerGuard.reset()
+                }
                 .onPreviewKeyEvent { event ->
                     // Appui long OK : une seule sélection. KeyDown
                     // répété filtré, KeyUp consommé pour ne pas
@@ -240,7 +247,13 @@ private fun RenderProfileTile(
                     ) {
                         when (event.type) {
                             KeyEventType.KeyDown -> {
-                                if (centerGuard.onKeyDown("center")) {
+                                // Répétitions système d'un appui long
+                                // filtrées en plus du garde : un seul
+                                // déclenchement, même si le focus a
+                                // changé touche maintenue.
+                                if (event.nativeKeyEvent.repeatCount == 0 &&
+                                    centerGuard.onKeyDown("center")
+                                ) {
                                     onSelect()
                                 }
                                 true

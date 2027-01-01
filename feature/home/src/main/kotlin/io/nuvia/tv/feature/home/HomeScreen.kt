@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -124,6 +125,39 @@ fun HomeScreen(
     // Cibles explicites de la remontée D-pad depuis les favoris.
     val applicationsFocusRequester = remember { FocusRequester() }
     val settingsFocusRequester = remember { FocusRequester() }
+    // Dernier favori supprimé (NUV-AMA-006) : la rangée quitte la
+    // composition, le repli en-tête se décide ici, sans voler le
+    // focus si l'utilisateur naviguait déjà ailleurs.
+    val currentFavoriteKeys = (state as? HomeUiState.Ready)
+        ?.favorites?.map { it.stableKey() } ?: emptyList()
+    var previousFavoriteKeys by remember { mutableStateOf(currentFavoriteKeys) }
+    var favoritesRowWasFocused by remember { mutableStateOf(false) }
+    var favoritesRowHasFocusNow by remember { mutableStateOf(false) }
+    var favoritesFocusLeftAtKeys by remember {
+        mutableStateOf<List<String>?>(null)
+    }
+    val latestFavoriteKeys by rememberUpdatedState(currentFavoriteKeys)
+    LaunchedEffect(currentFavoriteKeys) {
+        if (shouldFallbackToHeaderAfterLastFavoriteRemoved(
+                keysBefore = previousFavoriteKeys,
+                keysAfter = currentFavoriteKeys,
+                rowWasFocused = favoritesRowWasFocused,
+                focusLeftRowAtKeys = favoritesFocusLeftAtKeys,
+            )
+        ) {
+            applicationsFocusRequester.requestFocus()
+            favoritesRowWasFocused = false
+            favoritesFocusLeftAtKeys = null
+        } else if (!favoritesRowHasFocusNow &&
+            favoritesFocusLeftAtKeys != null &&
+            currentFavoriteKeys.isNotEmpty()
+        ) {
+            // Toujours ailleurs pendant un changement de liste : la
+            // perte de focus vaut pour la nouvelle liste aussi.
+            favoritesFocusLeftAtKeys = currentFavoriteKeys
+        }
+        previousFavoriteKeys = currentFavoriteKeys
+    }
     val liveVisible = HomeSection.LIVE in homeSections(capabilities)
     val measuredCaps = rememberEngineRenderCapabilities()
     val renderCaps = renderCapabilities ?: measuredCaps
@@ -308,6 +342,16 @@ fun HomeScreen(
                                 null
                             },
                             emptyFocusRequester = applicationsFocusRequester,
+                            onRowFocusChanged = { rowHasFocus ->
+                                favoritesRowHasFocusNow = rowHasFocus
+                                if (rowHasFocus) {
+                                    favoritesRowWasFocused = true
+                                    favoritesFocusLeftAtKeys = null
+                                } else {
+                                    favoritesFocusLeftAtKeys =
+                                        latestFavoriteKeys
+                                }
+                            },
                             onAppClick = onAppClick,
                             appArtwork = appArtwork,
                         )
@@ -333,6 +377,8 @@ private fun FavoritesRow(
     upFocusRequester: FocusRequester? = null,
     /** Repli quand le dernier favori focalisé disparaît. */
     emptyFocusRequester: FocusRequester? = null,
+    /** Focus rangée remonté à l'écran (repli dernier favori). */
+    onRowFocusChanged: (Boolean) -> Unit = {},
     onAppClick: (LauncherApp) -> Unit,
     appArtwork: @Composable (LauncherApp, Modifier) -> Unit,
 ) {
@@ -351,12 +397,23 @@ private fun FavoritesRow(
     // cela le focus tombe dans le vide et la télécommande est morte.
     LaunchedEffect(favorites) {
         val keys = favorites.map { it.stableKey() }
-        val neighbor = homeFocusIndexAfterRemoval(previousKeys, focusedKey, keys)
-        if (neighbor != null) {
-            listState.scrollToItem(neighbor)
-            cardFocusRequesters[keys[neighbor]]?.requestFocus()
-        } else if (keys.isEmpty() && focusedKey != null) {
-            emptyFocusRequester?.requestFocus()
+        // focusedKey est oubliée dès que le focus quitte la rangée à
+        // liste stable : une suppression pendant une navigation
+        // ailleurs ne vole jamais le focus (NUV-AMA-006).
+        when (val action = favoriteRemovalFocusAction(
+            previousKeys,
+            focusedKey,
+            keys,
+        )) {
+            is FavoriteRemovalFocusAction.Neighbor -> {
+                listState.scrollToItem(action.index)
+                cardFocusRequesters[keys[action.index]]?.requestFocus()
+            }
+            FavoriteRemovalFocusAction.Header -> {
+                focusedKey = null
+                emptyFocusRequester?.requestFocus()
+            }
+            FavoriteRemovalFocusAction.None -> Unit
         }
         previousKeys = keys
     }
@@ -377,7 +434,18 @@ private fun FavoritesRow(
             vertical = homeRowContentPaddingDp(12, haloWidthDp).dp,
         ),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth()
+            .onFocusChanged { focusState ->
+                onRowFocusChanged(focusState.hasFocus)
+                if (shouldForgetFavoriteFocus(
+                        rowHasFocus = focusState.hasFocus,
+                        keysBefore = previousKeys,
+                        keysNow = favorites.map { it.stableKey() },
+                    )
+                ) {
+                    focusedKey = null
+                }
+            },
     ) {
         itemsIndexed(favorites, key = { _, app -> app.stableKey() }) { index, app ->
             EngineCard(
