@@ -10,6 +10,7 @@ import io.nuvia.tv.feature.diagnostics.LogcatPlan
 import io.nuvia.tv.feature.diagnostics.LogcatPlanner
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
 /**
@@ -78,24 +79,31 @@ class AndroidLogcatProvider internal constructor(
             if (!full) {
                 command += "--pid=${Process.myPid()}"
             }
-            val process = ProcessBuilder(command)
-                .redirectErrorStream(true)
-                .start()
-            try {
+            return readDump(ProcessBuilder(command).start(), TIMEOUT_SECONDS * 1000)
+        }
+
+        // Include blocking reads and process termination in the same deadline.
+        internal fun readDump(process: java.lang.Process, timeoutMillis: Long): List<String> {
+            val read = FutureTask<List<String>> {
                 val lines = ArrayList<String>()
-                BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
-                    while (lines.size < MAX_RAW_LINES) {
+                BufferedReader(InputStreamReader(process.inputStream, Charsets.UTF_8)).use { reader ->
+                    while (true) {
                         val line = reader.readLine() ?: break
-                        lines += line
+                        if (lines.size < MAX_RAW_LINES) lines.add(line)
                     }
                 }
-                if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                    process.destroyForcibly()
-                    throw IllegalStateException("logcat timed out")
-                }
-                return lines
+                check(process.waitFor() == 0) { "Logcat collection failed" }
+                lines
+            }
+            try {
+                Thread(read, "diagnostics-logcat").apply { isDaemon = true }.start()
+                return read.get(timeoutMillis, TimeUnit.MILLISECONDS)
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw e
             } finally {
-                if (process.isAlive) process.destroyForcibly()
+                read.cancel(true)
+                process.destroy()
             }
         }
     }

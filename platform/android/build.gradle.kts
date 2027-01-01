@@ -21,7 +21,7 @@ android {
 dependencies {
     implementation(project(":core:model"))
     // NUV-LUM-007 INT-V34 step 03: platform implements the diagnostics and
-    // provisioning contracts owned by Lumo. Both modules are pure Kotlin,
+    // provisioning contracts. Both modules are pure Kotlin,
     // already included unconditionally in settings.gradle.kts; no cycle.
     implementation(project(":feature:diagnostics"))
     implementation(project(":feature:provisioning"))

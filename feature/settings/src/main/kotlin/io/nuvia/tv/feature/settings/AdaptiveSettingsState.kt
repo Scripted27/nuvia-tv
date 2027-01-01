@@ -276,9 +276,9 @@ class DiagnosticsPreviewUi(
 ) {
     // Projection réellement immuable : copies défensives, aucune
     // liste mutable de l'appelant n'est conservée par référence.
-    val includedSections: List<String> = includedSections.toList()
-    val excludedByDesign: List<String> = excludedByDesign.toList()
-    val previewLines: List<String> = previewLines.toList()
+    val includedSections: List<String> = java.util.Collections.unmodifiableList(ArrayList(includedSections))
+    val excludedByDesign: List<String> = java.util.Collections.unmodifiableList(ArrayList(excludedByDesign))
+    val previewLines: List<String> = java.util.Collections.unmodifiableList(ArrayList(previewLines))
 
     init {
         require(eventCount >= 0 && errorCount >= 0 && logcatLineCount >= 0)
@@ -307,7 +307,9 @@ class DiagnosticsPreviewUi(
         previewLines: List<String> = this.previewLines,
         previewGenerationId: Long = this.previewGenerationId,
         totalBytes: Int = this.totalBytes,
-        contractFingerprint: String? = this.contractFingerprint,
+        contractFingerprint: String? =
+            if (previewLines == this.previewLines && totalBytes == this.totalBytes)
+                this.contractFingerprint else null,
     ): DiagnosticsPreviewUi = DiagnosticsPreviewUi(
         eventCount, errorCount, logcatLineCount, logcatTruncated,
         droppedEventCount, includedSections, excludedByDesign,
@@ -881,7 +883,7 @@ fun DiagnosticsConsentScopeUi.isValidAt(nowMillis: Long): Boolean {
     if (status != DiagnosticsConsentStatus.GRANTED || !granted) return false
     val grantedAt = grantedAtMillis ?: return false
     val expiresAt = expiresAtMillis ?: return false
-    if (grantedAt > nowMillis || expiresAt <= grantedAt) return false
+    if (grantedAt < 0 || grantedAt > nowMillis || expiresAt <= grantedAt) return false
     if (expiresAt - grantedAt > CONSENT_MAX_DURATION_MILLIS) {
         return false
     }

@@ -388,7 +388,7 @@ sealed interface ExportDecision {
 }
 
 object ExportPolicy {
-    const val MIME_TYPE = "application/json"
+    const val MIME_TYPE = "text/plain"
 
     // Aucun exporteur permissif sans aperçu confirmé : l'ancien
     // evaluate(bundle, previewConfirmed: Boolean) est retiré, il
@@ -449,12 +449,16 @@ object ExportPolicy {
         return ExportDecision.Allowed(method, fileName)
     }
 
-    /** Nom de fichier sûr : pas de chemin, pas de caractère spécial, extension .json. */
+    /** Nom de fichier sûr : pas de chemin, pas de caractère spécial, extension .txt. */
     fun sanitizeFileName(name: String): String? {
         val base = name.substringAfterLast('/').substringAfterLast('\\').trim()
         if (base.isEmpty() || base.startsWith(".")) return null
         val cleaned = base.replace(Regex("[^A-Za-z0-9._-]"), "-")
         if (cleaned.isBlank() || cleaned.all { it == '.' || it == '-' }) return null
-        return if (cleaned.lowercase().endsWith(".json")) cleaned else "$cleaned.json"
+        return when {
+            cleaned.endsWith(".txt", ignoreCase = true) -> cleaned
+            cleaned.endsWith(".json", ignoreCase = true) -> cleaned.dropLast(5) + ".txt"
+            else -> "$cleaned.txt"
+        }
     }
 }

@@ -6,6 +6,12 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class DiagnosticContractsTest {
+    @Test fun exportedTextUsesTheCorrectMimeAndSuffix() {
+        assertEquals("text/plain", ExportPolicy.MIME_TYPE)
+        assertEquals("report.txt", ExportPolicy.sanitizeFileName("report.json"))
+        assertEquals("report.txt", ExportPolicy.sanitizeFileName("report.txt"))
+    }
+
     @Test fun compressedAddressesAreRemovedFromFreeText() {
         for (address in listOf("2001:db8::1", "::1", "fe80::a%wlan0", "2001:db8:0:1::42")) {
             assertEquals("peer " + DiagnosticRedactor.MASK, DiagnosticRedactor.redactText("peer " + address))
@@ -149,13 +155,13 @@ class DiagnosticContractsTest {
             userInitiated = true, requestedFileName = "nuvia-diag",
         )
         assertEquals(
-            ExportDecision.Allowed(ExportMethod.SAF_CREATE_DOCUMENT, "nuvia-diag.json"),
+            ExportDecision.Allowed(ExportMethod.SAF_CREATE_DOCUMENT, "nuvia-diag.txt"),
             decision,
         )
     }
 
     @Test fun fileNameSanitizationBlocksPaths() {
-        assertEquals("evil.json", ExportPolicy.sanitizeFileName("../../evil"))
+        assertEquals("evil.txt", ExportPolicy.sanitizeFileName("../../evil"))
         assertEquals(null, ExportPolicy.sanitizeFileName(".hidden"))
         assertEquals(null, ExportPolicy.sanitizeFileName("   "))
     }

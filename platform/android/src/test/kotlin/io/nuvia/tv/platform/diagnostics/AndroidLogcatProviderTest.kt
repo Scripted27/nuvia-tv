@@ -13,6 +13,21 @@ import kotlin.test.assertNull
  * full dump is never touched without an effective grant.
  */
 class AndroidLogcatProviderTest {
+    @Test fun failedCommandNeverReturnsPartialOutput() {
+        val process = ProcessBuilder("sh", "-c", "echo partial; exit 1").start()
+        kotlin.test.assertFailsWith<java.util.concurrent.ExecutionException> {
+            AndroidLogcatProvider.readDump(process, 3000)
+        }
+    }
+
+    @Test fun timeoutIncludesBlockedReads() {
+        val process = ProcessBuilder("sh", "-c", "exec sleep 5").start()
+        kotlin.test.assertFailsWith<java.util.concurrent.TimeoutException> {
+            AndroidLogcatProvider.readDump(process, 100)
+        }
+        kotlin.test.assertTrue(process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS))
+    }
+
 
     private fun provider(
         verify: () -> Boolean,

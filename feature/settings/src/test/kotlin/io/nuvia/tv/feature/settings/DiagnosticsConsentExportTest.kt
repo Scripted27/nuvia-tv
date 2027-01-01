@@ -14,6 +14,29 @@ import kotlin.test.assertTrue
  * identique à l'aperçu validé (génération + empreinte).
  */
 class DiagnosticsConsentExportTest {
+    @Test fun changingLinesInvalidatesTheProjectedFingerprint() {
+        val confirmed = confirmDiagnosticsPreview(ready()) as DiagnosticsUiState.ReadyToShare
+        val changed = confirmed.copy(preview = confirmed.preview.copy(previewLines = listOf("modified")))
+        assertNull(changed.preview.contractFingerprint)
+        assertFalse(changed.canShare())
+        assertTrue(changed.canConfirmPreview())
+        assertFalse(confirmDiagnosticsPreview(changed).canShare())
+    }
+
+    @Test fun listsWithMultipleLinesCannotBeMutatedThroughACast() {
+        val preview = ready(lines = listOf("one", "two")).preview
+        kotlin.test.assertFailsWith<UnsupportedOperationException> {
+            (preview.previewLines as MutableList<String>)[0] = "changed"
+        }
+        assertEquals(listOf("one", "two"), preview.previewLines)
+    }
+
+    @Test fun invalidStartDoesNotOverflowTheDurationCheck() {
+        assertFalse(grantedScopes.first().copy(
+            grantedAtMillis = Long.MIN_VALUE, expiresAtMillis = Long.MAX_VALUE,
+        ).isValidAt(nowMillis))
+    }
+
 
     private fun ready(
         lines: List<String> = listOf("événement anonymisé"),
@@ -187,7 +210,7 @@ class DiagnosticsConsentExportTest {
     }
 
     @Test fun canonicalFingerprintIsProjectedNotRecomputed() {
-        assertEquals(ready().preview.contractFingerprint, ready().preview.contractFingerprint)
+        assertEquals("a".repeat(64), ready().preview.contractFingerprint)
         // Contenu différent = empreinte différente ; la génération
         // est liée séparément (génération + empreinte).
         assertNotEquals(
