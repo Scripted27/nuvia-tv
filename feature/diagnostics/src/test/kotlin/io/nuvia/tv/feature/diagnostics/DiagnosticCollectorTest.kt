@@ -29,8 +29,8 @@ class DiagnosticCollectorTest {
         assertEquals(500L, r.summary()["max"])
     }
     @Test fun logcatOwnProcessWithoutPermission() {
-        assertEquals(LogcatAccess.OWN_PROCESS, LogcatPolicy.plan(false, false).access)
-        assertEquals(LogcatAccess.FULL_WITH_PERMISSION, LogcatPolicy.plan(true, false).access)
+        assertEquals(LogcatAccess.OWN_PROCESS, LogcatPlanner.plan(false, false).access)
+        assertEquals(LogcatAccess.FULL_WITH_PERMISSION, LogcatPlanner.plan(true, false).access)
     }
     @Test fun exportNeedsGestureAndPreview() {
         assertFalse(DiagnosticExporter.canExport(false, true))
