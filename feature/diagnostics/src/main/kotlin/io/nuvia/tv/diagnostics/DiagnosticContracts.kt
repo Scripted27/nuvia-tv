@@ -98,6 +98,7 @@ object DiagnosticRedactor {
 
     private val EMAIL = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}""")
     private val IPV4 = Regex("""\b(?:\d{1,3}\.){3}\d{1,3}\b""")
+    private val IPV6 = Regex("""\b(?:[0-9A-Fa-f]{1,4}:){2,7}[0-9A-Fa-f]{1,4}\b""")
     private val MAC = Regex("""\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b""")
     private val LONG_HEX = Regex("""\b[0-9a-fA-F]{32,}\b""")
     private val BEARER = Regex("""(?i)\b(bearer|token|password|secret)\s*[:=]?\s*\S+""")
@@ -109,12 +110,16 @@ object DiagnosticRedactor {
         out = BEARER.replace(out) { "${it.groupValues[1]} $MASK" }
         out = EMAIL.replace(out, MASK)
         out = MAC.replace(out, MASK)
+        out = IPV6.replace(out, MASK)
         out = IPV4.replace(out, MASK)
         out = PERSONAL_PATH.replace(out, MASK)
         out = URL_QUERY.replace(out) { it.groupValues[1] }
         out = LONG_HEX.replace(out, MASK)
         return out
     }
+
+    fun utf8Bytes(lines: List<String>): Int =
+        lines.sumOf { it.toByteArray(Charsets.UTF_8).size + 1 }
 
     fun redactAttributes(attributes: Map<String, String>): Map<String, String> =
         attributes.mapValues { (key, value) ->
@@ -185,13 +190,19 @@ data class LogcatPolicy(
 ) {
     init { require(maxLines > 0 && maxBytes > 0) { "limites Logcat invalides" } }
 
+    /** Accès élargi seulement si READ_LOGS est effectivement accordé
+     *  au moment de l'appel ; le statut système ne donne aucun droit,
+     *  et un droit retiré referme immédiatement l'accès complet. */
+    fun fullAccessGranted(hasReadLogsGranted: Boolean): Boolean =
+        extendedAccessVerified && hasReadLogsGranted
+
     /** Tronque en gardant les lignes les plus récentes ; retourne lignes + drapeau. */
     fun truncate(lines: List<String>): Pair<List<String>, Boolean> {
         var kept = lines.takeLast(maxLines)
         var truncated = kept.size < lines.size
-        var bytes = kept.sumOf { it.length + 1 }
+        var bytes = DiagnosticRedactor.utf8Bytes(kept)
         while (kept.isNotEmpty() && bytes > maxBytes) {
-            bytes -= kept.first().length + 1
+            bytes -= kept.first().toByteArray(Charsets.UTF_8).size + 1
             kept = kept.drop(1)
             truncated = true
         }
@@ -231,15 +242,19 @@ data class DiagnosticBundle(
     }
 }
 
-/** Aperçu montré à l'utilisateur avant tout partage : contenu exact, rien de caché. */
+/** Aperçu canonique unique, montré avant tout partage : lignes exactes
+ *  filtrées, exclusions, taille en octets UTF-8 réels et compteurs.
+ *  L'export doit être strictement identique à ces lignes validées. */
 data class ExportPreview(
-    val eventCount: Int,
-    val errorCount: Int,
-    val logcatLineCount: Int,
-    val logcatTruncated: Boolean,
-    val droppedEventCount: Long,
-    val includedSections: List<String>,
-    /** Toujours explicite dans l'aperçu : ce qui n'est jamais inclus. */
+    val lines: List<String> = emptyList(),
+    val excluded: List<String> = emptyList(),
+    val totalBytes: Int = DiagnosticRedactor.utf8Bytes(lines),
+    val eventCount: Int = 0,
+    val errorCount: Int = 0,
+    val logcatLineCount: Int = 0,
+    val logcatTruncated: Boolean = false,
+    val droppedEventCount: Long = 0,
+    val includedSections: List<String> = emptyList(),
     val excludedByDesign: List<String> = listOf(
         "identifiants d'appareil et de compte",
         "adresses réseau et SSID",
@@ -247,21 +262,42 @@ data class ExportPreview(
         "chemins personnels",
         "vidéo, captures et contenu des applications",
     ),
-)
+) {
+    fun matchesExport(exportLines: List<String>): Boolean =
+        lines == exportLines && totalBytes == DiagnosticRedactor.utf8Bytes(exportLines)
+}
 
-fun DiagnosticBundle.preview(): ExportPreview = ExportPreview(
-    eventCount = events.size,
-    errorCount = errors.size,
-    logcatLineCount = logcatLines.size,
-    logcatTruncated = logcatTruncated,
-    droppedEventCount = droppedEventCount,
-    includedSections = buildList {
-        add("appareil anonymisé")
-        if (events.isNotEmpty()) add("événements structurés")
-        if (errors.isNotEmpty()) add("erreurs Nuvia")
-        if (logcatLines.isNotEmpty()) add("journaux bornés")
-    },
-)
+fun DiagnosticBundle.preview(): ExportPreview {
+    val lines = buildList {
+        add("== Appareil ==")
+        add("version: ${device.appVersionName} (${device.appVersionCode}) sdk=${device.androidSdk} forme=${device.formFactor}")
+        add("ram=${device.ramBucket} stockage=${device.storageBucket} affichage=${device.displayBucket}")
+        device.capabilities.sorted().forEach { add("capacite: $it") }
+        add("== Événements Nuvia (${events.size}) ==")
+        events.forEach { add("${it.level} ${it.category} ${it.code}: ${it.message}") }
+        add("== Erreurs Nuvia (${errors.size}) ==")
+        errors.forEach { add("${it.code} ${it.exceptionClass ?: ""}: ${it.message ?: ""}") }
+        add("== Journaux bornés (${logcatLines.size}) ==")
+        addAll(logcatLines)
+    }.map(DiagnosticRedactor::redactText)
+    val excluded = ExportPreview().excludedByDesign
+    return ExportPreview(
+        lines = lines,
+        excluded = excluded,
+        totalBytes = DiagnosticRedactor.utf8Bytes(lines),
+        eventCount = events.size,
+        errorCount = errors.size,
+        logcatLineCount = logcatLines.size,
+        logcatTruncated = logcatTruncated,
+        droppedEventCount = droppedEventCount,
+        includedSections = buildList {
+            add("appareil anonymisé")
+            if (events.isNotEmpty()) add("événements structurés")
+            if (errors.isNotEmpty()) add("erreurs Nuvia")
+            if (logcatLines.isNotEmpty()) add("journaux bornés")
+        },
+    )
+}
 
 enum class ExportMethod {
     /** Storage Access Framework : l'utilisateur choisit la destination. */
