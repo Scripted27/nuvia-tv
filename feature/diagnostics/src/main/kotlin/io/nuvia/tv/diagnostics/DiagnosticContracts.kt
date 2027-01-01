@@ -1,0 +1,318 @@
+package io.nuvia.tv.diagnostics
+
+/**
+ * Contrats purs des diagnostics Nuvia TV (NUV-LUM-003).
+ * Kotlin pur, aucune dépendance Android : la couche plateforme
+ * (collecte réelle, SAF, FileProvider, Logcat) consomme ces contrats,
+ * jamais l'inverse. Voir docs/adr/adaptive-devices.md et
+ * docs/integration/adaptive-muse-handoff.md sur la branche
+ * architecture/adaptive-device-capabilities.
+ *
+ * Invariants de confidentialité, non négociables :
+ * - aucun envoi automatique, jamais ; l'export est un geste explicite
+ *   de l'utilisateur après aperçu du contenu exact ;
+ * - aucun identifiant d'appareil, de compte ou de réseau dans un bundle :
+ *   pas de numéro de série, pas d'Android ID, pas d'adresse MAC ou IP,
+ *   pas de SSID, pas d'e-mail, pas de jeton, pas de chemin personnel ;
+ * - les informations matérielles sont grossières (tranches), suffisantes
+ *   pour diagnostiquer, insuffisantes pour identifier ;
+ * - les journaux système (Logcat) ne sont collectés que si une
+ *   autorisation réelle est vérifiée sur l'appareil, jamais supposée.
+ */
+
+enum class DiagnosticLevel { DEBUG, INFO, WARN, ERROR }
+
+enum class DiagnosticCategory {
+    STARTUP, CATALOG, LAUNCH, FOCUS, UPDATE, LIVE, SETTINGS, CRASH, OTHER
+}
+
+/** Événement structuré local, avant anonymisation. Ne quitte jamais l'appareil tel quel. */
+data class DiagnosticEvent(
+    val timestampMillis: Long,
+    val level: DiagnosticLevel,
+    val category: DiagnosticCategory,
+    /** Code stable et court, ex. "catalog.empty", jamais un message libre d'utilisateur. */
+    val code: String,
+    val message: String,
+    val attributes: Map<String, String> = emptyMap(),
+) {
+    init {
+        require(code.isNotBlank() && code.length <= 64) { "code diagnostique invalide" }
+        require(timestampMillis >= 0) { "horodatage invalide" }
+    }
+}
+
+/** Erreur Nuvia collectée localement, sans pile d'appels brute non anonymisée. */
+data class DiagnosticError(
+    val timestampMillis: Long,
+    val category: DiagnosticCategory,
+    val code: String,
+    val exceptionClass: String?,
+    val message: String?,
+)
+
+/** Tranche grossière, pour ne jamais exporter une valeur matérielle exacte identifiante. */
+enum class SizeBucket { UNKNOWN, SMALL, MEDIUM, LARGE, XLARGE }
+
+enum class FormFactor { UNKNOWN, BOX_OR_STICK, TELEVISION, PROJECTOR, OPERATOR_STB }
+
+/**
+ * Informations matérielles et capacités utiles au diagnostic, anonymisées
+ * par construction : aucun champ ne peut contenir un identifiant.
+ * Les capacités reprennent le vocabulaire de DeviceCapabilities
+ * (UNKNOWN n'est pas UNSUPPORTED) sans dépendre de core:model ici ;
+ * le raccordement exact est à coordonner avec l'architecte.
+ */
+data class DeviceDiagnosticSnapshot(
+    val appVersionCode: Long,
+    val appVersionName: String,
+    val androidSdk: Int,
+    val formFactor: FormFactor,
+    val ramBucket: SizeBucket,
+    val storageBucket: SizeBucket,
+    /** Résolution d'affichage en tranche, ex. "1080p", jamais un EDID. */
+    val displayBucket: String,
+    /** Noms de capacités et statuts, ex. "live.hdmi=AVAILABLE". */
+    val capabilities: Set<String> = emptySet(),
+) {
+    init {
+        require(appVersionCode >= 0) { "versionCode invalide" }
+        require(androidSdk in 1..100) { "SDK invalide" }
+    }
+}
+
+/**
+ * Anonymisation déterministe appliquée à tout texte et tout attribut
+ * avant aperçu et export. Défense en profondeur : même si un appelant
+ * glisse une donnée sensible dans un message, elle est masquée ici.
+ */
+object DiagnosticRedactor {
+    const val MASK = "[masqué]"
+
+    private val SENSITIVE_KEYS = setOf(
+        "password", "passwd", "token", "secret", "api_key", "apikey",
+        "authorization", "cookie", "serial", "android_id", "androidid",
+        "mac", "imei", "imsi", "ssid", "email", "account", "user",
+        "username", "phone", "address", "ip", "hostname",
+    )
+
+    private val EMAIL = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}""")
+    private val IPV4 = Regex("""\b(?:\d{1,3}\.){3}\d{1,3}\b""")
+    private val MAC = Regex("""\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b""")
+    private val LONG_HEX = Regex("""\b[0-9a-fA-F]{32,}\b""")
+    private val BEARER = Regex("""(?i)\b(bearer|token|password|secret)\s*[:=]?\s*\S+""")
+    private val PERSONAL_PATH = Regex("""(?i)(/storage/emulated/\d+|/sdcard|/home/[^/\s]+|/data/user/\d+)[^\s]*""")
+    private val URL_QUERY = Regex("""(https?://[^\s?]+)\?[^\s]*""")
+
+    fun redactText(text: String): String {
+        var out = text
+        out = BEARER.replace(out) { "${it.groupValues[1]} $MASK" }
+        out = EMAIL.replace(out, MASK)
+        out = MAC.replace(out, MASK)
+        out = IPV4.replace(out, MASK)
+        out = PERSONAL_PATH.replace(out, MASK)
+        out = URL_QUERY.replace(out) { it.groupValues[1] }
+        out = LONG_HEX.replace(out, MASK)
+        return out
+    }
+
+    fun redactAttributes(attributes: Map<String, String>): Map<String, String> =
+        attributes.mapValues { (key, value) ->
+            if (key.lowercase() in SENSITIVE_KEYS) MASK else redactText(value)
+        }
+
+    fun redact(event: DiagnosticEvent): DiagnosticEvent = event.copy(
+        message = redactText(event.message),
+        attributes = redactAttributes(event.attributes),
+    )
+
+    fun redact(error: DiagnosticError): DiagnosticError = error.copy(
+        message = error.message?.let(::redactText),
+    )
+}
+
+/**
+ * Tampon circulaire borné de journalisation locale. Au-delà de la
+ * capacité, les événements les plus anciens sont écartés et comptés :
+ * la perte est explicite, jamais silencieuse. Aucune écriture disque
+ * n'est imposée par ce contrat ; la persistance est côté plateforme.
+ */
+class StructuredLogBuffer(private val capacity: Int) {
+    init { require(capacity > 0) { "capacité invalide" } }
+
+    private val events = ArrayDeque<DiagnosticEvent>()
+    var droppedCount: Long = 0
+        private set
+
+    fun add(event: DiagnosticEvent) {
+        if (events.size == capacity) {
+            events.removeFirst()
+            droppedCount++
+        }
+        events.addLast(event)
+    }
+
+    fun snapshot(): List<DiagnosticEvent> = events.toList()
+    fun clear() { events.clear() }
+    val size: Int get() = events.size
+}
+
+/** Rétention locale : bornes explicites, purge à la charge de la plateforme. */
+data class RetentionPolicy(
+    val maxEvents: Int = 2_000,
+    val maxAgeMillis: Long = 7L * 24 * 60 * 60 * 1000,
+) {
+    init {
+        require(maxEvents > 0 && maxAgeMillis > 0) { "rétention invalide" }
+    }
+
+    fun isExpired(event: DiagnosticEvent, nowMillis: Long): Boolean =
+        nowMillis - event.timestampMillis > maxAgeMillis
+}
+
+/**
+ * Limites Logcat. Un lanceur tiers ne lit en général que ses propres
+ * journaux ; tout accès élargi exige une autorisation réelle vérifiée
+ * sur l'appareil (voir NUV-LUM-004), jamais supposée depuis un réglage.
+ * La collecte est bornée en lignes et en octets, avec marqueur de
+ * troncature explicite dans l'aperçu.
+ */
+data class LogcatPolicy(
+    val maxLines: Int = 500,
+    val maxBytes: Int = 256 * 1024,
+    /** Vrai seulement après vérification réelle du droit sur l'appareil. */
+    val extendedAccessVerified: Boolean = false,
+) {
+    init { require(maxLines > 0 && maxBytes > 0) { "limites Logcat invalides" } }
+
+    /** Tronque en gardant les lignes les plus récentes ; retourne lignes + drapeau. */
+    fun truncate(lines: List<String>): Pair<List<String>, Boolean> {
+        var kept = lines.takeLast(maxLines)
+        var truncated = kept.size < lines.size
+        var bytes = kept.sumOf { it.length + 1 }
+        while (kept.isNotEmpty() && bytes > maxBytes) {
+            bytes -= kept.first().length + 1
+            kept = kept.drop(1)
+            truncated = true
+        }
+        return kept to truncated
+    }
+}
+
+/** Bundle prêt pour aperçu : déjà anonymisé, rien d'autre ne part. */
+data class DiagnosticBundle(
+    val generatedAtMillis: Long,
+    val device: DeviceDiagnosticSnapshot,
+    val events: List<DiagnosticEvent>,
+    val errors: List<DiagnosticError>,
+    val droppedEventCount: Long,
+    val logcatLines: List<String> = emptyList(),
+    val logcatTruncated: Boolean = false,
+) {
+    companion object {
+        /** Construit un bundle en anonymisant systématiquement événements et erreurs. */
+        fun build(
+            generatedAtMillis: Long,
+            device: DeviceDiagnosticSnapshot,
+            events: List<DiagnosticEvent>,
+            errors: List<DiagnosticError>,
+            droppedEventCount: Long,
+            logcatLines: List<String> = emptyList(),
+            logcatTruncated: Boolean = false,
+        ): DiagnosticBundle = DiagnosticBundle(
+            generatedAtMillis = generatedAtMillis,
+            device = device,
+            events = events.map(DiagnosticRedactor::redact),
+            errors = errors.map(DiagnosticRedactor::redact),
+            droppedEventCount = droppedEventCount,
+            logcatLines = logcatLines.map(DiagnosticRedactor::redactText),
+            logcatTruncated = logcatTruncated,
+        )
+    }
+}
+
+/** Aperçu montré à l'utilisateur avant tout partage : contenu exact, rien de caché. */
+data class ExportPreview(
+    val eventCount: Int,
+    val errorCount: Int,
+    val logcatLineCount: Int,
+    val logcatTruncated: Boolean,
+    val droppedEventCount: Long,
+    val includedSections: List<String>,
+    /** Toujours explicite dans l'aperçu : ce qui n'est jamais inclus. */
+    val excludedByDesign: List<String> = listOf(
+        "identifiants d'appareil et de compte",
+        "adresses réseau et SSID",
+        "jetons, mots de passe et secrets",
+        "chemins personnels",
+        "vidéo, captures et contenu des applications",
+    ),
+)
+
+fun DiagnosticBundle.preview(): ExportPreview = ExportPreview(
+    eventCount = events.size,
+    errorCount = errors.size,
+    logcatLineCount = logcatLines.size,
+    logcatTruncated = logcatTruncated,
+    droppedEventCount = droppedEventCount,
+    includedSections = buildList {
+        add("appareil anonymisé")
+        if (events.isNotEmpty()) add("événements structurés")
+        if (errors.isNotEmpty()) add("erreurs Nuvia")
+        if (logcatLines.isNotEmpty()) add("journaux bornés")
+    },
+)
+
+enum class ExportMethod {
+    /** Storage Access Framework : l'utilisateur choisit la destination. */
+    SAF_CREATE_DOCUMENT,
+    /** Partage via FileProvider : l'utilisateur choisit l'application cible. */
+    FILE_PROVIDER_SHARE,
+}
+
+enum class ExportRejection {
+    NOT_USER_INITIATED,
+    PREVIEW_NOT_CONFIRMED,
+    EMPTY_BUNDLE,
+    INVALID_FILENAME,
+}
+
+sealed interface ExportDecision {
+    data class Allowed(val method: ExportMethod, val fileName: String) : ExportDecision
+    data class Rejected(val reason: ExportRejection) : ExportDecision
+}
+
+object ExportPolicy {
+    const val MIME_TYPE = "application/json"
+
+    /**
+     * Aucune transmission automatique : sans geste utilisateur explicite
+     * et sans aperçu confirmé, l'export est refusé. Il n'existe aucun
+     * chemin d'envoi en arrière-plan dans ce contrat.
+     */
+    fun evaluate(
+        bundle: DiagnosticBundle,
+        method: ExportMethod,
+        userInitiated: Boolean,
+        previewConfirmed: Boolean,
+        requestedFileName: String,
+    ): ExportDecision {
+        if (!userInitiated) return ExportDecision.Rejected(ExportRejection.NOT_USER_INITIATED)
+        if (!previewConfirmed) return ExportDecision.Rejected(ExportRejection.PREVIEW_NOT_CONFIRMED)
+        if (bundle.events.isEmpty() && bundle.errors.isEmpty() && bundle.logcatLines.isEmpty()) {
+            return ExportDecision.Rejected(ExportRejection.EMPTY_BUNDLE)
+        }
+        val fileName = sanitizeFileName(requestedFileName)
+            ?: return ExportDecision.Rejected(ExportRejection.INVALID_FILENAME)
+        return ExportDecision.Allowed(method, fileName)
+    }
+
+    /** Nom de fichier sûr : pas de chemin, pas de caractère spécial, extension .json. */
+    fun sanitizeFileName(name: String): String? {
+        val base = name.substringAfterLast('/').substringAfterLast('\\').trim()
+        if (base.isEmpty() || base.startsWith(".")) return null
+        val cleaned = base.replace(Regex("[^A-Za-z0-9._-]"), "-")
+        if (cleaned.isBlank() || cleaned.all { it == '.' || it == '-' }) return null
+        return if (cleaned.lowercase().endsWith(".json")) cleaned else "$cleaned.json"
+    }
+}
