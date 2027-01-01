@@ -7,14 +7,14 @@ import kotlin.test.assertTrue
 
 class ProvisioningOperationsTest {
     @Test fun consentNeedsAcceptanceScopeAndTime() {
-        val req = ConsentRequest(listOf("install"), "MiBox", 1000)
-        assertTrue(ConsentPolicy.valid(req, true, 500))
-        assertFalse(ConsentPolicy.valid(req, false, 500))
-        assertFalse(ConsentPolicy.valid(req, true, 1500))
-        assertFalse(ConsentPolicy.valid(ConsentRequest(emptyList(), "MiBox", 1000), true, 500))
+        val req = ConsentRequest(listOf("install"), "MiBox", 1000, deviceId = "mibox", operation = OperationKind.INSTALL_ASSISTED)
+        assertTrue(ConsentRequestPolicy.valid(req, true, 500))
+        assertFalse(ConsentRequestPolicy.valid(req, false, 500))
+        assertFalse(ConsentRequestPolicy.valid(req, true, 1500))
+        assertFalse(ConsentRequestPolicy.valid(req.copy(scope = emptyList()), true, 500))
     }
     @Test fun refusalKeepsClassicMode() {
-        val r = ConsentPolicy.refusalRecord("MiBox", 42)
+        val r = ConsentRequestPolicy.refusalRecord("MiBox", 42)
         assertEquals(OperationOutcome.REFUSED_BY_USER, r.outcome)
     }
     @Test fun onlyVerifiedJustifiedPermissionsUsable() {
