@@ -100,33 +100,40 @@ class DiagnosticContractsTest {
     }
 
     @Test fun exportRefusedWithoutUserGesture() {
-        val decision = ExportPolicy.evaluate(
-            bundle(listOf(event("ok"))), ExportMethod.SAF_CREATE_DOCUMENT,
-            userInitiated = false, previewConfirmed = true, requestedFileName = "diag",
+        val preview = bundle(listOf(event("ok"))).preview()
+        val decision = ExportPolicy.evaluateConfirmed(
+            preview, preview.confirm(), preview.lines,
+            ExportMethod.SAF_CREATE_DOCUMENT,
+            userInitiated = false, requestedFileName = "diag",
         )
         assertEquals(ExportDecision.Rejected(ExportRejection.NOT_USER_INITIATED), decision)
     }
 
     @Test fun exportRefusedWithoutPreview() {
-        val decision = ExportPolicy.evaluate(
-            bundle(listOf(event("ok"))), ExportMethod.FILE_PROVIDER_SHARE,
-            userInitiated = true, previewConfirmed = false, requestedFileName = "diag",
+        val preview = bundle(listOf(event("ok"))).preview()
+        val decision = ExportPolicy.evaluateConfirmed(
+            preview, null, preview.lines, ExportMethod.FILE_PROVIDER_SHARE,
+            userInitiated = true, requestedFileName = "diag",
         )
         assertEquals(ExportDecision.Rejected(ExportRejection.PREVIEW_NOT_CONFIRMED), decision)
     }
 
     @Test fun exportRefusedWhenEmpty() {
-        val decision = ExportPolicy.evaluate(
-            bundle(emptyList()), ExportMethod.SAF_CREATE_DOCUMENT,
-            userInitiated = true, previewConfirmed = true, requestedFileName = "diag",
+        val preview = ExportPreview(lines = emptyList())
+        val decision = ExportPolicy.evaluateConfirmed(
+            preview, preview.confirm(), preview.lines,
+            ExportMethod.SAF_CREATE_DOCUMENT,
+            userInitiated = true, requestedFileName = "diag",
         )
         assertEquals(ExportDecision.Rejected(ExportRejection.EMPTY_BUNDLE), decision)
     }
 
     @Test fun exportAllowedWithGestureAndPreview() {
-        val decision = ExportPolicy.evaluate(
-            bundle(listOf(event("ok"))), ExportMethod.SAF_CREATE_DOCUMENT,
-            userInitiated = true, previewConfirmed = true, requestedFileName = "nuvia-diag",
+        val preview = bundle(listOf(event("ok"))).preview()
+        val decision = ExportPolicy.evaluateConfirmed(
+            preview, preview.confirm(), preview.lines,
+            ExportMethod.SAF_CREATE_DOCUMENT,
+            userInitiated = true, requestedFileName = "nuvia-diag",
         )
         assertEquals(
             ExportDecision.Allowed(ExportMethod.SAF_CREATE_DOCUMENT, "nuvia-diag.json"),

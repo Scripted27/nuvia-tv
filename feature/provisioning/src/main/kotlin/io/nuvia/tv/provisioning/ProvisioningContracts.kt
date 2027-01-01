@@ -48,9 +48,16 @@ data class ProvisioningConsent(
     val grantedAtMillis: Long? = null,
     val expiresAtMillis: Long? = null,
 ) {
-    fun isActiveAt(nowMillis: Long): Boolean =
-        state == ConsentState.CONSENTED &&
-            (expiresAtMillis == null || nowMillis < expiresAtMillis)
+    /** Actif seulement borné : accord et expiration présents,
+     *  durée dans 1..30 jours, jamais d'expiration absente valant
+     *  consentement indéfini. */
+    fun isActiveAt(nowMillis: Long): Boolean {
+        val granted = grantedAtMillis ?: return false
+        val expires = expiresAtMillis ?: return false
+        return state == ConsentState.CONSENTED &&
+            granted <= nowMillis && nowMillis < expires &&
+            expires - granted in 1L..ConsentPolicy.MAX_CONSENT_MILLIS
+    }
 
     /** Le mode effectif retombe toujours en classique hors consentement actif. */
     fun effectiveModeAt(nowMillis: Long): ProvisioningMode =
@@ -63,6 +70,7 @@ enum class ConsentRejection {
     EMPTY_SCOPE,
     PAIRING_NOT_CONFIRMED,
     ALREADY_REVOKED,
+    DURATION_TOO_LONG,
 }
 
 sealed interface ConsentDecision {
@@ -98,7 +106,10 @@ object ConsentPolicy {
             return ConsentDecision.Rejected(ConsentRejection.PAIRING_NOT_CONFIRMED)
         }
         if (permissions.isEmpty()) return ConsentDecision.Rejected(ConsentRejection.EMPTY_SCOPE)
-        val duration = requestedDurationMillis.coerceIn(1L, MAX_CONSENT_MILLIS)
+        if (requestedDurationMillis !in 1L..MAX_CONSENT_MILLIS) {
+            return ConsentDecision.Rejected(ConsentRejection.DURATION_TOO_LONG)
+        }
+        val duration = requestedDurationMillis
         return ConsentDecision.Accepted(
             ProvisioningConsent(
                 state = ConsentState.CONSENTED,
@@ -108,6 +119,38 @@ object ConsentPolicy {
             ),
         )
     }
+
+    private val operationAliases = mapOf(
+        "DETECT" to setOf("detect"),
+        "VERIFY_PERMISSIONS" to setOf("verify", "verify_permissions"),
+        "INSTALL_ASSISTED" to setOf("install", "install_assisted"),
+        "UPDATE_ASSISTED" to setOf("update", "update_assisted"),
+        "REVOKE" to setOf("revoke"),
+    )
+
+    /** Le périmètre doit couvrir explicitement l'opération demandée. */
+    fun scopeCoversOperation(scope: Collection<String>, operationName: String): Boolean {
+        val accepted = operationAliases[operationName.uppercase()] ?: emptySet()
+        return scope.any { it == operationName || it.lowercase() in accepted }
+    }
+
+    /** Validation complète du consentement lié : appareil, opération,
+     *  périmètre couvrant explicitement l'opération, expiration bornée
+     *  à 30 jours, révocation immédiate. Absent, expiré, révoqué ou
+     *  périmètre insuffisant : refusé. */
+    fun boundConsentValid(
+        consentDeviceId: String, expectedDeviceId: String,
+        consentOperationName: String, requestedOperationName: String,
+        scope: Collection<String>, grantedAtMillis: Long,
+        expiresAtMillis: Long, revoked: Boolean,
+        userAccepted: Boolean, nowMillis: Long,
+    ): Boolean =
+        userAccepted && !revoked &&
+            consentDeviceId.isNotBlank() && consentDeviceId == expectedDeviceId &&
+            consentOperationName == requestedOperationName &&
+            scopeCoversOperation(scope, requestedOperationName) &&
+            grantedAtMillis <= nowMillis && nowMillis < expiresAtMillis &&
+            expiresAtMillis - grantedAtMillis in 1L..MAX_CONSENT_MILLIS
 
     /** Révocation immédiate, toujours disponible, sans condition. */
     fun revoke(current: ProvisioningConsent): ProvisioningConsent =
@@ -263,4 +306,126 @@ data class ProvisioningSessionPolicy(
         require(!autoReconnectAllowed) { "reconnexion automatique interdite" }
         require(maxSessionMillis > 0) { "durée de session invalide" }
     }
+}
+
+
+/** Refus typés de l'appel produit unique de provisionnement. */
+enum class BoundOperationRejection {
+    CONSENT_ABSENT,
+    CONSENT_CORRUPT,
+    CONSENT_UNREADABLE,
+    CONSENT_ABSENT_OR_NOT_ACCEPTED,
+    CONSENT_REVOKED,
+    WRONG_DEVICE,
+    WRONG_OPERATION,
+    SCOPE_INSUFFICIENT,
+    CONSENT_EXPIRED_OR_DURATION_TOO_LONG,
+}
+
+sealed interface BoundOperationDecision {
+    data object Allowed : BoundOperationDecision
+    data class Rejected(val reason: BoundOperationRejection) : BoundOperationDecision
+}
+
+/**
+ * Appel produit unique de validation liée : appareil, opération,
+ * périmètre couvrant explicitement l'opération, expiration bornée
+ * à 30 jours et révocation sont vérifiés ensemble, avec refus typé.
+ * Aucune validation concurrente plus permissive ne subsiste.
+ */
+fun ConsentPolicy.evaluateBound(
+    consentDeviceId: String, expectedDeviceId: String,
+    consentOperationName: String, requestedOperationName: String,
+    scope: Collection<String>, grantedAtMillis: Long,
+    expiresAtMillis: Long, revoked: Boolean,
+    userAccepted: Boolean, nowMillis: Long,
+): BoundOperationDecision = when {
+    !userAccepted ->
+        BoundOperationDecision.Rejected(BoundOperationRejection.CONSENT_ABSENT_OR_NOT_ACCEPTED)
+    revoked ->
+        BoundOperationDecision.Rejected(BoundOperationRejection.CONSENT_REVOKED)
+    consentDeviceId.isBlank() || consentDeviceId != expectedDeviceId ->
+        BoundOperationDecision.Rejected(BoundOperationRejection.WRONG_DEVICE)
+    consentOperationName != requestedOperationName ->
+        BoundOperationDecision.Rejected(BoundOperationRejection.WRONG_OPERATION)
+    !scopeCoversOperation(scope, requestedOperationName) ->
+        BoundOperationDecision.Rejected(BoundOperationRejection.SCOPE_INSUFFICIENT)
+    grantedAtMillis > nowMillis || nowMillis >= expiresAtMillis ||
+        expiresAtMillis - grantedAtMillis !in 1L..MAX_CONSENT_MILLIS ->
+        BoundOperationDecision.Rejected(
+            BoundOperationRejection.CONSENT_EXPIRED_OR_DURATION_TOO_LONG)
+    boundConsentValid(
+        consentDeviceId, expectedDeviceId, consentOperationName,
+        requestedOperationName, scope, grantedAtMillis, expiresAtMillis,
+        revoked, userAccepted, nowMillis,
+    ) -> BoundOperationDecision.Allowed
+    else ->
+        BoundOperationDecision.Rejected(BoundOperationRejection.SCOPE_INSUFFICIENT)
+}
+
+
+/**
+ * Contrat de stockage du consentement, propriété Lumo. Noisette
+ * fournit l'implémentation Android/DataStore derrière ce contrat,
+ * Amande l'interface de gestion et de révocation, ChatGPT la
+ * composition. Aucun secret dans l'enregistrement stocké.
+ */
+data class StoredConsent(
+    val deviceId: String,
+    val operationName: String,
+    val scope: List<String>,
+    val grantedAtMillis: Long,
+    val expiresAtMillis: Long,
+    val revoked: Boolean = false,
+    val userAccepted: Boolean = false,
+)
+
+/** Résultat de lecture typé : absent, corrompu ou illisible
+ *  conduisent tous au refus, jamais à un consentement supposé.
+ *  Aucun détail sensible n'est transporté par ces résultats. */
+sealed interface ConsentLoadResult {
+    data object Absent : ConsentLoadResult
+    data object Corrupt : ConsentLoadResult
+    data object Unreadable : ConsentLoadResult
+    data class Loaded(val consent: StoredConsent) : ConsentLoadResult
+}
+
+/** Stockage du consentement lié. L'implémentation plateforme
+ *  adapte DataStore ; ce contrat reste pur et synchrone. */
+interface ConsentStore {
+    fun load(): ConsentLoadResult
+    fun save(consent: StoredConsent)
+    fun clear()
+}
+
+/**
+ * Validation d'un consentement relu depuis le stockage : absent,
+ * corrompu, illisible, expiré, révoqué, autre appareil, autre
+ * opération, périmètre insuffisant ou durée supérieure à 30 jours
+ * sont refusés avec un motif typé.
+ */
+fun ConsentPolicy.evaluateStored(
+    loadResult: ConsentLoadResult,
+    expectedDeviceId: String,
+    requestedOperationName: String,
+    nowMillis: Long,
+): BoundOperationDecision = when (loadResult) {
+    ConsentLoadResult.Absent ->
+        BoundOperationDecision.Rejected(BoundOperationRejection.CONSENT_ABSENT)
+    ConsentLoadResult.Corrupt ->
+        BoundOperationDecision.Rejected(BoundOperationRejection.CONSENT_CORRUPT)
+    ConsentLoadResult.Unreadable ->
+        BoundOperationDecision.Rejected(BoundOperationRejection.CONSENT_UNREADABLE)
+    is ConsentLoadResult.Loaded -> evaluateBound(
+        consentDeviceId = loadResult.consent.deviceId,
+        expectedDeviceId = expectedDeviceId,
+        consentOperationName = loadResult.consent.operationName,
+        requestedOperationName = requestedOperationName,
+        scope = loadResult.consent.scope,
+        grantedAtMillis = loadResult.consent.grantedAtMillis,
+        expiresAtMillis = loadResult.consent.expiresAtMillis,
+        revoked = loadResult.consent.revoked,
+        userAccepted = loadResult.consent.userAccepted,
+        nowMillis = nowMillis,
+    )
 }

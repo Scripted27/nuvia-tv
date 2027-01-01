@@ -51,15 +51,15 @@ class ProvisioningContractsTest {
         assertEquals(ProvisioningMode.CLASSIC, consent.effectiveModeAt(nowMillis = 7_000L))
     }
 
-    @Test fun consentDurationIsCapped() {
+    @Test fun consentDurationOverThirtyDaysIsRefused() {
         val decision = ConsentPolicy.grant(
             ProvisioningConsent(state = ConsentState.PAIRING_PENDING),
             permissions = setOf("android.permission.DUMP"),
             pairingConfirmedByUser = true, nowMillis = 0L,
-            requestedDurationMillis = Long.MAX_VALUE / 2,
+            requestedDurationMillis = ConsentPolicy.MAX_CONSENT_MILLIS + 1,
         )
-        val consent = (decision as ConsentDecision.Accepted).consent
-        assertEquals(ConsentPolicy.MAX_CONSENT_MILLIS, consent.expiresAtMillis)
+        assertEquals(
+            ConsentDecision.Rejected(ConsentRejection.DURATION_TOO_LONG), decision)
     }
 
     @Test fun revocationIsImmediateAndFinal() {
