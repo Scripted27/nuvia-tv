@@ -1,0 +1,29 @@
+name: Feature updates
+# Brouillon NUV-LUM-001 : tests JVM des contrats de mise à jour.
+# Prérequis coordonné avec l'architecte : ajouter include(":feature:updates")
+# dans settings.gradle.kts (Gradle racine, hors périmètre Lumo).
+on:
+  pull_request:
+    paths:
+      - 'feature/updates/**'
+      - '.github/workflows/feature-updates.yml'
+  push:
+    branches: [feature/updates-contracts]
+    paths:
+      - 'feature/updates/**'
+      - '.github/workflows/feature-updates.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.9.4'
+      - run: gradle --no-daemon :feature:updates:test --stacktrace
