@@ -17,6 +17,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:model"))
     // Seul accès au moteur : le bridge doit exposer engine-core/engine-ui en api.
     implementation(project(":design:bridge"))
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))

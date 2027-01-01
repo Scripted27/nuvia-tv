@@ -2,7 +2,13 @@ package io.nuvia.tv.feature.home
 
 import io.nuvia.tv.model.AppId
 import io.nuvia.tv.model.CatalogFailure
+import io.nuvia.tv.model.CapabilityStatus
 import io.nuvia.tv.model.CatalogSnapshot
+import io.nuvia.tv.model.ConnectionStatus
+import io.nuvia.tv.model.DeviceCapabilities
+import io.nuvia.tv.model.InputDiscovery
+import io.nuvia.tv.model.InputKind
+import io.nuvia.tv.model.LiveInput
 import io.nuvia.tv.model.LauncherApp
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -95,5 +101,63 @@ class HomeStateTest {
         assertTrue(unavailable is HomeUiState.Unavailable)
         assertTrue(HomeUiState.Error("réseau") != HomeUiState.Empty)
         assertTrue(HomeUiState.Loading != HomeUiState.Empty)
+    }
+
+    @Test fun liveSectionAbsentWithoutUsableSource() {
+        // Cas MiBox : aucune source, section totalement absente.
+        assertEquals(
+            listOf(HomeSection.HERO, HomeSection.FAVORITES),
+            homeSections(DeviceCapabilities()),
+        )
+        assertEquals(
+            listOf(HomeSection.HERO, HomeSection.FAVORITES),
+            homeSections(DeviceCapabilities(InputDiscovery.Ready(emptyList()))),
+        )
+        val dead = LiveInput(
+            "vga1", InputKind.VGA, ConnectionStatus.DISCONNECTED,
+            CapabilityStatus.UNSUPPORTED, CapabilityStatus.UNSUPPORTED,
+        )
+        assertEquals(
+            listOf(HomeSection.HERO, HomeSection.FAVORITES),
+            homeSections(DeviceCapabilities(InputDiscovery.Ready(listOf(dead)))),
+        )
+    }
+
+    @Test fun liveSectionBetweenHeroAndFavoritesWhenProven() {
+        val hdmi = LiveInput(
+            "hdmi1", InputKind.HDMI, ConnectionStatus.CONNECTED,
+            CapabilityStatus.AVAILABLE, CapabilityStatus.UNKNOWN,
+        )
+        assertEquals(
+            listOf(HomeSection.HERO, HomeSection.LIVE, HomeSection.FAVORITES),
+            homeSections(DeviceCapabilities(InputDiscovery.Ready(listOf(hdmi)))),
+        )
+    }
+}
+
+class HomeLiveAlignmentTest {
+    @Test fun liveDisappearanceRestoresFavoritesNeighbor() {
+        assertEquals(
+            HomeSection.FAVORITES,
+            homeFocusNeighborAfterLiveGone(
+                listOf(HomeSection.HERO, HomeSection.LIVE, HomeSection.FAVORITES),
+                listOf(HomeSection.HERO, HomeSection.FAVORITES),
+            ),
+        )
+    }
+
+    @Test fun noLiveTransitionNoFocusNeighbor() {
+        assertNull(
+            homeFocusNeighborAfterLiveGone(
+                listOf(HomeSection.HERO, HomeSection.FAVORITES),
+                listOf(HomeSection.HERO, HomeSection.FAVORITES),
+            ),
+        )
+        assertNull(
+            homeFocusNeighborAfterLiveGone(
+                listOf(HomeSection.HERO, HomeSection.FAVORITES),
+                listOf(HomeSection.HERO, HomeSection.LIVE, HomeSection.FAVORITES),
+            ),
+        )
     }
 }

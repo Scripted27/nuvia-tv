@@ -47,6 +47,7 @@ import io.nuvia.design.ui.EngineText
 import io.nuvia.design.ui.EngineUnavailableState
 import io.nuvia.design.ui.HeroBanner
 import io.nuvia.tv.model.CatalogFailure
+import io.nuvia.tv.model.DeviceCapabilities
 import io.nuvia.tv.model.LauncherApp
 
 /**
@@ -76,6 +77,11 @@ fun HomeScreen(
     onBack: () -> Unit = {},
     artworkContent: @Composable (HeroArtwork, Modifier) -> Unit,
     appArtwork: @Composable (LauncherApp, Modifier) -> Unit = { _, _ -> },
+    capabilities: DeviceCapabilities = DeviceCapabilities(),
+    // Section Live composée par l'hôte (feature:live) : l'accueil ne
+    // dépend pas du module Live, il ne l'affiche que si une source
+    // réelle est prouvée. Absence totale sinon (MiBox).
+    liveSection: @Composable () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // Sans favori focalisable, le focus initial va au premier bouton
@@ -129,6 +135,10 @@ fun HomeScreen(
                 onAction = onHeroAction,
                 artworkContent = artworkContent,
             )
+            if (HomeSection.LIVE in homeSections(capabilities)) {
+                Spacer(Modifier.height(20.dp))
+                liveSection()
+            }
             Spacer(Modifier.height(20.dp))
             EngineText(text = "Favoris", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(10.dp))

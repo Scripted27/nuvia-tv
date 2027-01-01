@@ -13,6 +13,6 @@ if (providers.gradleProperty("androidBuild").orNull == "true") {
                 substitute(module("io.nuvia:engine-ui")).using(project(":engine-ui"))
             }
         }
-        include(":design:bridge", ":feature:home", ":feature:apps", ":feature:settings")
+        include(":design:bridge", ":feature:home", ":feature:apps", ":feature:settings", ":feature:live")
     }
 }
