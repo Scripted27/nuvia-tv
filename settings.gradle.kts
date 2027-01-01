@@ -7,3 +7,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "nuvia-tv"
 include(":core:model")
+include(":feature:diagnostics")

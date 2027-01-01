@@ -1,0 +1,149 @@
+package io.nuvia.tv.diagnostics
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class DiagnosticContractsTest {
+
+    private fun event(message: String, attributes: Map<String, String> = emptyMap()) =
+        DiagnosticEvent(1_000L, DiagnosticLevel.WARN, DiagnosticCategory.CATALOG, "catalog.test", message, attributes)
+
+    private fun device() = DeviceDiagnosticSnapshot(
+        appVersionCode = 1, appVersionName = "0.1", androidSdk = 34,
+        formFactor = FormFactor.BOX_OR_STICK, ramBucket = SizeBucket.MEDIUM,
+        storageBucket = SizeBucket.MEDIUM, displayBucket = "1080p",
+        capabilities = setOf("live.hdmi=UNAVAILABLE"),
+    )
+
+    private fun bundle(events: List<DiagnosticEvent>) = DiagnosticBundle.build(
+        generatedAtMillis = 2_000L, device = device(), events = events,
+        errors = emptyList(), droppedEventCount = 0,
+    )
+
+    @Test fun emailIsRedacted() {
+        val out = DiagnosticRedactor.redactText("échec pour imad.exemple@gmail.com")
+        assertFalse(out.contains("@"))
+        assertTrue(out.contains(DiagnosticRedactor.MASK))
+    }
+
+    @Test fun ipAndMacAreRedacted() {
+        val out = DiagnosticRedactor.redactText("box 192.168.1.75 mac AA:BB:CC:DD:EE:FF")
+        assertFalse(out.contains("192.168"))
+        assertFalse(out.contains("AA:BB"))
+    }
+
+    @Test fun tokenAndBearerAreRedacted() {
+        val out = DiagnosticRedactor.redactText("Authorization Bearer abcdef123456 token=xyz")
+        assertFalse(out.contains("abcdef123456"))
+        assertFalse(out.contains("xyz"))
+    }
+
+    @Test fun sensitiveAttributeKeysAreMasked() {
+        val out = DiagnosticRedactor.redactAttributes(
+            mapOf("serial" to "XYZ123", "android_id" to "abc", "count" to "42"),
+        )
+        assertEquals(DiagnosticRedactor.MASK, out["serial"])
+        assertEquals(DiagnosticRedactor.MASK, out["android_id"])
+        assertEquals("42", out["count"])
+    }
+
+    @Test fun personalPathAndUrlQueryAreRedacted() {
+        val out = DiagnosticRedactor.redactText(
+            "fichier /storage/emulated/0/Download/secret.txt via https://exemple.fr/a?token=1",
+        )
+        assertFalse(out.contains("secret.txt"))
+        assertFalse(out.contains("token=1"))
+        assertTrue(out.contains("https://exemple.fr/a"))
+    }
+
+    @Test fun bundleBuildRedactsEverything() {
+        val b = bundle(listOf(event("contact a@b.fr", mapOf("ssid" to "Maison"))))
+        assertFalse(b.events.single().message.contains("@"))
+        assertEquals(DiagnosticRedactor.MASK, b.events.single().attributes["ssid"])
+    }
+
+    @Test fun bufferIsBoundedAndCountsDrops() {
+        val buffer = StructuredLogBuffer(capacity = 3)
+        repeat(5) { buffer.add(event("m$it")) }
+        assertEquals(3, buffer.size)
+        assertEquals(2L, buffer.droppedCount)
+        assertEquals("m2", buffer.snapshot().first().message)
+    }
+
+    @Test fun retentionExpiresOldEvents() {
+        val policy = RetentionPolicy(maxEvents = 10, maxAgeMillis = 1_000L)
+        assertTrue(policy.isExpired(event("x").copy(timestampMillis = 0L), nowMillis = 2_000L))
+        assertFalse(policy.isExpired(event("x").copy(timestampMillis = 1_500L), nowMillis = 2_000L))
+    }
+
+    @Test fun logcatTruncationKeepsRecentAndFlags() {
+        val policy = LogcatPolicy(maxLines = 2, maxBytes = 10_000)
+        val (kept, truncated) = policy.truncate(listOf("a", "b", "c"))
+        assertEquals(listOf("b", "c"), kept)
+        assertTrue(truncated)
+    }
+
+    @Test fun logcatByteLimitIsEnforced() {
+        val policy = LogcatPolicy(maxLines = 100, maxBytes = 5)
+        val (kept, truncated) = policy.truncate(listOf("12345", "67890"))
+        assertTrue(kept.sumOf { it.length + 1 } <= 5)
+        assertTrue(truncated)
+    }
+
+    @Test fun previewListsExclusions() {
+        val preview = bundle(listOf(event("ok"))).preview()
+        assertEquals(1, preview.eventCount)
+        assertTrue(preview.excludedByDesign.any { it.contains("jetons") })
+        assertTrue(preview.includedSections.contains("appareil anonymisé"))
+    }
+
+    @Test fun exportRefusedWithoutUserGesture() {
+        val preview = bundle(listOf(event("ok"))).preview()
+        val decision = ExportPolicy.evaluateConfirmed(
+            preview, preview.confirm(), preview.lines,
+            ExportMethod.SAF_CREATE_DOCUMENT,
+            userInitiated = false, requestedFileName = "diag",
+        )
+        assertEquals(ExportDecision.Rejected(ExportRejection.NOT_USER_INITIATED), decision)
+    }
+
+    @Test fun exportRefusedWithoutPreview() {
+        val preview = bundle(listOf(event("ok"))).preview()
+        val decision = ExportPolicy.evaluateConfirmed(
+            preview, null, preview.lines, ExportMethod.FILE_PROVIDER_SHARE,
+            userInitiated = true, requestedFileName = "diag",
+        )
+        assertEquals(ExportDecision.Rejected(ExportRejection.PREVIEW_NOT_CONFIRMED), decision)
+    }
+
+    @Test fun exportRefusedWhenEmpty() {
+        val preview = ExportPreview(lines = emptyList())
+        val decision = ExportPolicy.evaluateConfirmed(
+            preview, preview.confirm(), preview.lines,
+            ExportMethod.SAF_CREATE_DOCUMENT,
+            userInitiated = true, requestedFileName = "diag",
+        )
+        assertEquals(ExportDecision.Rejected(ExportRejection.EMPTY_BUNDLE), decision)
+    }
+
+    @Test fun exportAllowedWithGestureAndPreview() {
+        val preview = bundle(listOf(event("ok"))).preview()
+        val decision = ExportPolicy.evaluateConfirmed(
+            preview, preview.confirm(), preview.lines,
+            ExportMethod.SAF_CREATE_DOCUMENT,
+            userInitiated = true, requestedFileName = "nuvia-diag",
+        )
+        assertEquals(
+            ExportDecision.Allowed(ExportMethod.SAF_CREATE_DOCUMENT, "nuvia-diag.json"),
+            decision,
+        )
+    }
+
+    @Test fun fileNameSanitizationBlocksPaths() {
+        assertEquals("evil.json", ExportPolicy.sanitizeFileName("../../evil"))
+        assertEquals(null, ExportPolicy.sanitizeFileName(".hidden"))
+        assertEquals(null, ExportPolicy.sanitizeFileName("   "))
+    }
+}
