@@ -21,6 +21,16 @@ class CatalogCache(private val dataStore: DataStore<Preferences>) {
     constructor(context: Context) : this(context.applicationContext.launcherDataStore)
 
     suspend fun store(apps: List<DiscoveredApp>) {
+        storeIfCurrent(apps) { true }
+    }
+
+    /**
+     * Store only if [isCurrent] still holds when the DataStore edit actually
+     * runs (edits are serialised, so this closes the race where a refresh
+     * goes stale between its last check and the write). Returns whether the
+     * catalogue was stored. A stale refresh stores nothing.
+     */
+    suspend fun storeIfCurrent(apps: List<DiscoveredApp>, isCurrent: () -> Boolean): Boolean {
         val encoded = apps.joinToString("\n") { app ->
             listOf(
                 encodeAppId(app.id),
@@ -28,7 +38,14 @@ class CatalogCache(private val dataStore: DataStore<Preferences>) {
                 if (app.isTvApp) "tv" else "app",
             ).joinToString("\t")
         }
-        dataStore.edit { prefs -> prefs[KEY_CATALOG] = encoded }
+        var stored = false
+        dataStore.edit { prefs ->
+            if (isCurrent()) {
+                prefs[KEY_CATALOG] = encoded
+                stored = true
+            }
+        }
+        return stored
     }
 
     suspend fun load(): List<DiscoveredApp> {

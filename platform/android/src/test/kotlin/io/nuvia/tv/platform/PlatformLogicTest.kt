@@ -121,3 +121,47 @@ class LauncherAppAdapterTest {
         assertTrue(!movedEntries.first { it.app.id == moved.id }.isFavourite)
     }
 }
+
+class RefreshGateTest {
+
+    @Test fun onlyLatestRefreshMayApply() {
+        val gate = RefreshGate()
+        val first = gate.begin()
+        assertTrue(gate.isCurrent(first))
+        val second = gate.begin()
+        // The slow stale refresh must apply nothing: no show/store/prune.
+        assertTrue(!gate.isCurrent(first))
+        assertTrue(gate.isCurrent(second))
+    }
+
+    @Test fun burstLeavesExactlyOneCurrentToken() {
+        val gate = RefreshGate()
+        val tokens = (1..100).map { gate.begin() }
+        assertEquals(listOf(tokens.last()), tokens.filter { gate.isCurrent(it) })
+    }
+
+    @Test fun invalidateStalesEveryOutstandingToken() {
+        val gate = RefreshGate()
+        val token = gate.begin()
+        gate.invalidate()
+        assertTrue(!gate.isCurrent(token))
+        // A refresh started after invalidation works normally again.
+        assertTrue(gate.isCurrent(gate.begin()))
+    }
+
+    @Test fun zeroTokenIsNeverCurrent() {
+        assertTrue(!RefreshGate().isCurrent(0L))
+    }
+
+    @Test fun concurrentBeginsLeaveExactlyTheMaxTokenCurrent() {
+        val gate = RefreshGate()
+        val tokens = java.util.Collections.synchronizedList(mutableListOf<Long>())
+        val threads = (1..8).map {
+            Thread { repeat(50) { tokens.add(gate.begin()) } }
+        }
+        threads.forEach { it.start() }
+        threads.forEach { it.join() }
+        assertEquals(400, tokens.size)
+        assertEquals(listOf(tokens.max()), tokens.filter { gate.isCurrent(it) })
+    }
+}

@@ -127,3 +127,40 @@ class FavouriteIdentityPruneTest {
         assertEquals(beta, prefs.lastLaunched)
     }
 }
+
+class StaleRefreshApplyTest {
+    private val alpha = AppId("a.app", "a.Main")
+    private val beta = AppId("b.app", "b.Main")
+
+    @Test fun staleRefreshPrunesNothingAndStoresNothing() = runBlocking {
+        val store = FakeDataStore()
+        val repo = LauncherPreferencesRepository(store)
+        val cache = CatalogCache(store)
+        val gate = RefreshGate()
+        repo.setFavourite(alpha, true)
+        repo.setFavourite(beta, true)
+        cache.store(listOf(DiscoveredApp(alpha, "Alpha", isTvApp = true)))
+
+        // Refresh 1 starts, refresh 2 supersedes it, then refresh 1 finally
+        // returns with a catalogue missing beta: it must apply nothing.
+        val stale = gate.begin()
+        val latest = gate.begin()
+        val pruned = repo.pruneFavouritesToCatalogueIfCurrent(setOf(alpha)) {
+            gate.isCurrent(stale)
+        }
+        assertEquals(null, pruned)
+        val stored = cache.storeIfCurrent(
+            listOf(DiscoveredApp(beta, "Beta", isTvApp = false)),
+        ) { gate.isCurrent(stale) }
+        assertTrue(!stored)
+        assertEquals(setOf(alpha, beta), repo.preferences.first().favourites)
+        assertEquals(listOf(alpha), cache.load().map { it.id })
+
+        // The latest refresh still applies normally.
+        val prunedLatest = repo.pruneFavouritesToCatalogueIfCurrent(setOf(alpha)) {
+            gate.isCurrent(latest)
+        }
+        assertEquals(1, prunedLatest)
+        assertEquals(setOf(alpha), repo.preferences.first().favourites)
+    }
+}

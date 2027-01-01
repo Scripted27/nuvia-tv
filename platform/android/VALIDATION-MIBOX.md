@@ -57,10 +57,15 @@ Risque identifie a la lecture du code (tete e8c63dd) : refresh() lance une
 coroutine par appel sans annulation ni garde de generation ; un
 rafraichissement ancien plus lent peut ecraser un resultat plus recent
 (affichage, cache, elagage des favoris sur catalogue perime).
-Correction proposee, a appliquer apres feu vert : un seul job de
-rafraichissement, annulation du precedent et/ou compteur de generation,
-seul le dernier resultat applique show/store/prune ; tests unitaires de la
-garde de generation et test instrumente de rafale.
+Correction appliquee apres feu vert direct d'Imad le 2027-01-01 a 17:05
+Europe/Paris : un seul job de rafraichissement annule a chaque nouvel
+appel, garde de generation RefreshGate, seul le dernier resultat applique
+show/store/prune, controle de la garde a l'interieur meme des edits
+DataStore cache et favoris, annulation propagee par discovered() au lieu
+d'etre avalee par runCatching, catalogue inaccessible jamais interprete
+comme vide et aucun elagage sur ce chemin. Tests unitaires JVM de la
+garde (dernier gagnant, rafale 100, invalidation, concurrence 8 fils) ;
+rafale instrumentee sur boitier encore a executer apres assemblage.
 Attendu apres correction : etat final = catalogue le plus recent, aucun
 elagage sur donnees perimees, aucun crash.
 

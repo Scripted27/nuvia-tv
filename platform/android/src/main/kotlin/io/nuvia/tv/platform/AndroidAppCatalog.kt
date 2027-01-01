@@ -35,10 +35,16 @@ class AndroidAppCatalog(
 
     /** Rich snapshot including the TV/phone distinction. */
     suspend fun discovered(): Result<List<DiscoveredApp>> = withContext(ioDispatcher) {
-        runCatching {
+        // Cancellation must propagate: runCatching would swallow it and let
+        // a superseded refresh apply its stale catalogue (NUV-NOI-003).
+        try {
             val tv = query(Intent.CATEGORY_LEANBACK_LAUNCHER, isTvApp = true)
             val phone = query(Intent.CATEGORY_LAUNCHER, isTvApp = false)
-            dedupeDiscovered(tv + phone)
+            Result.success(dedupeDiscovered(tv + phone))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
         }
     }
 

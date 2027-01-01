@@ -11,6 +11,7 @@ import android.widget.Toast
 import io.nuvia.tv.model.LaunchResult
 import io.nuvia.tv.platform.AndroidAppLauncher
 import io.nuvia.tv.platform.LauncherCatalogEntry
+import io.nuvia.tv.platform.RefreshGate
 import io.nuvia.tv.platform.toCatalogEntries
 import io.nuvia.tv.platform.packageChanges
 import io.nuvia.tv.platform.platformCapabilities
@@ -41,6 +42,12 @@ class MainActivity : Activity() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var packageJob: Job? = null
+
+    // One refresh at a time: a new refresh cancels the previous job and
+    // stales its gate token, so only the latest result may show, store the
+    // cache or prune favourites (NUV-NOI-003 concurrent refreshes).
+    private val refreshGate = RefreshGate()
+    private var refreshJob: Job? = null
     private lateinit var listView: ListView
     private lateinit var statusView: TextView
     private var apps: List<LauncherCatalogEntry> = emptyList()
@@ -80,6 +87,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        refreshGate.invalidate()
+        refreshJob?.cancel()
         scope.cancel()
         super.onDestroy()
     }
@@ -101,36 +110,54 @@ class MainActivity : Activity() {
     }
 
     private fun refresh() {
-        scope.launch {
+        val token = refreshGate.begin()
+        refreshJob?.cancel()
+        refreshJob = scope.launch {
             val prefs = app.preferences.preferences.first()
+            if (!refreshGate.isCurrent(token)) return@launch
             // Offline first: show the persisted catalogue immediately.
             val cached = withContext(Dispatchers.IO) { app.catalogCache.load() }
+            if (!refreshGate.isCurrent(token)) return@launch
             if (cached.isNotEmpty() && apps.isEmpty()) show(cached.toCatalogEntries(prefs))
             // Fresh discovery is the only proof that an identity vanished:
             // prune favourites against it, never against the cache. This runs
             // on create, on resume (return from an install/update flow) and on
             // every package broadcast while started, so the catalogue and the
             // favourites are current when the user comes back to the launcher.
+            // A superseded refresh applies nothing: the gate is re-checked
+            // before display and inside the DataStore edits that store the
+            // cache and prune favourites, so a slow stale query can never
+            // overwrite a newer result.
             app.catalog.discovered().fold(
                 onSuccess = { discovered ->
-                    app.catalogCache.store(discovered)
-                    app.preferences.pruneFavouritesToCatalogue(
+                    if (!refreshGate.isCurrent(token)) return@fold
+                    app.catalogCache.storeIfCurrent(discovered) {
+                        refreshGate.isCurrent(token)
+                    }
+                    app.preferences.pruneFavouritesToCatalogueIfCurrent(
                         discovered.map { it.id }.toSet(),
-                    )
+                    ) { refreshGate.isCurrent(token) }
+                    if (!refreshGate.isCurrent(token)) return@fold
                     val freshPrefs = app.preferences.preferences.first()
-                    show(discovered.toCatalogEntries(freshPrefs))
+                    if (refreshGate.isCurrent(token)) {
+                        show(discovered.toCatalogEntries(freshPrefs))
+                    }
                 },
                 onFailure = {
+                    // Inaccessible catalogue is never empty: keep whatever is
+                    // shown, fall back to the cache, else say unavailable.
+                    // No store and no pruning on this path.
+                    if (!refreshGate.isCurrent(token)) return@fold
                     if (apps.isEmpty()) {
-                        val fallback = app.catalog.discoveredWithCache(app.catalogCache)
-                        if (fallback.isNullOrEmpty()) {
+                        if (cached.isEmpty()) {
                             showStatus(getString(R.string.catalog_unavailable))
                         } else {
-                            show(fallback.toCatalogEntries(prefs))
+                            show(cached.toCatalogEntries(prefs))
                         }
                     }
                 },
             )
+            if (!refreshGate.isCurrent(token)) return@launch
             val capabilities = platformCapabilities()
             if (!capabilities.homeRoleHeld && capabilities.homeRoleAvailable) {
                 // Informational only here; the settings flow asks the system.

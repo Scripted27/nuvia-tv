@@ -111,9 +111,23 @@ class LauncherPreferencesRepository(
      * there proves nothing and would erase valid favourites. Returns how
      * many were removed. Order, theme and last launch are untouched.
      */
-    suspend fun pruneFavouritesToCatalogue(catalogueIds: Set<AppId>): Int {
-        var removed = 0
+    suspend fun pruneFavouritesToCatalogue(catalogueIds: Set<AppId>): Int =
+        pruneFavouritesToCatalogueIfCurrent(catalogueIds) { true } ?: 0
+
+    /**
+     * Same pruning, but only if [isCurrent] still holds when the DataStore
+     * edit actually runs. This is the guard that stops a stale concurrent
+     * refresh from erasing favourites against an outdated catalogue: the
+     * check happens inside the serialised edit, not before it. Returns how
+     * many were removed, or null when the prune was skipped as stale.
+     */
+    suspend fun pruneFavouritesToCatalogueIfCurrent(
+        catalogueIds: Set<AppId>,
+        isCurrent: () -> Boolean,
+    ): Int? {
+        var removed: Int? = null
         dataStore.edit { prefs ->
+            if (!isCurrent()) return@edit
             val current = prefs[KEY_FAVOURITES].orEmpty()
             val kept = current.filter { raw -> decodeAppId(raw) in catalogueIds }.toSet()
             removed = current.size - kept.size
