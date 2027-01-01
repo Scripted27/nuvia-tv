@@ -21,6 +21,9 @@ enum class OemVerification {
     UNVERIFIED_CANDIDATE,
 }
 
+/** Specific action for the kind vs generic fallback that may contain it. */
+enum class OemCandidateRole { SPECIFIC, GENERIC_FALLBACK }
+
 data class OemSettingsCandidate(
     /** Stable id, e.g. "public:sources" or "adapter:<vendor>:image". */
     val id: String,
@@ -33,6 +36,9 @@ data class OemSettingsCandidate(
     val note: String,
     /** Families this candidate applies to; empty = all. */
     val families: Set<OemPlatformFamily> = emptySet(),
+    val role: OemCandidateRole = OemCandidateRole.SPECIFIC,
+    /** Hardware proof record; mandatory for VERIFIED_ON_HARDWARE. */
+    val verifiedAdapter: VerifiedOemAdapter? = null,
 ) {
     init {
         require(id.isNotBlank())
@@ -42,6 +48,15 @@ data class OemSettingsCandidate(
         require(verification != OemVerification.VERIFIED_ON_HARDWARE ||
             component != null) {
             "verified adapter $id must name its exact component"
+        }
+        require(verification != OemVerification.VERIFIED_ON_HARDWARE ||
+            verifiedAdapter != null) {
+            "verified adapter $id must carry its device/build proof record"
+        }
+        require(verifiedAdapter == null ||
+            (verifiedAdapter.id == id && verifiedAdapter.kind == kind &&
+                verifiedAdapter.component == component)) {
+            "verified adapter $id proof record must match id/kind/component"
         }
     }
 
@@ -101,10 +116,17 @@ class OemSettingsRegistry(
     fun discover(
         profile: OemProfile,
         resolver: OemIntentResolver,
+        identity: OemDeviceIdentity? = null,
     ): List<OemSettingsEntry> = byId.values.map { candidate ->
         when {
             !candidate.appliesTo(profile) -> OemSettingsEntry(
                 candidate, OemAvailability.NOT_APPLICABLE, emptyList())
+            // Verified adapter: exact device+build only, no fallback to a
+            // sibling model/build. Mismatch or unknown identity = absent.
+            candidate.verification == OemVerification.VERIFIED_ON_HARDWARE &&
+                candidate.verifiedAdapter?.matches(identity) != true ->
+                OemSettingsEntry(
+                    candidate, OemAvailability.NOT_APPLICABLE, emptyList())
             else -> {
                 val resolved = try {
                     resolver.resolve(candidate).distinct()
@@ -124,16 +146,18 @@ class OemSettingsRegistry(
         }
     }
 
-    /** Best offerable entry per kind, public standard preferred. */
+    /**
+     * Best offerable entry per kind: verified specific first, then public
+     * specific action, then generic fallback. See [selectSettings].
+     */
     fun bestOfferable(entries: List<OemSettingsEntry>): Map<SettingsKind, OemSettingsEntry> =
-        entries.filter { it.offerable }
-            .groupBy { it.kind }
-            .mapValues { (_, list) ->
-                list.sortedBy {
-                    if (it.candidate.verification ==
-                        OemVerification.PUBLIC_STANDARD) 0 else 1
-                }.first()
+        entries.map { it.kind }.distinct().mapNotNull { kind ->
+            when (val selection = selectSettings(entries, kind)) {
+                is OemSettingsSelection.Specific -> kind to selection.entry
+                is OemSettingsSelection.GenericFallback -> kind to selection.entry
+                else -> null
             }
+        }.toMap()
 }
 
 /**
@@ -162,8 +186,9 @@ val publicSettingsCandidates: List<OemSettingsCandidate> = listOf(
         "public:image-via-display", SettingsKind.OEM_IMAGE,
         "android.settings.DISPLAY_SETTINGS",
         verification = OemVerification.UNVERIFIED_CANDIDATE,
+        role = OemCandidateRole.GENERIC_FALLBACK,
         note = "No public standard image-menu action; display settings is " +
-            "only a candidate until verified per OEM on hardware."),
+            "only a generic fallback candidate until verified per OEM."),
     OemSettingsCandidate(
         "public:sound", SettingsKind.SOUND,
         "android.settings.SOUND_SETTINGS",

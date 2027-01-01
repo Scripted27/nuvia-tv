@@ -79,3 +79,11 @@ le build exacts, avec SHA et résultat consignés.
 - Fallback constructeur : inventorié, non vérifié, jamais annoncé.
 - Preuves matériel (TV HDMI, TV DVB, projecteur, Fire TV) : à exécuter
   par classe d'appareil, aucune affirmation sans test réel.
+
+## Complétion (lots 4-5)
+`RawTvInput` sépare les faits TIF bruts de toute interprétation : la
+classification, l'éligibilité, le hint tuner (séparé du kind, jamais
+inventé) et le cycle de vie TvView sont purs et testés sans Android.
+`PassthroughTvViewSession` expose `state: StateFlow<TvViewState>` et
+conserve les refus typés ; `Unsupported`/`Unavailable`/`Ready` restent
+distincts et une erreur n'est jamais un catalogue vide.

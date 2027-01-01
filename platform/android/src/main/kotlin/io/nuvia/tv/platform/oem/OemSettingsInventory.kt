@@ -117,8 +117,9 @@ fun launchSettings(
     profile: OemProfile,
     resolver: OemIntentResolver,
     launcher: OemSettingsLauncher,
+    identity: OemDeviceIdentity? = null,
 ): OemLaunchResult {
-    val entry = registry.discover(profile, resolver)
+    val entry = registry.discover(profile, resolver, identity)
         .firstOrNull { it.candidate.id == id }
         ?: return OemLaunchResult.Vanished(id)
     if (!entry.offerable) {

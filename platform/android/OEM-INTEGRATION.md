@@ -104,3 +104,42 @@ les seuls candidats offerables sont les actions publiques résolues live.
 Chaque adaptateur futur exige appareil/build exact, composant exact,
 capture/journal et résultat consigné avant de passer
 `VERIFIED_ON_HARDWARE`.
+
+## Complétion NUV-NOI-006 — 6 lots (ordre architecte)
+
+1. **Adaptateur `DeviceCapabilityProvider`** (`PlatformDeviceCapabilityProvider`,
+   contrat `core:model` inchangé) : combine découverte TIF et sélection OEM.
+   `Unsupported` / `Unavailable` / `Ready` restent distincts, une erreur de
+   découverte n'est jamais un `Ready` vide, les kinds non vérifiés/inconnus
+   ne sont jamais offerts, `manufacturerFallback=AVAILABLE` seulement si un
+   adaptateur sources vérifié est sélectionné pour cet appareil/build exact.
+2. **Registre OEM indexé appareil+build** (`VerifiedOemAdapterRegistry`) :
+   clé exacte fabricant + modèle + produit + fingerprint + type de build ;
+   chaque adaptateur exige composant exact, référence de preuve et date ISO
+   de vérification. Aucun fallback modèle frère, build voisin ou famille :
+   tout écart = adaptateur absent pour cet appareil.
+3. **Sélection pure des intents** (`selectSettings`, JVM sans Android) :
+   `Specific` (vérifié d'abord, puis action publique spécifique),
+   `GenericFallback`, `Unverified` (inventaire seulement), `Unknown`
+   (résolution en échec, jamais « absent »), `Unavailable` — distincts.
+   Le menu image via réglages d'affichage est un fallback générique non
+   vérifié, jamais présenté comme action image spécifique.
+4. **Refus typés + `StateFlow` TvView** : refus PR7 conservés
+   (`NOT_PASSTHROUGH/HIDDEN/NOT_CONNECTED/NOT_ELIGIBLE/RELEASED`), cycle de
+   vie pur `TvViewStateMachine` exposé en `StateFlow<TvViewState>` par
+   `PassthroughTvViewSession.state` ; seul `onVideoAvailable` de l'entrée
+   courante confirme la vidéo.
+5. **Tests Android-free** : `RawTvInput` (faits TIF bruts, constantes
+   publiques vérifiées sur android.jar API 36), classification, hint tuner
+   séparé du kind, cycle de vie, registre/sélection OEM et provider testés
+   sans `android.*` ; les tests existants sont conservés.
+6. **Implémentation de référence unique** : `AndroidDeviceCapabilityProvider`
+   câble découverte TIF publique + registre OEM (adaptateurs vérifiés
+   optionnels, gatés par identité exacte) vers le contrat core pour l'hôte.
+   Rapport de compatibilité : `COMPATIBILITY-NOI006.md`.
+
+Preuves locales de cette passe : compilation kotlinc 2.5.0/JDK 17 du
+sous-ensemble pur et de la couche Android modifiée contre android.jar
+API 36 OK ; tests JVM exécutés 46/46 (8 core + 8 RawTvInput/cycle de vie
++ 20 OEM existants + 6 registre/sélection + 4 provider). CI tête exacte
+et SHA final : voir description PR10 mise à jour après push.

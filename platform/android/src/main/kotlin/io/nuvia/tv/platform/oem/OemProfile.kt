@@ -30,7 +30,21 @@ data class OemDeviceSignals(
     val resolvedPackages: Set<String> = emptySet(),
     val hasTvInputService: Boolean? = null,
     val sdkInt: Int? = null,
-)
+    /** Exact build identity fields for verified-adapter matching. */
+    val product: String? = null,
+    val fingerprint: String? = null,
+    val buildType: String? = null,
+) {
+    /** Exact identity, or null when any field is unobserved. */
+    fun identity(): OemDeviceIdentity? {
+        val m = manufacturer?.takeIf { it.isNotBlank() } ?: return null
+        val mo = model?.takeIf { it.isNotBlank() } ?: return null
+        val pr = product?.takeIf { it.isNotBlank() } ?: return null
+        val fp = fingerprint?.takeIf { it.isNotBlank() } ?: return null
+        val bt = buildType?.takeIf { it.isNotBlank() } ?: return null
+        return OemDeviceIdentity(m, mo, pr, fp, bt)
+    }
+}
 
 data class OemProfile(
     val family: OemPlatformFamily,

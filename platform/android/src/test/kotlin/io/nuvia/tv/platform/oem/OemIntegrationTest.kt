@@ -74,6 +74,19 @@ class OemIntegrationTest {
 
     private fun registry() = OemSettingsRegistry()
 
+    private val fixtureIdentity = OemDeviceIdentity(
+        "FixtureMaker", "Fixture TV", "fixture_product",
+        "FixtureMaker/fixture/fixture:14/BUILD.1/1:user/release-keys", "user")
+
+    private fun verifiedFixture(
+        id: String, kind: SettingsKind, component: String,
+    ) = VerifiedOemAdapter(
+        id, kind, fixtureIdentity.manufacturer, fixtureIdentity.model,
+        fixtureIdentity.product, fixtureIdentity.fingerprint,
+        fixtureIdentity.buildType, component,
+        proof = "fixture-proof-001", verifiedOn = "2027-01-01",
+        note = "verified fixture")
+
     @Test fun resolvedPublicIntentIsAvailableUnresolvedIsNot() {
         val entries = registry().discover(profile, OemIntentResolver { c ->
             if (c.id == "public:system") listOf("com.android.tv.settings/.Main")
@@ -108,12 +121,10 @@ class OemIntegrationTest {
 
     @Test fun familyScopedCandidateNotApplicableElsewhere() {
         val reg = registry()
-        reg.register(OemSettingsCandidate(
-            "adapter:fire:image", SettingsKind.OEM_IMAGE, null,
-            component = "com.amazon.tv.settings/.Display",
-            verification = OemVerification.VERIFIED_ON_HARDWARE,
-            note = "verified fixture",
-            families = setOf(OemPlatformFamily.FIRE_OS)))
+        reg.register(verifiedFixture(
+            "adapter:fire:image", SettingsKind.OEM_IMAGE,
+            "com.amazon.tv.settings/.Display").toCandidate()
+            .copy(families = setOf(OemPlatformFamily.FIRE_OS)))
         val entries = reg.discover(profile, OemIntentResolver { listOf("x/.Y") })
         assertEquals(OemAvailability.NOT_APPLICABLE,
             entries.first { it.candidate.id == "adapter:fire:image" }.availability)
@@ -131,16 +142,20 @@ class OemIntegrationTest {
         }
     }
 
-    @Test fun bestOfferablePrefersPublicStandard() {
+    @Test fun bestOfferableVerifiedSpecificOnlyOnExactIdentity() {
         val reg = registry()
-        reg.register(OemSettingsCandidate(
-            "adapter:oem:sound", SettingsKind.SOUND, null,
-            component = "oem.settings/.Sound",
-            verification = OemVerification.VERIFIED_ON_HARDWARE,
-            note = "verified fixture"))
-        val entries = reg.discover(profile, OemIntentResolver { listOf("x/.Y") })
+        reg.register(verifiedFixture(
+            "adapter:oem:sound", SettingsKind.SOUND, "oem.settings/.Sound")
+            .toCandidate())
+        // No identity: verified adapter is not applicable, public wins.
+        val anonymous = reg.discover(profile, OemIntentResolver { listOf("x/.Y") })
         assertEquals("public:sound",
-            reg.bestOfferable(entries)[SettingsKind.SOUND]?.candidate?.id)
+            reg.bestOfferable(anonymous)[SettingsKind.SOUND]?.candidate?.id)
+        // Exact device+build identity: verified specific action wins.
+        val exact = reg.discover(
+            profile, OemIntentResolver { listOf("x/.Y") }, fixtureIdentity)
+        assertEquals("adapter:oem:sound",
+            reg.bestOfferable(exact)[SettingsKind.SOUND]?.candidate?.id)
     }
 
     // --- Inventory for Amande + dynamic disappearance ---

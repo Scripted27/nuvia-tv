@@ -50,6 +50,9 @@ class AndroidOemIntegration(
             hasTvInputService =
                 context.getSystemService(Context.TV_INPUT_SERVICE) != null,
             sdkInt = Build.VERSION.SDK_INT,
+            product = Build.PRODUCT,
+            fingerprint = Build.FINGERPRINT,
+            buildType = Build.TYPE,
         )
     }
 
@@ -64,9 +67,19 @@ class AndroidOemIntegration(
             .distinct()
     }
 
+    fun identity(): OemDeviceIdentity? = signals().identity()
+
+    /** Live entries gated by exact device+build identity for verified adapters. */
+    fun discoverEntries(
+        profile: OemProfile = profile(),
+        identity: OemDeviceIdentity? = identity(),
+    ): List<OemSettingsEntry> = registry.discover(profile, resolver(), identity)
+
     fun inventory(): OemSettingsInventory {
-        val profile = profile()
-        return inventoryOf(profile, registry.discover(profile, resolver()))
+        val signals = signals()
+        val profile = classifier.classify(signals)
+        return inventoryOf(
+            profile, registry.discover(profile, resolver(), signals.identity()))
     }
 
     fun launcher(): OemSettingsLauncher = OemSettingsLauncher { entry ->
@@ -85,8 +98,12 @@ class AndroidOemIntegration(
         }
     }
 
-    fun launch(id: String): OemLaunchResult =
-        launchSettings(id, registry, profile(), resolver(), launcher())
+    fun launch(id: String): OemLaunchResult {
+        val signals = signals()
+        return launchSettings(
+            id, registry, classifier.classify(signals), resolver(), launcher(),
+            signals.identity())
+    }
 
     /**
      * Observe the capability matrix live. Reads only: a permission the
