@@ -8,7 +8,8 @@ import android.view.View
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Passthrough TvView prototype (NUV-NOI-005, completed NUV-NOI-006).
+ * Passthrough TvView prototype (NUV-NOI-005, completed NUV-NOI-006,
+ * hardened NUV-NOI-011 lot B).
  * The host (Amande UI in the generic Pistache video slot) attaches
  * [view]; this class owns only the TIF session lifecycle. Typed refusals
  * and the lifecycle [StateFlow] live in the pure [TvViewStateMachine].
@@ -18,6 +19,16 @@ import kotlinx.coroutines.flow.StateFlow
  * Lifecycle contract: call [release] when home is hidden (ADR: release
  * video/audio), [pause] for a transient overlay, [resume] to re-tune the
  * last input. After [release], [tune] refuses until [resume]/new session.
+ *
+ * Hardening (NOI-011): every view call is failure-contained — a TIF
+ * service that vanishes mid-tune surfaces as ConnectionFailed, never
+ * a crash; disconnect/blocked/failed events mute and hide the surface
+ * immediately so audio never outlives its source; switching sources
+ * resets the previous session before tuning the next; [release] is
+ * idempotent, detaches the callback and frees video+audio; a source
+ * that disconnected while paused is not blindly re-tuned on resume.
+ * Below API 36 (MiBox API 34, minSdk 24) pause is mute + hide, the
+ * documented Android 14 fallback — setVideoFrozen is never called.
  */
 class PassthroughTvViewSession(
     context: Context,
@@ -33,31 +44,71 @@ class PassthroughTvViewSession(
     val currentInputId: String? get() = machine.currentInputId
     val videoConfirmed: Boolean get() = machine.videoConfirmed
 
-    init {
-        view.setCallback(object : TvView.TvInputCallback() {
-            override fun onVideoAvailable(inputId: String) =
-                emit(TvViewEvent.VideoAvailable(inputId))
-            override fun onVideoUnavailable(inputId: String, reason: Int) =
-                emit(TvViewEvent.VideoUnavailable(
-                    inputId, videoRestrictionOf(reason), reason))
-            override fun onVideoSizeChanged(inputId: String, width: Int, height: Int) =
-                emit(TvViewEvent.VideoSizeChanged(inputId, width, height))
-            override fun onDisconnected(inputId: String) =
-                emit(TvViewEvent.Disconnected(inputId))
-            override fun onConnectionFailed(inputId: String) =
-                emit(TvViewEvent.ConnectionFailed(inputId))
-            override fun onContentBlocked(
-                inputId: String,
-                rating: android.media.tv.TvContentRating,
-            ) = emit(TvViewEvent.ContentBlocked(inputId))
-            override fun onContentAllowed(inputId: String) =
-                emit(TvViewEvent.ContentAllowed(inputId))
-        })
+    /** Best-effort view call: a vanishing TIF service must
+     *  never crash pause/release/switch paths. */
+    private inline fun safely(block: () -> Unit) {
+        try { block() } catch (e: RuntimeException) { /* contained */ }
+    }
+
+    private var callbackAttached = false
+    private var released = false
+
+    private val callback = object : TvView.TvInputCallback() {
+        override fun onVideoAvailable(inputId: String) =
+            emit(TvViewEvent.VideoAvailable(inputId))
+        override fun onVideoUnavailable(inputId: String, reason: Int) =
+            emit(TvViewEvent.VideoUnavailable(
+                inputId, videoRestrictionOf(reason), reason))
+        override fun onVideoSizeChanged(inputId: String, width: Int, height: Int) =
+            emit(TvViewEvent.VideoSizeChanged(inputId, width, height))
+        override fun onDisconnected(inputId: String) =
+            emit(TvViewEvent.Disconnected(inputId))
+        override fun onConnectionFailed(inputId: String) =
+            emit(TvViewEvent.ConnectionFailed(inputId))
+        override fun onContentBlocked(
+            inputId: String,
+            rating: android.media.tv.TvContentRating,
+        ) = emit(TvViewEvent.ContentBlocked(inputId))
+        override fun onContentAllowed(inputId: String) =
+            emit(TvViewEvent.ContentAllowed(inputId))
+    }
+
+    init { attachCallback() }
+
+    private fun attachCallback() {
+        if (callbackAttached) return
+        safely { view.setCallback(callback) }
+        callbackAttached = true
+    }
+
+    private fun detachCallback() {
+        if (!callbackAttached) return
+        safely { view.setCallback(null) }
+        callbackAttached = false
     }
 
     private fun emit(event: TvViewEvent) {
         machine.onEvent(event)
+        // Audio/video must not outlive the source: on disconnect,
+        // connection failure or content block, silence and hide
+        // immediately (the machine already recorded the state).
+        val eventInputId = when (event) {
+            is TvViewEvent.Disconnected -> event.inputId
+            is TvViewEvent.ConnectionFailed -> event.inputId
+            is TvViewEvent.ContentBlocked -> event.inputId
+            else -> null
+        }
+        if (eventInputId != null &&
+            (eventInputId == machine.currentInputId ||
+                eventInputId == machine.disconnectedInputId)) {
+            silenceAndHide()
+        }
         onEvent(event)
+    }
+
+    private fun silenceAndHide() {
+        safely { view.setStreamVolume(0.0f) }
+        safely { setFrozen(true) }
     }
 
     /**
@@ -77,32 +128,71 @@ class PassthroughTvViewSession(
 
     /** Null on tune attempted; otherwise the exact refusal. Video is not yet proven. */
     fun tune(input: PhysicalInput): TuneRefusal? {
+        val previousId = machine.currentInputId
         val refusal = machine.onTuneAttempt(input)
         if (refusal != null) return refusal
-        view.setStreamVolume(1.0f)
-        setFrozen(false)
-        view.tune(input.id, TvContract.buildChannelUriForPassthroughInput(input.id))
-        return null
+        released = false
+        attachCallback()
+        return try {
+            // Rapid source switch: free the previous session's
+            // video/audio before tuning the next input, so two
+            // sources never overlap.
+            if (previousId != null && previousId != input.id) {
+                safely { view.setStreamVolume(0.0f) }
+                safely { view.reset() }
+            }
+            view.setStreamVolume(1.0f)
+            setFrozen(false)
+            view.tune(input.id, TvContract.buildChannelUriForPassthroughInput(input.id))
+            null
+        } catch (e: RuntimeException) {
+            // TIF service unavailable/refusing mid-tune: typed
+            // failure state, silenced surface, no crash. A later
+            // explicit reconnection + tune recovers the session.
+            emit(TvViewEvent.ConnectionFailed(input.id))
+            TuneRefusal.NOT_ELIGIBLE
+        }
     }
 
     /** Transient overlay: silence + freeze (or hide fallback), session kept. */
     fun pause() {
+        if (released) return
         machine.onPause()
-        view.setStreamVolume(0.0f)
-        setFrozen(true)
+        silenceAndHide()
     }
 
     /** Re-tune the last input after pause/release; null refusal = attempted. */
     fun resume(): TuneRefusal? {
+        machine.resumeRefusal()?.let { refusal ->
+            // Disconnected while paused: stay paused/released
+            // state visible, do not re-tune a stale snapshot.
+            if (refusal == TuneRefusal.NOT_CONNECTED) return refusal
+            if (machine.lastInput == null) return refusal
+        }
         val input = machine.onResume() ?: return TuneRefusal.NOT_ELIGIBLE
+        released = false
         return tune(input)
+    }
+
+    /**
+     * Explicit reconnection of a stable TvInput id, from discovery:
+     * re-tunes only when the machine says this exact input should
+     * come back now (current/last, freshly eligible, not paused,
+     * not released). Returns true when a re-tune was attempted.
+     */
+    fun onSourceReconnected(input: PhysicalInput): Boolean {
+        if (!machine.onSourceReconnected(input)) return false
+        return tune(input) == null
     }
 
     /** Home hidden / host destroyed: silence and release the TIF session. */
     fun release() {
+        if (released) return
+        released = true
         machine.onRelease()
-        view.setStreamVolume(0.0f)
-        setFrozen(false)
-        view.reset()
+        safely { view.setStreamVolume(0.0f) }
+        safely { setFrozen(false) }
+        safely { view.reset() }
+        detachCallback()
     }
 }

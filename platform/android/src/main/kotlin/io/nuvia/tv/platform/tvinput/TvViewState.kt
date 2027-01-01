@@ -109,6 +109,22 @@ class TvViewStateMachine {
     var lastInput: PhysicalInput? = null
         private set
     private var released = false
+    private var paused = false
+    /**
+     * Input that disconnected (or failed) while paused: resume
+     * must not blindly re-tune its stale eligibility snapshot
+     * (NUV-NOI-011 lot B). Cleared by an explicit reconnection
+     * of the same stable id or by a fresh tune attempt.
+     */
+    var disconnectedInputId: String? = null
+        private set
+    /** Monotonic tune generation: rapid A->B->A switches are
+     *  distinguishable in diagnostics even though Android events
+     *  carry only the input id. */
+    var tuneGeneration: Long = 0
+        private set
+    val isReleased: Boolean get() = released
+    val isPaused: Boolean get() = paused
 
     val videoConfirmed: Boolean
         get() = _state.value is TvViewState.VideoAvailable
@@ -131,6 +147,9 @@ class TvViewStateMachine {
         }
         lastInput = input
         currentInputId = input.id
+        paused = false
+        if (disconnectedInputId == input.id) disconnectedInputId = null
+        tuneGeneration += 1
         _state.value = TvViewState.Tuning(input.id)
         return null
     }
@@ -157,11 +176,20 @@ class TvViewStateMachine {
             }
             is TvViewEvent.Disconnected ->
                 if (event.inputId == currentInputId) {
-                    _state.value = TvViewState.Disconnected(event.inputId)
+                    disconnectedInputId = event.inputId
+                    // While paused the visible state stays Paused,
+                    // but the mark above stops a blind resume.
+                    if (!paused) {
+                        _state.value = TvViewState.Disconnected(event.inputId)
+                    }
                 }
             is TvViewEvent.ConnectionFailed ->
                 if (event.inputId == currentInputId) {
-                    _state.value = TvViewState.ConnectionFailed(event.inputId)
+                    disconnectedInputId = event.inputId
+                    if (!paused) {
+                        _state.value =
+                            TvViewState.ConnectionFailed(event.inputId)
+                    }
                 }
             is TvViewEvent.ContentBlocked ->
                 if (event.inputId == currentInputId) {
@@ -177,17 +205,59 @@ class TvViewStateMachine {
     }
 
     fun onPause() {
-        if (!released) _state.value = TvViewState.Paused(currentInputId)
+        if (released) return
+        paused = true
+        _state.value = TvViewState.Paused(currentInputId)
     }
 
-    /** Clears the released latch so [onTuneAttempt] can re-tune the last input. */
+    /**
+     * Why [onResume] would refuse, or null when re-tuning the
+     * last input is allowed. A source that disconnected while
+     * paused refuses NOT_CONNECTED until an explicit reconnection
+     * of the same id; the stale snapshot never resurrects it.
+     */
+    fun resumeRefusal(): TuneRefusal? = when {
+        lastInput == null -> TuneRefusal.NOT_ELIGIBLE
+        disconnectedInputId != null &&
+            disconnectedInputId == lastInput?.id ->
+            TuneRefusal.NOT_CONNECTED
+        else -> null
+    }
+
+    /**
+     * Explicit reconnection of a stable TvInput id (discovery
+     * callback / inventory): clears the disconnect mark for that
+     * exact id only. Returns true when the host should re-tune
+     * now — the input is the current/last one, freshly eligible,
+     * not paused and not released. HDMI2 reconnecting never
+     * re-tunes HDMI1, and a paused/released session never
+     * restarts video on its own.
+     */
+    fun onSourceReconnected(input: PhysicalInput): Boolean {
+        if (disconnectedInputId == input.id) disconnectedInputId = null
+        if (released || paused) return false
+        if (input.id != currentInputId && input.id != lastInput?.id) {
+            return false
+        }
+        if (!input.previewCandidate) return false
+        val state = _state.value
+        return state is TvViewState.Disconnected ||
+            state is TvViewState.ConnectionFailed
+    }
+
+    /** Clears the released/paused latches so [onTuneAttempt] can
+     *  re-tune the last input. Callers check [resumeRefusal] first. */
     fun onResume(): PhysicalInput? {
         released = false
+        paused = false
         return lastInput
     }
 
+    /** Idempotent: releasing twice keeps Released and the last
+     *  input for an explicit later resume. */
     fun onRelease() {
         currentInputId = null
+        paused = false
         released = true
         _state.value = TvViewState.Released
     }

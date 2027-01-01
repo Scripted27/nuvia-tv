@@ -52,9 +52,11 @@ class AndroidHardeningTest {
     }
 
     @Test fun roleAvailableIsNeverHeld() {
-        assertEquals(OemGrantState.UNKNOWN,
+        // Before API 29 RoleManager does not exist: UNAVAILABLE
+        // (NUV-NOI-011), never a fake grant from claimed answers.
+        assertEquals(OemGrantState.UNAVAILABLE,
             roleState(24, servicePresent = true, available = true, held = true))
-        assertEquals(OemGrantState.UNKNOWN,
+        assertEquals(OemGrantState.UNAVAILABLE,
             roleState(26, servicePresent = true, available = true, held = true))
         assertEquals(OemGrantState.UNAVAILABLE,
             roleState(34, servicePresent = false, available = null, held = null))

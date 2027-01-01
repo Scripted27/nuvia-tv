@@ -106,22 +106,7 @@ fun diffCapabilityStates(
     return current.mapNotNull { now ->
         val old = before[now.capability.id]?.state
         if (old == now.state) return@mapNotNull null
-        val kind = when {
-            old == null -> OemCapabilityChange.Kind.APPEARED
-            now.state == OemGrantState.GRANTED ->
-                OemCapabilityChange.Kind.GRANTED
-            old == OemGrantState.GRANTED &&
-                now.state == OemGrantState.REVOKED ->
-                OemCapabilityChange.Kind.REVOKED
-            old == OemGrantState.GRANTED &&
-                now.state == OemGrantState.DENIED ->
-                OemCapabilityChange.Kind.REVOKED
-            now.state == OemGrantState.DENIED ->
-                OemCapabilityChange.Kind.REFUSED
-            now.state == OemGrantState.UNAVAILABLE ->
-                OemCapabilityChange.Kind.LOST
-            else -> OemCapabilityChange.Kind.CHANGED
-        }
+        val kind = grantTransitionKind(old, now.state)
         OemCapabilityChange(now.capability.id, old, now.state, kind)
     }
 }
@@ -232,7 +217,10 @@ fun roleState(
     available: Boolean?,
     held: Boolean?,
 ): OemGrantState = when {
-    sdkInt < 29 -> OemGrantState.UNKNOWN
+    // RoleManager does not exist before API 29: UNAVAILABLE, not
+    // UNKNOWN — nothing failed, the surface is simply absent
+    // (NUV-NOI-011; supersedes the NOI-010 UNKNOWN here).
+    sdkInt < 29 -> OemGrantState.UNAVAILABLE
     !servicePresent -> OemGrantState.UNAVAILABLE
     available == null -> OemGrantState.UNKNOWN
     !available -> OemGrantState.UNAVAILABLE
