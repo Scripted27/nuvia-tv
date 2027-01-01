@@ -45,7 +45,7 @@ import io.nuvia.design.ui.EngineErrorState
 import io.nuvia.design.ui.EngineLoadingState
 import io.nuvia.design.ui.EngineText
 import io.nuvia.design.ui.EngineUnavailableState
-import io.nuvia.design.ui.HeroBanner
+import io.nuvia.design.ui.HeroBannerState
 import io.nuvia.tv.model.CatalogFailure
 import io.nuvia.tv.model.DeviceCapabilities
 import io.nuvia.tv.model.LauncherApp
@@ -127,7 +127,7 @@ fun HomeScreen(
                 )
             }
             Spacer(Modifier.height(16.dp))
-            HeroBanner(
+            HeroBannerState(
                 state = heroState,
                 modifier = Modifier
                     .fillMaxWidth()

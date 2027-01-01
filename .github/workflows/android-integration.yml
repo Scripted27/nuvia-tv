@@ -29,15 +29,27 @@ jobs:
           gradle-version: '9.9.4'
       - name: Verify engine pin
         run: test "$(git -C nuvia-design rev-parse HEAD)" = c77d0e1c4b2a2e473e31e3b919491ad018b95920
-      - name: JVM contracts
+      - name: Test contracts, platform, UI and graphical host
         working-directory: nuvia-tv
-        run: gradle --no-daemon :core:model:test :feature:updates:test :feature:diagnostics:test :feature:provisioning:test --stacktrace
-      - name: Android host and platform
+        run: >-
+          gradle --no-daemon -PandroidBuild=true --stacktrace --continue
+          :core:model:test :feature:updates:test :feature:diagnostics:test :feature:provisioning:test
+          :platform:android:testDebugUnitTest :feature:home:testDebugUnitTest :feature:apps:testDebugUnitTest
+          :feature:settings:testDebugUnitTest :feature:live:testDebugUnitTest :app:testDebugUnitTest
+          :app:assembleDebug :app:assembleDebugAndroidTest :platform:android:assembleDebugAndroidTest
+      - name: Report executed JVM tests
         working-directory: nuvia-tv
-        run: gradle --no-daemon -PandroidBuild=true :platform:android:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :platform:android:assembleDebugAndroidTest --stacktrace
-      - name: Engine and UI modules
-        working-directory: nuvia-tv
-        run: gradle --no-daemon -PandroidBuild=true -PengineBuild=true :feature:home:testDebugUnitTest :feature:apps:testDebugUnitTest :feature:settings:testDebugUnitTest :feature:live:testDebugUnitTest --stacktrace
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for module in ['core/model','feature/updates','feature/diagnostics','feature/provisioning','platform/android','feature/home','feature/apps','feature/settings','feature/live','app']:
+              suites = [ET.parse(p).getroot() for p in Path(module, 'build/test-results').glob('*/TEST-*.xml')]
+              count = sum(int(s.get('tests')) - int(s.get('skipped', 0)) for s in suites)
+              print(module, count)
+              if not count:
+                  raise SystemExit('Missing tests for ' + module)
+          PY
       - name: Record graphical host APK identity (not a release)
         working-directory: nuvia-tv
         run: |
@@ -60,3 +72,116 @@ jobs:
           name: nuvia-tv-graphical-host
           path: nuvia-tv/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Start Android TV API 36 emulator and validate launcher
+        run: |
+          set -Eeuo pipefail
+          mkdir -p artifacts
+          sudo chown "$USER" /dev/kvm
+          sudo chmod u+rw /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          sdkmanager --install "emulator" "system-images;android-36;android-tv;x86_64"
+          echo "no" | avdmanager create avd --force --name nuvia-tv-ci --package "system-images;android-36;android-tv;x86_64" --device "tv_1080p"
+          test -x "$ANDROID_HOME/emulator/emulator"
+          mkdir -p "$HOME/.android"
+          # Give the isolated TV ADB server an explicit, job-local identity.
+          # Reusing an implicit/default host key can leave the TV transport
+          # unauthorized when this workflow runs after the API 35 smoke test.
+          export ADB_SERVER_PORT=5038
+          export ANDROID_SERIAL=emulator-5556
+          TV_ADB_KEY="$HOME/.android/adbkey-tv-ci"
+          rm -f "$TV_ADB_KEY" "$TV_ADB_KEY.pub"
+          adb keygen "$TV_ADB_KEY"
+          export ADB_VENDOR_KEYS="$TV_ADB_KEY"
+          # This server is isolated on port 5038; restart only that instance
+          # so it loads the explicit key before the emulator connects.
+          adb kill-server >/dev/null 2>&1 || true
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd nuvia-tv-ci -port 5556 -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 1536 > artifacts/tv-emulator.log 2>&1 &
+          TV_EMULATOR_PID=$!
+          echo "$TV_EMULATOR_PID" > artifacts/tv-emulator.pid
+          trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
+          BOOTED=0
+          for attempt in $(seq 1 240); do
+            TV_STATE="$(adb -s "$ANDROID_SERIAL" get-state 2>/dev/null || true)"
+            TV_BOOT_VALUE=""
+            if [ "$TV_STATE" = "device" ]; then
+              # Read the complete output before testing it. grep -q can close
+              # the pipe early and make adb report a broken pipe under pipefail.
+              TV_BOOT_VALUE="$(timeout 10s adb -s "$ANDROID_SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r' || true)"
+            fi
+            if [ "$TV_STATE" = "device" ] && [ "$TV_BOOT_VALUE" = "1" ]; then
+              BOOTED=1
+              break
+            fi
+            if [ "$((attempt % 15))" -eq 0 ]; then
+              adb start-server >/dev/null 2>&1 || true
+              adb reconnect offline >/dev/null 2>&1 || true
+              adb devices -l >> artifacts/tv-adb-devices.txt 2>&1 || true
+            fi
+            sleep 1
+          done
+          if [ "$BOOTED" -ne 1 ]; then
+            adb devices -l > artifacts/tv-adb-devices.txt 2>&1 || true
+            tail -n 300 artifacts/tv-emulator.log || true
+            echo "Android TV emulator did not complete boot in time." >&2
+            exit 1
+          fi
+          PACKAGE_MANAGER_READY=0
+          for attempt in $(seq 1 60); do
+            if timeout 10s adb -s "$ANDROID_SERIAL" shell cmd package list packages >/dev/null 2>&1; then
+              PACKAGE_MANAGER_READY=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$PACKAGE_MANAGER_READY" -ne 1 ]; then
+            adb -s "$ANDROID_SERIAL" logcat -d -t 16000 > artifacts/tv-boot-logcat.txt 2>&1 || true
+            echo "Android TV PackageManager remained unavailable." >&2
+            exit 1
+          fi
+          adb install -r nuvia-tv/app/build/outputs/apk/debug/app-debug.apk
+          adb logcat -c
+          adb shell am start -W -n io.nuvia.tv/.MainActivity | tee artifacts/start.txt
+          verify_screen() {
+            local name="$1" marker="$2"
+            for attempt in $(seq 1 8); do
+              sleep 1
+              timeout 15s adb shell uiautomator dump /sdcard/nuvia.xml >/dev/null || continue
+              adb exec-out cat /sdcard/nuvia.xml > "artifacts/$name.xml"
+              if grep -Fq 'package="io.nuvia.tv"' "artifacts/$name.xml" && grep -Fq "$marker" "artifacts/$name.xml"; then
+                adb exec-out screencap -p > "artifacts/$name.png"
+                echo "Verified $name"
+                return 0
+              fi
+            done
+            adb logcat -b crash -d | tail -n 100
+            head -c 2600 "artifacts/$name.xml" || true
+            return 1
+          }
+          verify_screen home "Favoris"
+          adb shell input keyevent KEYCODE_DPAD_CENTER
+          verify_screen apps "OK pour lancer"
+          adb shell input keyevent KEYCODE_BACK
+          verify_screen return "Favoris"
+          adb shell input keyevent KEYCODE_DPAD_RIGHT
+          adb shell input keyevent KEYCODE_DPAD_CENTER
+          verify_screen settings "Apparence"
+          adb shell input keyevent KEYCODE_BACK
+          verify_screen final "Favoris"
+          adb logcat -b crash -d > artifacts/crashes.txt
+          if grep -Fq 'Process: io.nuvia.tv,' artifacts/crashes.txt; then exit 1; fi
+          cd nuvia-tv
+          gradle --no-daemon -PandroidBuild=true :app:connectedDebugAndroidTest :platform:android:connectedDebugAndroidTest --continue
+      - name: Save emulator evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: graphical-tv-evidence
+          path: |
+            artifacts/*.xml
+            artifacts/*.png
+            artifacts/start.txt
+            artifacts/crashes.txt
+            nuvia-tv/**/build/outputs/androidTest-results/**/*.xml
+            nuvia-tv/**/build/test-results/**/*.xml
