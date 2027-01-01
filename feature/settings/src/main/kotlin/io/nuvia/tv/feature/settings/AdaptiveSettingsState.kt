@@ -369,6 +369,12 @@ sealed interface DiagnosticsUiState {
          * partage bloqué jusqu'à relecture du nouvel aperçu.
          */
         val confirmedGenerationId: Long? = null,
+        /**
+         * Empreinte du contenu effectivement relu (NUV-AMA-006) :
+         * un aperçu modifié après consentement, même à génération
+         * égale, exige une nouvelle validation.
+         */
+        val confirmedFingerprint: String? = null,
     ) : DiagnosticsUiState
     data object Sharing : DiagnosticsUiState
     data class Error(
@@ -386,6 +392,7 @@ fun DiagnosticsUiState.canShare(): Boolean =
     this is DiagnosticsUiState.ReadyToShare &&
         previewConfirmed &&
         confirmedGenerationId == preview.previewGenerationId &&
+        confirmedFingerprint == preview.fingerprint() &&
         preview.totalCount > 0
 
 fun DiagnosticsUiState.canConfirmPreview(
@@ -394,7 +401,8 @@ fun DiagnosticsUiState.canConfirmPreview(
     this is DiagnosticsUiState.ReadyToShare &&
         (generationId == null || generationId == preview.previewGenerationId) &&
         !(previewConfirmed &&
-            confirmedGenerationId == preview.previewGenerationId)
+            confirmedGenerationId == preview.previewGenerationId &&
+            confirmedFingerprint == preview.fingerprint())
 
 /**
  * Confirme l'aperçu courant. Une confirmation portant une génération
@@ -412,6 +420,7 @@ fun confirmDiagnosticsPreview(
         state.copy(
             previewConfirmed = true,
             confirmedGenerationId = state.preview.previewGenerationId,
+            confirmedFingerprint = state.preview.fingerprint(),
         )
     } else {
         state
@@ -434,7 +443,8 @@ fun diagnosticsExportBlock(
     val ready = state as? DiagnosticsUiState.ReadyToShare
         ?: return DiagnosticsExportRejection.PREVIEW_NOT_CONFIRMED
     if (!ready.previewConfirmed ||
-        ready.confirmedGenerationId != ready.preview.previewGenerationId
+        ready.confirmedGenerationId != ready.preview.previewGenerationId ||
+        ready.confirmedFingerprint != ready.preview.fingerprint()
     ) {
         return DiagnosticsExportRejection.PREVIEW_NOT_CONFIRMED
     }
@@ -636,3 +646,129 @@ fun resolveInstallConfirmation(
     confirmed: Boolean,
 ): Pair<InstallConfirmationState, Boolean> =
     InstallConfirmationState.Closed to (confirmed && state is InstallConfirmationState.Open)
+
+/**
+ * Empreinte déterministe du contenu d'aperçu présenté (NUV-AMA-006) :
+ * compteurs, sections et lignes exactes. Sert uniquement à lier
+ * consentement, confirmation et requête d'export au même contenu ;
+ * aucune politique d'anonymisation ici (autorité Lumo/hôte).
+ */
+fun DiagnosticsPreviewUi.fingerprint(): String {
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    fun add(value: String) {
+        digest.update(value.toByteArray(Charsets.UTF_8))
+        digest.update(0)
+    }
+    add(eventCount.toString())
+    add(errorCount.toString())
+    add(logcatLineCount.toString())
+    add(logcatTruncated.toString())
+    add(droppedEventCount.toString())
+    includedSections.forEach(::add)
+    add("|excluded|")
+    excludedByDesign.forEach(::add)
+    add("|lines|")
+    previewLines.forEach(::add)
+    return digest.digest().joinToString("") { "%02x".format(it) }
+}
+
+/**
+ * Périmètre de consentement projeté par l'hôte depuis la politique
+ * métier (ConsentPolicy Lumo, non intégrée au socle) : l'interface
+ * présente et recueille le geste, elle ne décide ni des périmètres
+ * ni de leur effet. `required` non consenti = export refusé côté
+ * interface, raison affichée.
+ */
+data class DiagnosticsConsentScopeUi(
+    val id: String,
+    val label: String,
+    val description: String,
+    val required: Boolean = true,
+    val granted: Boolean = false,
+) {
+    init {
+        require(id.isNotBlank() && label.isNotBlank())
+    }
+}
+
+/** Périmètres requis non consentis ; vide = consentement complet. */
+fun missingDiagnosticsConsentScopes(
+    scopes: List<DiagnosticsConsentScopeUi>,
+): List<DiagnosticsConsentScopeUi> =
+    scopes.filter { it.required && !it.granted }
+
+/**
+ * Requête d'export transmise à l'hôte : méthode choisie par geste
+ * explicite et identité exacte de l'aperçu validé (génération +
+ * empreinte), pour que l'export autorisé soit identique à l'aperçu
+ * relu. L'hôte/politique métier reste l'autorité finale.
+ */
+data class DiagnosticsExportRequest(
+    val method: DiagnosticsExportMethod,
+    val previewGenerationId: Long,
+    val previewFingerprint: String,
+)
+
+/**
+ * Export armé par un premier geste explicite, en attente de
+ * confirmation distincte (NUV-AMA-006) : sans confirmation,
+ * aucun export. Lié à génération + empreinte : tout changement
+ * d'aperçu désarme de fait (confirmation refusée).
+ */
+data class ArmedDiagnosticsExport(
+    val method: DiagnosticsExportMethod,
+    val previewGenerationId: Long,
+    val previewFingerprint: String,
+)
+
+/**
+ * Arme un export seulement si aperçu confirmé (génération +
+ * empreinte), bundle non vide et consentements requis complets ;
+ * sinon `null` = refus, à afficher avec sa raison.
+ */
+fun armDiagnosticsExport(
+    state: DiagnosticsUiState,
+    method: DiagnosticsExportMethod,
+    consentScopes: List<DiagnosticsConsentScopeUi> = emptyList(),
+): ArmedDiagnosticsExport? {
+    val ready = state as? DiagnosticsUiState.ReadyToShare ?: return null
+    if (!state.canShare()) return null
+    if (missingDiagnosticsConsentScopes(consentScopes).isNotEmpty()) {
+        return null
+    }
+    return ArmedDiagnosticsExport(
+        method = method,
+        previewGenerationId = ready.preview.previewGenerationId,
+        previewFingerprint = ready.preview.fingerprint(),
+    )
+}
+
+/**
+ * Confirmation explicite d'un export armé : produit la requête
+ * seulement si l'aperçu courant est toujours exactement celui
+ * validé et les consentements toujours complets ; sinon `null`
+ * = refus (aperçu modifié après consentement, consentement
+ * retiré, ou confirmation sans armement).
+ */
+fun confirmArmedDiagnosticsExport(
+    state: DiagnosticsUiState,
+    armed: ArmedDiagnosticsExport?,
+    consentScopes: List<DiagnosticsConsentScopeUi> = emptyList(),
+): DiagnosticsExportRequest? {
+    if (armed == null) return null
+    val ready = state as? DiagnosticsUiState.ReadyToShare ?: return null
+    if (!state.canShare()) return null
+    if (missingDiagnosticsConsentScopes(consentScopes).isNotEmpty()) {
+        return null
+    }
+    if (armed.previewGenerationId != ready.preview.previewGenerationId ||
+        armed.previewFingerprint != ready.preview.fingerprint()
+    ) {
+        return null
+    }
+    return DiagnosticsExportRequest(
+        method = armed.method,
+        previewGenerationId = armed.previewGenerationId,
+        previewFingerprint = armed.previewFingerprint,
+    )
+}

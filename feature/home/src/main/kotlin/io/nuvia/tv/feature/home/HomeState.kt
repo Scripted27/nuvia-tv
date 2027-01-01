@@ -252,3 +252,68 @@ fun homeFocusIndexAfterRemoval(
     if (before < 0) return null
     return before.coerceAtMost(keysAfter.lastIndex)
 }
+
+/**
+ * Action de focus après changement de la liste des favoris
+ * (NUV-AMA-006, revue architecte PR #18) : voisin si le favori
+ * focalisé a disparu, en-tête si c'était le dernier, aucune si le
+ * focus n'était plus dans la rangée (clé oubliée, voir
+ * [shouldForgetFavoriteFocus]) — jamais de vol de focus pendant une
+ * navigation ailleurs.
+ */
+sealed interface FavoriteRemovalFocusAction {
+    data class Neighbor(val index: Int) : FavoriteRemovalFocusAction
+    data object Header : FavoriteRemovalFocusAction
+    data object None : FavoriteRemovalFocusAction
+}
+
+fun favoriteRemovalFocusAction(
+    keysBefore: List<String>,
+    focusedKey: String?,
+    keysAfter: List<String>,
+): FavoriteRemovalFocusAction {
+    if (focusedKey == null || focusedKey in keysAfter) {
+        return FavoriteRemovalFocusAction.None
+    }
+    if (focusedKey !in keysBefore) return FavoriteRemovalFocusAction.None
+    if (keysAfter.isEmpty()) return FavoriteRemovalFocusAction.Header
+    val before = keysBefore.indexOf(focusedKey)
+    return FavoriteRemovalFocusAction.Neighbor(
+        before.coerceAtMost(keysAfter.lastIndex),
+    )
+}
+
+/**
+ * Oublier la clé focalisée quand le focus quitte la rangée alors que
+ * la liste est stable (navigation vers l'en-tête/Live) : une
+ * suppression ultérieure de cet ancien favori ne doit pas voler le
+ * focus. Si la liste a déjà changé au moment de la perte (favori
+ * focalisé supprimé sous le focus), ne pas oublier : l'action de
+ * restauration ([favoriteRemovalFocusAction]) doit encore s'appliquer.
+ */
+fun shouldForgetFavoriteFocus(
+    rowHasFocus: Boolean,
+    keysBefore: List<String>,
+    keysNow: List<String>,
+): Boolean = !rowHasFocus && keysBefore == keysNow
+
+/**
+ * Repli en-tête quand le dernier favori disparaît (la rangée quitte
+ * alors la composition, son effet interne ne peut pas restaurer) :
+ * seulement si le focus était dans la rangée pour la liste
+ * d'avant suppression. [focusLeftRowAtKeys] = liste en vigueur au
+ * moment où la perte de focus de la rangée a été observée ;
+ * égale à [keysBefore] = l'utilisateur naviguait déjà ailleurs,
+ * aucun vol de focus. Différente (perte observée après suppression)
+ * ou `null` avec rangée déjà focalisée = suppression sous le focus.
+ */
+fun shouldFallbackToHeaderAfterLastFavoriteRemoved(
+    keysBefore: List<String>,
+    keysAfter: List<String>,
+    rowWasFocused: Boolean,
+    focusLeftRowAtKeys: List<String>?,
+): Boolean =
+    keysBefore.isNotEmpty() &&
+        keysAfter.isEmpty() &&
+        rowWasFocused &&
+        focusLeftRowAtKeys != keysBefore

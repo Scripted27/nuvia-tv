@@ -117,6 +117,15 @@ fun SettingsScreen(
     onShareDiagnostics: () -> Unit = {},
     onConfirmDiagnosticsPreview: () -> Unit = {},
     onExportDiagnostics: ((DiagnosticsExportMethod) -> Unit)? = null,
+    /**
+     * Périmètres de consentement projetés par l'hôte (politique
+     * métier Lumo non intégrée au socle) et requête d'export liée
+     * à l'aperçu validé (NUV-AMA-006). Vides/null = comportement
+     * antérieur, aucun périmètre inventé par l'interface.
+     */
+    diagnosticsConsentScopes: List<DiagnosticsConsentScopeUi> = emptyList(),
+    onDiagnosticsConsentScopeChange: ((String, Boolean) -> Unit)? = null,
+    onExportDiagnosticsRequest: ((DiagnosticsExportRequest) -> Unit)? = null,
     adbState: AdbIntegrationUiState = AdbIntegrationUiState.NotOffered,
     onRequestAdbConsent: () -> Unit = {},
     onRevokeAdb: () -> Unit = {},
@@ -432,6 +441,9 @@ fun SettingsScreen(
                     onShare = onShareDiagnostics,
                     onConfirmPreview = onConfirmDiagnosticsPreview,
                     onExport = onExportDiagnostics,
+                    consentScopes = diagnosticsConsentScopes,
+                    onConsentScopeChange = onDiagnosticsConsentScopeChange,
+                    onExportRequest = onExportDiagnosticsRequest,
                         material = effectiveMaterial,
                         renderCapabilities = renderCaps,
                         modifier = Modifier
@@ -715,6 +727,9 @@ fun DiagnosticsSection(
     onShare: () -> Unit,
     onConfirmPreview: () -> Unit = {},
     onExport: ((DiagnosticsExportMethod) -> Unit)? = null,
+    consentScopes: List<DiagnosticsConsentScopeUi> = emptyList(),
+    onConsentScopeChange: ((String, Boolean) -> Unit)? = null,
+    onExportRequest: ((DiagnosticsExportRequest) -> Unit)? = null,
     modifier: Modifier = Modifier,
     focusTokens: EngineFocusTokens = EngineFocusTokens(),
     /** Matériau premium résolu ; null = profil du thème résolu ici. */
@@ -796,35 +811,162 @@ fun DiagnosticsSection(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
+                // Périmètres de consentement présentés tels que
+                // projetés par l'hôte (NUV-AMA-006) : l'interface
+                // recueille le geste, la politique métier décide.
+                consentScopes.forEach { scope ->
+                    Spacer(Modifier.height(10.dp))
+                    EngineText(
+                        "Consentement : ${scope.label} — " +
+                            if (scope.granted) "consenti" else "non consenti",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    EngineText(
+                        scope.description,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (onConsentScopeChange != null) {
+                        Spacer(Modifier.height(6.dp))
+                        EngineButton(
+                            label = if (scope.granted) {
+                                "Retirer : ${scope.label}"
+                            } else {
+                                "Consentir : ${scope.label}"
+                            },
+                            onClick = {
+                                onConsentScopeChange(scope.id, !scope.granted)
+                            },
+                            focusTokens = focusTokens,
+                        )
+                    }
+                }
+                val missingScopes = missingDiagnosticsConsentScopes(consentScopes)
+                if (missingScopes.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    EngineText(
+                        "Export refusé : consentement requis manquant (" +
+                            missingScopes.joinToString(", ") { it.label } +
+                            ").",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+                // Armement + confirmation distincte (NUV-AMA-006) :
+                // premier geste explicite arme, second confirme ;
+                // sans confirmation aucun export, et tout aperçu
+                // modifié entre-temps désarme (clé génération +
+                // empreinte) et exige une nouvelle validation.
+                val previewFingerprint = remember(state.preview) {
+                    state.preview.fingerprint()
+                }
+                var armedExport by remember(
+                    state.preview.previewGenerationId,
+                    previewFingerprint,
+                ) { mutableStateOf<ArmedDiagnosticsExport?>(null) }
+                var exportRefused by remember(
+                    state.preview.previewGenerationId,
+                    previewFingerprint,
+                ) { mutableStateOf(false) }
+                if (exportRefused) {
+                    Spacer(Modifier.height(10.dp))
+                    EngineText(
+                        "Export refusé : aperçu ou consentement modifié " +
+                            "depuis la validation, relisez l'aperçu.",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // Confirmation liée à la génération : un aperçu
-                    // régénéré exige une nouvelle relecture, et
-                    // l'export n'est proposé qu'après confirmation
-                    // de cette génération (canShare).
+                    // Confirmation liée à la génération et à
+                    // l'empreinte : un aperçu régénéré ou modifié
+                    // exige une nouvelle relecture, et l'export
+                    // n'est proposé qu'après confirmation (canShare).
+                    val armed = armedExport
                     if (state.canConfirmPreview()) {
                         EngineButton(
                             label = "J'ai relu l'aperçu",
                             onClick = onConfirmPreview,
                             focusTokens = focusTokens,
                         )
-                    } else if (onExport != null && state.canShare()) {
+                    } else if (armed != null) {
                         EngineButton(
-                            label = "Enregistrer le rapport",
-                            onClick = { onExport(DiagnosticsExportMethod.SAF_CREATE_DOCUMENT) },
+                            label = when (armed.method) {
+                                DiagnosticsExportMethod.SAF_CREATE_DOCUMENT ->
+                                    "Confirmer l'enregistrement"
+                                DiagnosticsExportMethod.FILE_PROVIDER_SHARE ->
+                                    "Confirmer le partage"
+                            },
+                            onClick = {
+                                val request = confirmArmedDiagnosticsExport(
+                                    state,
+                                    armed,
+                                    consentScopes,
+                                )
+                                armedExport = null
+                                if (request == null) {
+                                    exportRefused = true
+                                } else if (onExportRequest != null) {
+                                    onExportRequest(request)
+                                } else if (onExport != null) {
+                                    onExport(request.method)
+                                } else {
+                                    onShare()
+                                }
+                            },
                             focusTokens = focusTokens,
                         )
                         EngineButton(
-                            label = "Partager le rapport",
-                            onClick = { onExport(DiagnosticsExportMethod.FILE_PROVIDER_SHARE) },
+                            label = "Annuler l'export",
+                            onClick = { armedExport = null },
                             focusTokens = focusTokens,
                         )
                     } else if (state.canShare()) {
-                        EngineButton(
-                            label = "Partager",
-                            onClick = onShare,
-                            focusTokens = focusTokens,
-                        )
+                        val exportEnabled = missingScopes.isEmpty()
+                        if (onExport != null || onExportRequest != null) {
+                            EngineButton(
+                                label = "Enregistrer le rapport",
+                                onClick = {
+                                    armedExport = armDiagnosticsExport(
+                                        state,
+                                        DiagnosticsExportMethod
+                                            .SAF_CREATE_DOCUMENT,
+                                        consentScopes,
+                                    )
+                                    exportRefused = armedExport == null
+                                },
+                                enabled = exportEnabled,
+                                focusTokens = focusTokens,
+                            )
+                            EngineButton(
+                                label = "Partager le rapport",
+                                onClick = {
+                                    armedExport = armDiagnosticsExport(
+                                        state,
+                                        DiagnosticsExportMethod
+                                            .FILE_PROVIDER_SHARE,
+                                        consentScopes,
+                                    )
+                                    exportRefused = armedExport == null
+                                },
+                                enabled = exportEnabled,
+                                focusTokens = focusTokens,
+                            )
+                        } else {
+                            EngineButton(
+                                label = "Partager",
+                                onClick = {
+                                    armedExport = armDiagnosticsExport(
+                                        state,
+                                        DiagnosticsExportMethod
+                                            .FILE_PROVIDER_SHARE,
+                                        consentScopes,
+                                    )
+                                    exportRefused = armedExport == null
+                                },
+                                enabled = exportEnabled,
+                                focusTokens = focusTokens,
+                            )
+                        }
                     }
                     EngineButton(
                         label = "Préparer à nouveau",
