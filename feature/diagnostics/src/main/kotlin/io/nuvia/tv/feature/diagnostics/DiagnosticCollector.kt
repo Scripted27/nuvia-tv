@@ -69,7 +69,23 @@ class PerfRecorder(private val capacity: Int = 200) {
 
 enum class LogcatAccess { OWN_PROCESS, FULL_WITH_PERMISSION, UNAVAILABLE }
 
-data class LogcatPlan(val access: LogcatAccess, val maxLines: Int, val note: String)
+/** Erreurs typées de collecte, exploitables par l'interface sans
+ *  divulguer d'information sensible ni contenu brut. */
+enum class LogcatCollectionError {
+    PERMISSION_CHECK_FAILED,
+    PERMISSION_REVOKED_DURING_COLLECTION,
+    COLLECTION_FAILED,
+}
+
+data class LogcatPlan(
+    val access: LogcatAccess, val maxLines: Int, val note: String,
+    val error: LogcatCollectionError? = null,
+)
+
+data class LogcatCollection(
+    val lines: List<String>, val access: LogcatAccess,
+    val error: LogcatCollectionError? = null,
+)
 
 /** Plan d'accès logcat branché sur la politique canonique unique
  *  [LogcatPolicy] : complet uniquement si READ_LOGS est effectivement
@@ -83,9 +99,55 @@ object LogcatPlanner {
      * immédiatement en OWN_PROCESS, statut système sans effet.
      */
     fun planForCollect(verifyReadLogs: () -> Boolean, isSystemApp: Boolean): LogcatPlan =
-        plan(hasReadLogs = verifyReadLogs(), isSystemApp = isSystemApp)
+        try {
+            plan(hasReadLogs = verifyReadLogs(), isSystemApp = isSystemApp)
+        } catch (e: Exception) {
+            // Erreur système pendant la vérification : repli sécurisé
+            // OWN_PROCESS, erreur typée, aucun détail sensible exposé.
+            LogcatPlan(LogcatAccess.OWN_PROCESS, 1000,
+                "Vérification READ_LOGS impossible, repli journaux propres à Nuvia.",
+                LogcatCollectionError.PERMISSION_CHECK_FAILED)
+        }
 
-    fun plan(hasReadLogs: Boolean, isSystemApp: Boolean): LogcatPlan {
+    /**
+     * Collecte réelle coordonnée : vérification effective avant,
+     * collecte complète seulement si accordée, revérification après.
+     * Révocation ou erreur pendant l'opération : lignes complètes
+     * écartées, repli OWN_PROCESS, erreur typée. Toutes les lignes
+     * rendues sont filtrées et bornées, jamais journalisées brutes.
+     */
+    fun collectLogcat(
+        verifyReadLogs: () -> Boolean, isSystemApp: Boolean,
+        collectFull: () -> List<String>, collectOwn: () -> List<String>,
+    ): LogcatCollection {
+        fun own(error: LogcatCollectionError?): LogcatCollection {
+            val lines = try { collectOwn() } catch (e: Exception) { emptyList() }
+            val (kept, _) = LogcatPolicy(maxLines = 1000).truncate(
+                lines.map(DiagnosticRedactor::redactText))
+            return LogcatCollection(kept, LogcatAccess.OWN_PROCESS, error)
+        }
+        val plan = planForCollect(verifyReadLogs, isSystemApp)
+        if (plan.access != LogcatAccess.FULL_WITH_PERMISSION) return own(plan.error)
+        val full = try {
+            collectFull()
+        } catch (e: Exception) {
+            return own(LogcatCollectionError.COLLECTION_FAILED)
+        }
+        val stillGranted = try { verifyReadLogs() } catch (e: Exception) {
+            return own(LogcatCollectionError.PERMISSION_CHECK_FAILED)
+        }
+        if (!stillGranted) {
+            return own(LogcatCollectionError.PERMISSION_REVOKED_DURING_COLLECTION)
+        }
+        val (kept, _) = LogcatPolicy(
+            maxLines = plan.maxLines, extendedAccessVerified = true,
+        ).truncate(full.map(DiagnosticRedactor::redactText))
+        return LogcatCollection(kept, LogcatAccess.FULL_WITH_PERMISSION)
+    }
+
+    /** Interne au module : aucun appelant produit ne peut fournir un
+     *  booléen mis en cache, DataStore, historique ou manifeste. */
+    internal fun plan(hasReadLogs: Boolean, isSystemApp: Boolean): LogcatPlan {
         val policy = LogcatPolicy(
             maxLines = if (hasReadLogs) 2000 else 1000,
             extendedAccessVerified = hasReadLogs,
@@ -114,14 +176,9 @@ object DiagnosticExporter {
         val filtered = lines.map(DiagnosticRedactor::redactText)
         return ExportPreview(filtered, excluded, DiagnosticRedactor.utf8Bytes(filtered))
     }
-    /** Export is refused without an explicit user gesture and confirmed preview. */
-    fun canExport(userGesture: Boolean, previewConfirmed: Boolean): Boolean =
-        userGesture && previewConfirmed
-    /** Export strictement identique à l'aperçu validé, sinon refus. */
-    fun exportLines(preview: ExportPreview, userGesture: Boolean,
-                    previewConfirmed: Boolean): List<String>? =
-        if (canExport(userGesture, previewConfirmed) && preview.matchesExport(preview.lines))
-            preview.lines else null
+    // Aucun exporteur permissif direct : canExport/exportLines à
+    // booléen de confirmation sont retirés. Seul DiagnosticExportFlow
+    // exporte, depuis l'instantané immuable confirmé.
 }
 
 
@@ -152,8 +209,40 @@ object DiagnosticExportFlow {
             exportLines = preview.lines, method = method,
             userInitiated = userGesture, requestedFileName = requestedFileName,
         )) {
-            is ExportDecision.Allowed ->
-                DiagnosticExportResult.Exported(preview.lines, decision.fileName)
+            is ExportDecision.Allowed -> DiagnosticExportResult.Exported(
+                java.util.Collections.unmodifiableList(
+                    ArrayList(confirmed!!.snapshotLines)), decision.fileName)
             is ExportDecision.Rejected -> DiagnosticExportResult.Refused(decision)
         }
+
+    /**
+     * Chemin produit de référence pour l'interface : exporte
+     * l'instantané immuable confirmé, sans nouvelle collecte.
+     * Geste utilisateur toujours exigé, empreinte revérifiée.
+     */
+    fun exportSnapshot(confirmed: ConfirmedPreview?,
+                       userGesture: Boolean, requestedFileName: String,
+                       method: ExportMethod = ExportMethod.SAF_CREATE_DOCUMENT,
+    ): DiagnosticExportResult {
+        // Copie d'abord, empreinte revérifiée sur la copie même qui
+        // sera exportée : aucune référence mutable ne peut modifier
+        // les octets entre confirmation et export.
+        val exported = confirmed?.let {
+            java.util.Collections.unmodifiableList(ArrayList(it.snapshotLines))
+        }
+        val decision = ExportPolicy.evaluateSnapshot(
+            confirmed = confirmed, method = method,
+            userInitiated = userGesture, requestedFileName = requestedFileName,
+        )
+        return when {
+            decision is ExportDecision.Rejected ->
+                DiagnosticExportResult.Refused(decision)
+            exported == null || confirmed == null ||
+                ExportPreview(lines = exported).fingerprint() != confirmed.fingerprint ->
+                DiagnosticExportResult.Refused(ExportDecision.Rejected(
+                    io.nuvia.tv.diagnostics.ExportRejection.PREVIEW_CHANGED_AFTER_CONSENT))
+            else -> DiagnosticExportResult.Exported(
+                exported, (decision as ExportDecision.Allowed).fileName)
+        }
+    }
 }
