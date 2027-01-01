@@ -40,9 +40,19 @@ class AndroidOemIntegration(
 ) {
     fun signals(): OemDeviceSignals {
         val pm = context.packageManager
+        // A failed probe is unknown, never "absent" (NUV-NOI-010):
+        // errored features/packages are recorded separately so
+        // classification cannot claim their absence.
+        val unknownFeatures = mutableSetOf<String>()
         val features = KNOWN_FEATURES.filter { feature ->
-            try { pm.hasSystemFeature(feature) } catch (e: RuntimeException) { false }
+            try {
+                pm.hasSystemFeature(feature)
+            } catch (e: RuntimeException) {
+                unknownFeatures += feature
+                false
+            }
         }.toSet()
+        val unknownPackages = mutableSetOf<String>()
         val resolvedPackages = PROBED_PACKAGES.filter { pkg ->
             try {
                 @Suppress("DEPRECATION")
@@ -51,6 +61,7 @@ class AndroidOemIntegration(
             } catch (e: PackageManager.NameNotFoundException) {
                 false
             } catch (e: RuntimeException) {
+                unknownPackages += pkg
                 false
             }
         }.toSet()
@@ -60,7 +71,9 @@ class AndroidOemIntegration(
             model = Build.MODEL,
             device = Build.DEVICE,
             systemFeatures = features,
+            unknownFeatures = unknownFeatures,
             resolvedPackages = resolvedPackages,
+            unknownPackages = unknownPackages,
             hasTvInputService =
                 context.getSystemService(Context.TV_INPUT_SERVICE) != null,
             sdkInt = Build.VERSION.SDK_INT,
@@ -299,13 +312,15 @@ class AndroidOemIntegration(
         }
     }
 
-    private fun declaredPermissions(): Set<String> = try {
+    /** Null when the manifest read itself failed: declaration is
+     *  then unknown, never NOT_DECLARED (NUV-NOI-010). */
+    private fun declaredPermissions(): Set<String>? = try {
         @Suppress("DEPRECATION")
         val info: PackageInfo = context.packageManager
             .getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
         info.requestedPermissions?.toSet() ?: emptySet()
     } catch (e: RuntimeException) {
-        emptySet()
+        null
     }
 
     private fun permissionState(
@@ -315,42 +330,41 @@ class AndroidOemIntegration(
         val permission = capability.permission
             ?: return OemCapabilityState(
                 capability, OemGrantState.UNKNOWN, "no permission name")
-        val granted = try {
+        val granted: Boolean? = try {
             context.checkSelfPermission(permission) ==
                 PackageManager.PERMISSION_GRANTED
         } catch (e: RuntimeException) {
-            return OemCapabilityState(
-                capability, OemGrantState.UNKNOWN, "checkSelfPermission failed")
+            null
         }
-        val declared = permission in declaredPermissions()
+        val declared: Boolean? =
+            declaredPermissions()?.let { permission in it }
         return OemCapabilityState(
             capability,
             classifyPermissionState(declared, granted, previous),
-            "checkSelfPermission($permission), declared=$declared, " +
+            "checkSelfPermission($permission)=$granted, " +
+                "declared=${declared ?: "unknown"}, " +
                 "previous=${previous ?: "none"}")
     }
 
     private fun specialAccessState(
         capability: OemCapability,
         previous: OemGrantState? = null,
-    ): OemCapabilityState =
+    ): OemCapabilityState = try {
         when (capability.id) {
             "overlay.draw" -> OemCapabilityState(
                 capability,
-                if (Settings.canDrawOverlays(context)) OemGrantState.GRANTED
-                else OemGrantState.DENIED,
-                "Settings.canDrawOverlays")
-            "updates.install-request" -> OemCapabilityState(
-                capability,
-                if (context.packageManager.canRequestPackageInstalls())
-                    OemGrantState.GRANTED else OemGrantState.DENIED,
-                "PackageManager.canRequestPackageInstalls (read only)")
+                booleanProbeState(
+                    runCatching { Settings.canDrawOverlays(context) }
+                        .getOrNull()),
+                "Settings.canDrawOverlays (read only)")
+            "updates.install-request" -> installRequestCapabilityState(capability)
             "home.role" -> homeRoleState(capability)
             "usage.stats" -> usageStatsState(capability, previous)
             "settings.write" -> OemCapabilityState(
                 capability,
-                if (Settings.System.canWrite(context)) OemGrantState.GRANTED
-                else OemGrantState.DENIED,
+                booleanProbeState(
+                    runCatching { Settings.System.canWrite(context) }
+                        .getOrNull()),
                 "Settings.System.canWrite (read only)")
             "notifications.listener" -> notificationListenerState(capability)
             "alarm.exact" -> exactAlarmState(capability)
@@ -359,6 +373,41 @@ class AndroidOemIntegration(
                 capability, OemGrantState.UNKNOWN,
                 "special access not probed by this module")
         }
+    } catch (e: RuntimeException) {
+        // A probe error is UNKNOWN, never a refusal (NUV-NOI-010).
+        OemCapabilityState(
+            capability, OemGrantState.UNKNOWN,
+            "special-access probe failed: ${e.javaClass.simpleName}")
+    }
+
+    /**
+     * canRequestPackageInstalls exists only from API 26 and only
+     * means anything when REQUEST_INSTALL_PACKAGES is declared
+     * (minSdk 24): below 26 UNAVAILABLE, undeclared NOT_DECLARED,
+     * unreadable UNKNOWN — never a crash, never a fake DENIED.
+     */
+    private fun installRequestCapabilityState(
+        capability: OemCapability,
+    ): OemCapabilityState {
+        val declared: Boolean? = capability.permission?.let { permission ->
+            declaredPermissions()?.let { permission in it }
+        }
+        val systemAllows: Boolean? =
+            if (Build.VERSION.SDK_INT >= 26 && declared == true) {
+                runCatching {
+                    context.packageManager.canRequestPackageInstalls()
+                }.getOrNull()
+            } else {
+                null
+            }
+        return OemCapabilityState(
+            capability,
+            installRequestState(Build.VERSION.SDK_INT, declared, systemAllows),
+            "sdk=${Build.VERSION.SDK_INT}, declared=${declared ?: "unknown"}, " +
+                "canRequestPackageInstalls=${systemAllows ?: "not queried"} " +
+                "(read only; declaring the permission is an " +
+                "architect/owner decision)")
+    }
 
     private fun usageStatsState(
         capability: OemCapability,
@@ -377,27 +426,33 @@ class AndroidOemIntegration(
                 capability, OemGrantState.UNKNOWN, "AppOps check failed")
         }
         val granted = mode == AppOpsManager.MODE_ALLOWED
-        val declared = capability.permission in declaredPermissions()
+        val declared: Boolean? = capability.permission?.let { permission ->
+            declaredPermissions()?.let { permission in it }
+        }
         return OemCapabilityState(
             capability,
             classifyPermissionState(declared, granted, previous),
-            "AppOps OPSTR_GET_USAGE_STATS mode=$mode, declared=$declared")
+            "AppOps OPSTR_GET_USAGE_STATS mode=$mode, " +
+                "declared=${declared ?: "unknown"}")
     }
 
     private fun notificationListenerState(
         capability: OemCapability,
     ): OemCapabilityState {
+        var readFailed = false
         val enabled = try {
             Settings.Secure.getString(
                 context.contentResolver, "enabled_notification_listeners")
-        } catch (e: RuntimeException) { null }
-        val held = enabled?.split(':')?.any {
-            it.startsWith(context.packageName + "/")
-        } == true
+        } catch (e: RuntimeException) {
+            readFailed = true
+            null
+        }
+        val state = notificationListenerState(
+            enabled, readFailed, context.packageName)
         return OemCapabilityState(
-            capability,
-            if (held) OemGrantState.GRANTED else OemGrantState.DENIED,
-            "enabled_notification_listeners contains own package=$held")
+            capability, state,
+            "enabled_notification_listeners readFailed=$readFailed, " +
+                "own package listed=${state == OemGrantState.GRANTED}")
     }
 
     private fun exactAlarmState(capability: OemCapability): OemCapabilityState {
@@ -411,8 +466,8 @@ class AndroidOemIntegration(
                 capability, OemGrantState.UNAVAILABLE, "AlarmManager absent")
         return OemCapabilityState(
             capability,
-            if (alarm.canScheduleExactAlarms()) OemGrantState.GRANTED
-            else OemGrantState.DENIED,
+            booleanProbeState(
+                runCatching { alarm.canScheduleExactAlarms() }.getOrNull()),
             "AlarmManager.canScheduleExactAlarms (read only)")
     }
 
@@ -425,18 +480,28 @@ class AndroidOemIntegration(
         val roleManager = context.getSystemService(RoleManager::class.java)
             ?: return OemCapabilityState(
                 capability, OemGrantState.UNAVAILABLE, "RoleManager absent")
-        val available = listOf(
+        // Available is not held (NUV-NOI-010): GRANTED only for a
+        // role this app actually holds; unreadable stays UNKNOWN.
+        val observations = listOf(
             RoleManager.ROLE_BROWSER, RoleManager.ROLE_DIALER,
             RoleManager.ROLE_SMS,
-        ).filter { role ->
-            try { roleManager.isRoleAvailable(role) }
-            catch (e: RuntimeException) { false }
+        ).map { role ->
+            val available = runCatching { roleManager.isRoleAvailable(role) }
+                .getOrNull()
+            val held = if (available == true) {
+                runCatching { roleManager.isRoleHeld(role) }.getOrNull()
+            } else {
+                null
+            }
+            role to RoleObservation(available, held)
         }
         return OemCapabilityState(
             capability,
-            if (available.isEmpty()) OemGrantState.UNAVAILABLE
-            else OemGrantState.GRANTED,
-            "non-HOME roles available on device: $available (read only)")
+            otherRolesState(observations.map { it.second }),
+            "non-HOME roles available/held: " +
+                observations.joinToString { (role, obs) ->
+                    "$role=${obs.available}/${obs.held}"
+                } + " (read only)")
     }
 
     private fun homeRoleState(capability: OemCapability): OemCapabilityState {
@@ -450,16 +515,20 @@ class AndroidOemIntegration(
                 ?: return OemCapabilityState(
                     capability, OemGrantState.UNAVAILABLE,
                     "RoleManager service absent")
-        val held = try {
-            roleManager.isRoleHeld(RoleManager.ROLE_HOME)
-        } catch (e: RuntimeException) {
-            return OemCapabilityState(
-                capability, OemGrantState.UNKNOWN, "isRoleHeld failed")
+        val available = runCatching {
+            roleManager.isRoleAvailable(RoleManager.ROLE_HOME)
+        }.getOrNull()
+        val held = if (available == true) {
+            runCatching { roleManager.isRoleHeld(RoleManager.ROLE_HOME) }
+                .getOrNull()
+        } else {
+            null
         }
         return OemCapabilityState(
             capability,
-            if (held) OemGrantState.GRANTED else OemGrantState.DENIED,
-            "RoleManager.isRoleHeld(ROLE_HOME)")
+            roleState(Build.VERSION.SDK_INT, true, available, held),
+            "RoleManager HOME available=${available ?: "unknown"}, " +
+                "held=${held ?: "unknown"} (available is not held)")
     }
 
     private fun intentFor(candidate: OemSettingsCandidate): Intent {

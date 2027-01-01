@@ -3,6 +3,8 @@ package io.nuvia.tv.platform.tvinput
 import android.content.Context
 import android.media.tv.TvContract
 import android.media.tv.TvView
+import android.os.Build
+import android.view.View
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -58,21 +60,36 @@ class PassthroughTvViewSession(
         onEvent(event)
     }
 
+    /**
+     * Freeze/unfreeze without ever calling an API the device lacks
+     * (NUV-NOI-010): native setVideoFrozen is API 36+ only; below
+     * that (MiBox API 34, minSdk 24) pause mutes and hides the
+     * surface, tune/resume shows it again. The SDK check is the
+     * gate — the API-36 call is unreachable on older devices.
+     */
+    private fun setFrozen(frozen: Boolean) {
+        when (videoFreezeMode(Build.VERSION.SDK_INT)) {
+            VideoFreezeMode.NATIVE_API36 -> view.setVideoFrozen(frozen)
+            VideoFreezeMode.HIDE_AND_MUTE_FALLBACK ->
+                view.visibility = if (frozen) View.INVISIBLE else View.VISIBLE
+        }
+    }
+
     /** Null on tune attempted; otherwise the exact refusal. Video is not yet proven. */
     fun tune(input: PhysicalInput): TuneRefusal? {
         val refusal = machine.onTuneAttempt(input)
         if (refusal != null) return refusal
         view.setStreamVolume(1.0f)
-        view.setVideoFrozen(false)
+        setFrozen(false)
         view.tune(input.id, TvContract.buildChannelUriForPassthroughInput(input.id))
         return null
     }
 
-    /** Transient overlay: silence + freeze, session kept. */
+    /** Transient overlay: silence + freeze (or hide fallback), session kept. */
     fun pause() {
         machine.onPause()
         view.setStreamVolume(0.0f)
-        view.setVideoFrozen(true)
+        setFrozen(true)
     }
 
     /** Re-tune the last input after pause/release; null refusal = attempted. */
@@ -85,6 +102,7 @@ class PassthroughTvViewSession(
     fun release() {
         machine.onRelease()
         view.setStreamVolume(0.0f)
+        setFrozen(false)
         view.reset()
     }
 }

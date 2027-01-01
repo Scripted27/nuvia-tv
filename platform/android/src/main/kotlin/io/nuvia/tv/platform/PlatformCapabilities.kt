@@ -18,8 +18,11 @@ data class PlatformCapabilities(
     val hasLeanbackFeature: Boolean,
     /** HOME role exists on this Android version (API 29+). */
     val homeRoleAvailable: Boolean,
-    /** Nuvia currently holds the HOME role. */
+    /** Nuvia currently holds the HOME role. Available != held. */
     val homeRoleHeld: Boolean,
+    /** False when RoleManager answers could not be read: available/
+     *  held are then unknown, not proven false (NUV-NOI-010). */
+    val homeRoleProbeKnown: Boolean = true,
     val sdkInt: Int,
 )
 
@@ -29,11 +32,27 @@ fun Context.platformCapabilities(): PlatformCapabilities {
     val television = packageManager.hasSystemFeature(PackageManager.FEATURE_TELEVISION)
     var roleAvailable = false
     var roleHeld = false
+    var roleProbeKnown = Build.VERSION.SDK_INT < 29
     if (Build.VERSION.SDK_INT >= 29) {
-        val roleManager = getSystemService(RoleManager::class.java)
+        val roleManager = try {
+            getSystemService(RoleManager::class.java)
+        } catch (e: RuntimeException) {
+            null
+        }
         if (roleManager != null) {
-            roleAvailable = roleManager.isRoleAvailable(RoleManager.ROLE_HOME)
-            roleHeld = roleAvailable && roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+            val available = runCatching {
+                roleManager.isRoleAvailable(RoleManager.ROLE_HOME)
+            }.getOrNull()
+            val held = if (available == true) {
+                runCatching { roleManager.isRoleHeld(RoleManager.ROLE_HOME) }
+                    .getOrNull()
+            } else {
+                null
+            }
+            roleProbeKnown = available != null &&
+                (available == false || held != null)
+            roleAvailable = available == true
+            roleHeld = roleAvailable && held == true
         }
     }
     return PlatformCapabilities(
@@ -41,6 +60,7 @@ fun Context.platformCapabilities(): PlatformCapabilities {
         hasLeanbackFeature = leanback,
         homeRoleAvailable = roleAvailable,
         homeRoleHeld = roleHeld,
+        homeRoleProbeKnown = roleProbeKnown,
         sdkInt = Build.VERSION.SDK_INT,
     )
 }
@@ -52,10 +72,23 @@ fun Context.platformCapabilities(): PlatformCapabilities {
  */
 fun Context.homeRoleRequestIntent(): Intent? {
     if (Build.VERSION.SDK_INT < 29) return null
-    val roleManager = getSystemService(RoleManager::class.java) ?: return null
-    if (!roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) return null
-    if (roleManager.isRoleHeld(RoleManager.ROLE_HOME)) return null
-    return roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
+    val roleManager = try {
+        getSystemService(RoleManager::class.java)
+    } catch (e: RuntimeException) {
+        null
+    } ?: return null
+    // Unreadable answers offer nothing rather than guessing.
+    val available = runCatching {
+        roleManager.isRoleAvailable(RoleManager.ROLE_HOME)
+    }.getOrNull() ?: return null
+    if (!available) return null
+    val held = runCatching {
+        roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+    }.getOrNull() ?: return null
+    if (held) return null
+    return runCatching {
+        roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
+    }.getOrNull()
 }
 
 /** System home-app settings, the documented fallback on every OEM. */

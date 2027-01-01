@@ -64,7 +64,15 @@ class AndroidTvInputDiscovery(context: Context) {
         } catch (e: RuntimeException) {
             null // query failed: connection UNKNOWN, never invented
         }
-        val hidden = try { isHidden(appContext) } catch (e: RuntimeException) { false }
+        // Failed isHidden query: hidden state unknown, never claimed
+        // visible (NUV-NOI-010); eligibility becomes UNKNOWN.
+        var hiddenKnown = true
+        val hidden = try {
+            isHidden(appContext)
+        } catch (e: RuntimeException) {
+            hiddenKnown = false
+            false
+        }
         val label = try {
             (loadCustomLabel(appContext) ?: loadLabel(appContext))?.toString()
         } catch (e: RuntimeException) {
@@ -78,6 +86,7 @@ class AndroidTvInputDiscovery(context: Context) {
             servicePackage = serviceInfo?.packageName,
             isPassthrough = isPassthroughInput,
             isHidden = hidden,
+            isHiddenKnown = hiddenKnown,
             rawConnectionState = rawState,
             tunerCount = tunerCount,
             extraText = extras?.keySet()?.joinToString(" "),

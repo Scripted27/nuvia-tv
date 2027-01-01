@@ -165,13 +165,117 @@ fun classifyPermissionState(
     declared: Boolean,
     granted: Boolean,
     previous: OemGrantState?,
+): OemGrantState = classifyPermissionState(
+    declared as Boolean?, granted as Boolean?, previous)
+
+/**
+ * Observation-aware variant (NUV-NOI-010): a probe that could not read
+ * the manifest or the grant is UNKNOWN, never NOT_DECLARED/DENIED.
+ * [declared]/[granted] are null exactly when that read failed.
+ */
+fun classifyPermissionState(
+    declared: Boolean?,
+    granted: Boolean?,
+    previous: OemGrantState?,
 ): OemGrantState = when {
+    granted == true && declared == false -> OemGrantState.UNKNOWN
+    granted == true -> OemGrantState.GRANTED
+    granted == null -> OemGrantState.UNKNOWN
+    declared == null -> OemGrantState.UNKNOWN
     !declared -> OemGrantState.NOT_DECLARED
-    granted -> OemGrantState.GRANTED
     previous == OemGrantState.GRANTED -> OemGrantState.REVOKED
     previous == null || previous == OemGrantState.NOT_REQUESTED ||
         previous == OemGrantState.NOT_DECLARED -> OemGrantState.NOT_REQUESTED
     else -> OemGrantState.DENIED
+}
+
+/** Boolean special-access probe: unreadable (null) is UNKNOWN. */
+fun booleanProbeState(value: Boolean?): OemGrantState = when (value) {
+    true -> OemGrantState.GRANTED
+    false -> OemGrantState.DENIED
+    null -> OemGrantState.UNKNOWN
+}
+
+/**
+ * REQUEST_INSTALL_PACKAGES state (NUV-NOI-010). The per-app
+ * unknown-sources gate and `canRequestPackageInstalls()` exist only
+ * from API 26; minSdk is 24, so below 26 the row is UNAVAILABLE
+ * (different install flow, never a crash, never a fake grant).
+ * Undeclared is NOT_DECLARED, unreadable manifest/system answer is
+ * UNKNOWN, only a declared permission the system currently allows
+ * is GRANTED. Declaring the permission stays an architect/owner
+ * decision; this only classifies.
+ */
+fun installRequestState(
+    sdkInt: Int,
+    declared: Boolean?,
+    systemAllows: Boolean?,
+): OemGrantState = when {
+    sdkInt < 26 -> OemGrantState.UNAVAILABLE
+    declared == null -> OemGrantState.UNKNOWN
+    !declared -> OemGrantState.NOT_DECLARED
+    systemAllows == null -> OemGrantState.UNKNOWN
+    systemAllows -> OemGrantState.GRANTED
+    else -> OemGrantState.DENIED
+}
+
+/**
+ * Role state (NUV-NOI-010): available is not held. GRANTED only when
+ * this app actually holds the role; available-but-not-held is
+ * DENIED (user has not chosen us), unavailable role is
+ * UNAVAILABLE, unreadable answers are UNKNOWN, and RoleManager
+ * itself only exists from API 29.
+ */
+fun roleState(
+    sdkInt: Int,
+    servicePresent: Boolean,
+    available: Boolean?,
+    held: Boolean?,
+): OemGrantState = when {
+    sdkInt < 29 -> OemGrantState.UNKNOWN
+    !servicePresent -> OemGrantState.UNAVAILABLE
+    available == null -> OemGrantState.UNKNOWN
+    !available -> OemGrantState.UNAVAILABLE
+    held == null -> OemGrantState.UNKNOWN
+    held -> OemGrantState.GRANTED
+    else -> OemGrantState.DENIED
+}
+
+/** One non-HOME role observation; nulls are unreadable answers. */
+data class RoleObservation(val available: Boolean?, val held: Boolean?)
+
+/**
+ * Aggregate non-HOME roles: GRANTED only if one is actually held,
+ * DENIED if some are available but none held, UNKNOWN if nothing
+ * could be read conclusively, UNAVAILABLE if none is available.
+ */
+fun otherRolesState(observations: List<RoleObservation>): OemGrantState = when {
+    observations.any { it.available == true && it.held == true } ->
+        OemGrantState.GRANTED
+    observations.any { it.available == true && it.held == false } ->
+        OemGrantState.DENIED
+    observations.any {
+        it.available == null || (it.available == true && it.held == null)
+    } -> OemGrantState.UNKNOWN
+    else -> OemGrantState.UNAVAILABLE
+}
+
+/**
+ * Notification-listener state (NUV-NOI-010): a failed settings read
+ * is UNKNOWN, never DENIED. A readable setting that is absent/empty
+ * or does not name this exact package is DENIED. Component entries
+ * are matched on the exact package before '/', never a prefix.
+ */
+fun notificationListenerState(
+    enabledSetting: String?,
+    readFailed: Boolean,
+    packageName: String,
+): OemGrantState {
+    if (readFailed) return OemGrantState.UNKNOWN
+    val held = enabledSetting?.split(':')?.any { entry ->
+        entry.substringBefore('/') == packageName && '/' in entry
+    } == true
+    return if (held) OemGrantState.GRANTED else OemGrantState.DENIED
 }
 
 /** Snapshot handed to Lumo (provisioning) and Amande (presentation). */

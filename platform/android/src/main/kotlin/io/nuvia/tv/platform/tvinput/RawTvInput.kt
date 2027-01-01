@@ -80,7 +80,11 @@ fun previewEligibilityOf(
     isHidden: Boolean,
     kind: PhysicalSourceKind,
     connection: ConnectionStatus,
+    isHiddenKnown: Boolean = true,
 ): CapabilityStatus = when {
+    // A failed isHidden query proves neither visible nor hidden
+    // (NUV-NOI-010): eligibility is UNKNOWN, never a visible claim.
+    !isHiddenKnown -> CapabilityStatus.UNKNOWN
     isHidden -> CapabilityStatus.UNAVAILABLE
     kind == PhysicalSourceKind.TUNER && !isPassthrough -> CapabilityStatus.UNSUPPORTED
     !isPassthrough -> CapabilityStatus.UNKNOWN
@@ -111,6 +115,8 @@ data class RawTvInput(
     val servicePackage: String?,
     val isPassthrough: Boolean,
     val isHidden: Boolean,
+    /** False when the isHidden query itself failed (NUV-NOI-010). */
+    val isHiddenKnown: Boolean = true,
     /** Raw INPUT_STATE_* value, or null when the query itself failed. */
     val rawConnectionState: Int?,
     val tunerCount: Int = 0,
@@ -131,9 +137,10 @@ data class RawTvInput(
             servicePackage = servicePackage,
             isPassthrough = isPassthrough,
             isHidden = isHidden,
+            isHiddenKnown = isHiddenKnown,
             connection = connection,
             previewEligibility = previewEligibilityOf(
-                isPassthrough, isHidden, kind, connection),
+                isPassthrough, isHidden, kind, connection, isHiddenKnown),
             tunerStandardHint = if (kind == PhysicalSourceKind.TUNER) {
                 tunerStandardHintOf(label, extraText)
             } else {
@@ -160,6 +167,7 @@ data class PhysicalInput(
     val servicePackage: String?,
     val isPassthrough: Boolean,
     val isHidden: Boolean,
+    val isHiddenKnown: Boolean = true,
     val connection: ConnectionStatus,
     val previewEligibility: CapabilityStatus,
     val tunerStandardHint: TunerStandardHint = TunerStandardHint.UNKNOWN,
@@ -170,7 +178,7 @@ data class PhysicalInput(
 
     /** Candidate for a preview attempt; not proof of video. */
     val previewCandidate: Boolean
-        get() = isPassthrough && !isHidden &&
+        get() = isPassthrough && isHiddenKnown && !isHidden &&
             connection == ConnectionStatus.CONNECTED &&
             previewEligibility == CapabilityStatus.AVAILABLE
 
@@ -224,4 +232,31 @@ sealed interface TvDiscoveryResult {
             },
             settings = settings,
         )
+}
+
+/**
+ * Apply explicit disconnection marks keyed by the *real* TvInput id
+ * (e.g. "com.oem.tv/.HdmiInputService/HW5" for HDMI1), never by a
+ * capability id or a label (NUV-NOI-010). Only the exact marked
+ * input is downgraded — HDMI2 keeps its own observed state — and a
+ * later inventory that still lists the marked input connected does
+ * not restore it; only removing the mark (explicit reconnection
+ * event for that same id) does.
+ */
+fun applyDisconnectedSourceMarks(
+    inputs: List<PhysicalInput>,
+    disconnectedTvInputIds: Set<String>,
+): List<PhysicalInput> {
+    if (disconnectedTvInputIds.isEmpty()) return inputs
+    return inputs.map { input ->
+        if (input.id in disconnectedTvInputIds) {
+            input.copy(
+                connection = ConnectionStatus.DISCONNECTED,
+                previewEligibility = CapabilityStatus.UNAVAILABLE,
+                videoConfirmed = false,
+            )
+        } else {
+            input
+        }
+    }
 }
