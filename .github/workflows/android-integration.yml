@@ -50,6 +50,12 @@ jobs:
           AAPT="$(dirname "$SIGNER")/aapt"
           test -x "$AAPT"
           "$AAPT" dump badging "$APK" | sed -n '1p'
+      - name: Upload technical host APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuvia-tv-technical-host
+          path: nuvia-tv/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
       - name: Engine and UI modules
         working-directory: nuvia-tv
         run: gradle --no-daemon -PandroidBuild=true -PengineBuild=true :feature:home:testDebugUnitTest :feature:apps:testDebugUnitTest :feature:settings:testDebugUnitTest --stacktrace
