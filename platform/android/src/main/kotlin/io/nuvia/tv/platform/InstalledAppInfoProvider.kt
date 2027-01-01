@@ -31,6 +31,10 @@ interface InstalledAppInfoProvider {
      * Whether the system currently allows this app to request package
      * installs. Pure query: declaring REQUEST_INSTALL_PACKAGES is an
      * architect/owner decision, never taken in this module.
+     * False below API 26 (no per-app gate exists; minSdk 24), when
+     * the permission is undeclared, and when the query fails — the
+     * matrix row (installRequestState) keeps those cases distinct
+     * as UNAVAILABLE / NOT_DECLARED / UNKNOWN for presentation.
      */
     fun canRequestPackageInstalls(): Boolean
 }
@@ -53,7 +57,10 @@ class AndroidInstalledAppInfoProvider(context: Context) : InstalledAppInfoProvid
 
     override fun canRequestPackageInstalls(): Boolean =
         if (Build.VERSION.SDK_INT >= 26) {
-            appContext.packageManager.canRequestPackageInstalls()
+            // API-26+ only; guarded so API 24/25 never reach the call.
+            runCatching {
+                appContext.packageManager.canRequestPackageInstalls()
+            }.getOrDefault(false)
         } else {
             // Before API 26 there is no per-app unknown-sources gate to query.
             false

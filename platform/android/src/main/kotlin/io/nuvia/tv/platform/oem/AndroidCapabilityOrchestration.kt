@@ -12,11 +12,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 
 /**
  * NUV-NOI-009 — Android trigger sources for [CapabilityOrchestrator].
@@ -108,17 +108,17 @@ fun Context.capabilityTriggers(): Flow<CapabilityTrigger> = callbackFlow {
         // the others, and unregistered parts are never touched.
         if (listenerRegistered) {
             listenerRegistered = false
-            runCatching {
+            try {
                 inputManager?.unregisterInputDeviceListener(listener)
-            }
+            } catch (e: RuntimeException) { /* already released */ }
         }
         if (systemRegistered) {
             systemRegistered = false
-            runCatching { unregisterReceiver(systemReceiver) }
+            try { unregisterReceiver(systemReceiver) } catch (e: RuntimeException) { }
         }
         if (packageRegistered) {
             packageRegistered = false
-            runCatching { unregisterReceiver(packageReceiver) }
+            try { unregisterReceiver(packageReceiver) } catch (e: RuntimeException) { }
         }
     }
     try {
@@ -156,8 +156,10 @@ fun Context.capabilityTriggers(): Flow<CapabilityTrigger> = callbackFlow {
 }.conflate()
 
 /**
- * Orchestrated snapshot stream: initial STARTUP probe, then one
- * refresh per (conflated) trigger. Expensive probes run on
+ * Orchestrated snapshot stream: initial STARTUP probe, one
+ * refresh per (conflated) trigger, and every manual/lifecycle
+ * refresh the host calls on the orchestrator (published through
+ * [CapabilityOrchestrator.snapshots]). Expensive probes run on
  * [Dispatchers.Default], never on the graphics/main thread.
  * Probe failures surface as STALE_PROBE_ERROR snapshots keeping
  * the last-known states (usable ids empty) — collectors never
@@ -169,19 +171,27 @@ fun Context.observeOrchestratedCapabilities(
     orchestrator: CapabilityOrchestrator = CapabilityOrchestrator { previous ->
         integration.capabilityStates(previous)
     },
-): Flow<CapabilityOrchestrationSnapshot> = kotlinx.coroutines.flow.flow {
-    suspend fun refreshOffGraphics(
-        trigger: CapabilityTrigger,
-    ): CapabilityOrchestrationSnapshot {
-        currentCoroutineContext().ensureActive()
-        val snapshot = withContext(Dispatchers.Default) {
+): Flow<CapabilityOrchestrationSnapshot> = callbackFlow {
+    // Every refresh publishes on orchestrator.snapshots, including
+    // MANUAL / lifecycle refreshes the host calls directly on the
+    // orchestrator (NUV-NOI-010): collectors see them without a
+    // broadcast. Probes stay serialized inside the orchestrator
+    // and run off the graphics thread.
+    val snapshotJob = launch {
+        orchestrator.snapshots.filterNotNull().collect { trySend(it) }
+    }
+    val triggerJob = launch(Dispatchers.Default) {
+        capabilityTriggers().collect { trigger ->
+            currentCoroutineContext().ensureActive()
             orchestrator.refresh(trigger)
         }
-        currentCoroutineContext().ensureActive()
-        return snapshot
     }
-    emit(refreshOffGraphics(CapabilityTrigger.STARTUP))
-    capabilityTriggers()
-        .map { trigger -> refreshOffGraphics(trigger) }
-        .collect { emit(it) }
+    launch(Dispatchers.Default) {
+        currentCoroutineContext().ensureActive()
+        orchestrator.refresh(CapabilityTrigger.STARTUP)
+    }
+    awaitClose {
+        snapshotJob.cancel()
+        triggerJob.cancel()
+    }
 }

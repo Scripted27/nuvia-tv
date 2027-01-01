@@ -58,6 +58,19 @@ sealed interface TvViewEvent {
     data class ContentAllowed(val inputId: String) : TvViewEvent
 }
 
+/**
+ * How a pause freezes video on this Android version (NUV-NOI-010).
+ * `TvView.setVideoFrozen` only exists from API 36 (verified against
+ * android.jar 34/35/36); calling it on the MiBox (API 34) or any
+ * minSdk-24 device would crash with NoSuchMethodError. Below 36 the
+ * fallback is mute + hide the surface, restored on tune/resume.
+ */
+enum class VideoFreezeMode { NATIVE_API36, HIDE_AND_MUTE_FALLBACK }
+
+fun videoFreezeMode(sdkInt: Int): VideoFreezeMode =
+    if (sdkInt >= 36) VideoFreezeMode.NATIVE_API36
+    else VideoFreezeMode.HIDE_AND_MUTE_FALLBACK
+
 /** Typed tune refusals (PR7 surface, preserved). */
 enum class TuneRefusal { NOT_PASSTHROUGH, HIDDEN, NOT_CONNECTED, NOT_ELIGIBLE, RELEASED }
 

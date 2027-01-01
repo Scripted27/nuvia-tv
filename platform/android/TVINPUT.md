@@ -87,3 +87,15 @@ inventé) et le cycle de vie TvView sont purs et testés sans Android.
 `PassthroughTvViewSession` expose `state: StateFlow<TvViewState>` et
 conserve les refus typés ; `Unsupported`/`Unavailable`/`Ready` restent
 distincts et une erreur n'est jamais un catalogue vide.
+
+## Fiabilisation NUV-NOI-010
+
+- `TvView.setVideoFrozen` n'existe qu'à partir d'API 36 (vérifié sur
+  android.jar 34/35/36) : gardé par `videoFreezeMode(sdk)`, repli
+  silence + surface masquée sous API 36 (MiBox API 34, minSdk 24),
+  restauré à la syntonisation/reprise. Aucun appel API 36 atteignable
+  sur appareil plus ancien.
+- Échec de la requête `isHidden` : `isHiddenKnown=false`, éligibilité
+  `UNKNOWN`, jamais candidat — visible n'est pas prouvé.
+- Déconnexions par id TvInput réel via
+  `applyDisconnectedSourceMarks` : seule l'entrée exacte est dégradée.
