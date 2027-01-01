@@ -131,3 +131,45 @@ dans `core:model` (son périmètre), pas dans `platform:android`.
   (TCP Java intercepté, connu), à prouver en CI après intégration.
 - Aucune performance supposée : frame/jank/PSS et focus réel à mesurer
   sur MiBox après branchement de l'hôte, selon le protocole PR #4.
+
+## NUV-AMA-003 — accueil adaptatif (base architecture/adaptive-device-capabilities)
+
+- Section Live composée par l'hôte via le slot `liveSection` de
+  `HomeScreen`, affichée seulement si `DeviceCapabilities.showLive`
+  (ADR : masquage total sans source utilisable, cas MiBox).
+- Nouveau module préparé `feature:live` : sélecteur de sources
+  actionnables, fenêtre vidéo en slot hôte, états
+  chargement/déconnexion/indisponibilité/erreur, restauration du
+  focus quand la fenêtre disparaît. Inclusion `settings.gradle.kts`
+  et CI : architecte.
+- `EngineDialog` (PIS-003, PR #7 `43f6671`) absent de la référence
+  épinglée PR #6 `2bede668` : confirmation d'installation par slot
+  dialogue hôte documenté dans settings, aucun dialogue local,
+  aucune signature inventée. Branchement direct dès épinglage PR #7
+  ou successeur arbitré.
+- `EngineMediaFrame` (PIS-004) non livré dans la référence épinglée :
+  libellé/état Live sous la fenêtre, pas en surimpression non
+  garantie au-dessus de la surface.
+- Écarts PIS-002 toujours ouverts : `EngineRow`/`EngineGrid` sans
+  état/restauration, focus initial non à usage unique, pas de
+  callback Menu sur `EngineCard` ; conteneurs locaux avec état,
+  désarmement du focus initial et `onPreviewKeyEvent` conservés.
+
+## Alignement NUV-AMA-003 (arbitrages 2027-01-01 19:30 CET)
+
+- Référence plateforme canonique Noisette PR #7, prolongée PR #10
+  `f5706418120ded3a1db3d4e62c52275ebaf99a30` ; PR #9 réserve
+  comparative sans fusion. Session Live alignée par projection hôte
+  (événements/restrictions/refus typés, raisons fermées), sélecteur
+  `LiveSourceUi` libellé/type fin, sélection intention seule.
+- Diagnostics/provisionnement alignés contrats Lumo PR #5/#6 :
+  aperçu exact confirmé avant export explicite, consentement borné
+  et révocable, retour au classique. Réglages OEM projetés avec
+  qualité spécifique/repli générique et libellés honnêtes.
+- Focus Live corrigé : requesters stables par id, initial jamais
+  réarmé par la liste, booléen `requestFocus()` respecté,
+  Visible -> Hidden émet la restauration, id/index focalisés remontés.
+- `EngineMediaFrame` : API réelle Pistache seulement quand
+  stabilisée/épinglée ; slot hôte conservé, aucun cadre concurrent.
+  CI intégrée 53176600784 : Home/Apps/Settings seulement, ni ces
+  modifications ni Live.

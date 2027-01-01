@@ -2,6 +2,7 @@ package io.nuvia.tv.feature.home
 
 import io.nuvia.tv.model.CatalogFailure
 import io.nuvia.tv.model.CatalogSnapshot
+import io.nuvia.tv.model.DeviceCapabilities
 import io.nuvia.tv.model.LauncherApp
 
 /** États d'accueil indépendants des services Android (NUV-AMA-001). */
@@ -82,3 +83,34 @@ fun homeAppKindLabel(key: String, tvAppKeys: Set<String>?): String? = when {
     key in tvAppKeys -> "Application TV"
     else -> "Sans entrée TV"
 }
+
+/** Sections de l'accueil adaptatif (NUV-AMA-003). */
+enum class HomeSection { HERO, LIVE, FAVORITES }
+
+/**
+ * Architecture d'accueil adaptative : la section Live n'existe que si
+ * une source réelle utilisable est prouvée par les capacités
+ * (`showLive`). Sur MiBox sans source, elle est totalement absente,
+ * sans trou ni arrêt D-pad. Sans capacités fournies, accueil actuel.
+ */
+fun homeSections(capabilities: DeviceCapabilities): List<HomeSection> =
+    if (capabilities.showLive) {
+        listOf(HomeSection.HERO, HomeSection.LIVE, HomeSection.FAVORITES)
+    } else {
+        listOf(HomeSection.HERO, HomeSection.FAVORITES)
+    }
+
+/**
+ * Voisin stable quand la section Live disparaît pendant la navigation
+ * (capacité retirée) : le focus revient aux favoris, jamais perdu.
+ * `null` si Live n'a pas disparu.
+ */
+fun homeFocusNeighborAfterLiveGone(
+    previous: List<HomeSection>,
+    current: List<HomeSection>,
+): HomeSection? =
+    if (HomeSection.LIVE in previous && HomeSection.LIVE !in current) {
+        HomeSection.FAVORITES
+    } else {
+        null
+    }

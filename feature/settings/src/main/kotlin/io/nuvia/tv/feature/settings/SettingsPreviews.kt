@@ -12,6 +12,13 @@ import io.nuvia.design.core.TabPresentationTokens
 import io.nuvia.design.core.ThemeAppearanceTokens
 import io.nuvia.design.core.TypographyCustomizationTokens
 import io.nuvia.design.ui.EngineTheme
+import io.nuvia.tv.model.CapabilityStatus
+import io.nuvia.tv.model.ConnectionStatus
+import io.nuvia.tv.model.DeviceCapabilities
+import io.nuvia.tv.model.InputDiscovery
+import io.nuvia.tv.model.InputKind
+import io.nuvia.tv.model.LiveInput
+import io.nuvia.tv.model.SettingsKind
 
 @Preview(name = "Réglages 1080p — données simulées", widthDp = 1920, heightDp = 1080)
 @Composable
@@ -30,6 +37,45 @@ private fun SettingsPreview() {
             onTabsChange = { tabs = it },
             menu = menu,
             onMenuChange = { menu = it },
+            // Capacités simulées, preview uniquement.
+            capabilities = DeviceCapabilities(
+                discovery = InputDiscovery.Ready(
+                    listOf(
+                        LiveInput(
+                            id = "sim-hdmi",
+                            kind = InputKind.HDMI,
+                            connection = ConnectionStatus.CONNECTED,
+                            preview = CapabilityStatus.AVAILABLE,
+                            manufacturerFallback = CapabilityStatus.UNKNOWN,
+                        ),
+                    ),
+                ),
+                settings = setOf(SettingsKind.OEM_IMAGE, SettingsKind.SOURCES),
+                extendedDiagnostics = CapabilityStatus.AVAILABLE,
+            ),
+            manufacturerEntries = listOf(
+                ManufacturerSettingsUi(
+                    id = "sim-sources",
+                    kind = SettingsKind.SOURCES,
+                    quality = ManufacturerSettingsQuality.SPECIFIC,
+                    offerable = true,
+                ),
+                ManufacturerSettingsUi(
+                    id = "sim-image",
+                    kind = SettingsKind.OEM_IMAGE,
+                    quality = ManufacturerSettingsQuality.GENERIC_FALLBACK,
+                    offerable = true,
+                ),
+            ),
+            diagnosticsState = DiagnosticsUiState.ReadyToShare(
+                preview = DiagnosticsPreviewUi(
+                    eventCount = 1,
+                    errorCount = 0,
+                    includedSections = listOf("appareil anonymisé"),
+                    previewLines = listOf("Événement simulé, preview uniquement."),
+                ),
+            ),
+            adbState = AdbIntegrationUiState.OfferedOptional,
             updateState = UpdateUiState.Available(
                 versionLabel = "aperçu",
                 notes = "Notes simulées, preview uniquement.",
