@@ -3,18 +3,17 @@ package io.nuvia.tv.feature.diagnostics
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** NUV-LUM-007 : tests négatifs d'unification, chemins réels. */
 class DiagnosticUnificationTest {
     @Test fun systemAppWithoutReadLogsRefusedFullLogcat() {
-        assertEquals(LogcatAccess.OWN_PROCESS, LogcatPlanner.plan(false, true).access)
+        assertEquals(LogcatAccess.OWN_PROCESS, LogcatPlanner.planForCollect({ false }, true).access)
     }
     @Test fun readLogsGrantedThenWithdrawnClosesFullLogcat() {
-        assertEquals(LogcatAccess.FULL_WITH_PERMISSION, LogcatPlanner.plan(true, false).access)
-        assertEquals(LogcatAccess.OWN_PROCESS, LogcatPlanner.plan(false, false).access)
-        assertEquals(LogcatAccess.OWN_PROCESS, DiagnosticHardening.logcatAccess(false))
+        assertEquals(LogcatAccess.FULL_WITH_PERMISSION, LogcatPlanner.planForCollect({ true }, false).access)
+        assertEquals(LogcatAccess.OWN_PROCESS, LogcatPlanner.planForCollect({ false }, false).access)
+        assertEquals(LogcatAccess.OWN_PROCESS, DiagnosticHardening.logcatAccess({ false }))
     }
     @Test fun previewFiltersSecretsEmailIpMacTokenPathAndUrlParams() {
         val p = DiagnosticExporter.preview(
@@ -40,9 +39,12 @@ class DiagnosticUnificationTest {
     }
     @Test fun exportIdenticalToValidatedPreviewOnly() {
         val p = DiagnosticExporter.preview(mapOf("model" to "MiTV"), listOf("boot"), emptyMap())
-        assertEquals(p.lines, DiagnosticExporter.exportLines(p, true, true))
-        assertNull(DiagnosticExporter.exportLines(p, false, true))
-        assertNull(DiagnosticExporter.exportLines(p, true, false))
+        val exported = DiagnosticExportFlow.export(p, p.confirm(), true, "diag")
+        assertEquals(p.lines, (exported as DiagnosticExportResult.Exported).lines)
+        assertTrue(DiagnosticExportFlow.export(p, p.confirm(), false, "diag")
+            is DiagnosticExportResult.Refused)
+        assertTrue(DiagnosticExportFlow.export(p, null, true, "diag")
+            is DiagnosticExportResult.Refused)
         assertFalse(p.matchesExport(p.lines + "ligne ajoutée"))
         assertFalse(DiagnosticHardening.exportMatchesPreview(p, p.lines.drop(1)))
     }
