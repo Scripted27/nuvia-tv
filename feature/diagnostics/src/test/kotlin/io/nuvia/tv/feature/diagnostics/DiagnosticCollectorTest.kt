@@ -1,0 +1,44 @@
+package io.nuvia.tv.feature.diagnostics
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class DiagnosticCollectorTest {
+    @Test fun ipAndMacMasked() {
+        val s = DiagnosticCollector.snapshot(RawDeviceInfo(null,null,null,null,null,
+            null,null,null,null,null,null,null,null,null,null,"192.168.1.75","aa:bb:cc:dd:ee:ff",null,null))
+        assertEquals("192.168.x.x", s["ip"]); assertEquals("aa:bb:xx:xx:xx:xx", s["mac"])
+    }
+    @Test fun fingerprintTruncated() {
+        val s = DiagnosticCollector.snapshot(RawDeviceInfo(null,null,null,null,
+            "Xiaomi/brand/device:14/UKQ1/1234567:user/release-keys",
+            null,null,null,null,null,null,null,null,null,null,null,null,null,null))
+        assertTrue(s["fingerprint"]!!.length <= 25)
+    }
+    @Test fun nullsOmitted() {
+        val s = DiagnosticCollector.snapshot(RawDeviceInfo("Xiaomi",null,null,34,null,
+            null,null,null,null,1920,1080,320,60f,null,"wifi",null,null,null,null))
+        assertEquals("1920x1080", s["display"]); assertFalse(s.containsKey("model"))
+    }
+    @Test fun perfBoundedAndSummary() {
+        val r = PerfRecorder(3)
+        repeat(5) { r.record("cold", (it + 1) * 100L, it.toLong()) }
+        assertEquals(3, r.all().size); assertEquals(2L, r.dropped)
+        assertEquals(500L, r.summary()["max"])
+    }
+    @Test fun logcatOwnProcessWithoutPermission() {
+        assertEquals(LogcatAccess.OWN_PROCESS, LogcatPolicy.plan(false, false).access)
+        assertEquals(LogcatAccess.FULL_WITH_PERMISSION, LogcatPolicy.plan(true, false).access)
+    }
+    @Test fun exportNeedsGestureAndPreview() {
+        assertFalse(DiagnosticExporter.canExport(false, true))
+        assertFalse(DiagnosticExporter.canExport(true, false))
+        assertTrue(DiagnosticExporter.canExport(true, true))
+    }
+    @Test fun previewListsExclusions() {
+        val p = DiagnosticExporter.preview(mapOf("model" to "MiTV"), listOf("boot"), mapOf("p50" to 10L))
+        assertTrue(p.excluded.isNotEmpty()); assertTrue(p.lines.any { it.contains("MiTV") })
+    }
+}
