@@ -249,7 +249,11 @@ fun SettingsScreen(
                 }
             },
     ) {
-        val margin = if (maxWidth < 960.dp) 32.dp else 48.dp
+        val margin = when {
+            maxWidth < 960.dp -> 32.dp
+            maxWidth < 1600.dp -> 48.dp
+            else -> 64.dp
+        }
         val twoColumns = settingsColumnsForWidthDp(maxWidth.value.toInt()) >= 2
         Column(
             modifier = Modifier

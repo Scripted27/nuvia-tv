@@ -202,7 +202,8 @@ private fun ScrollableChoiceRow(content: @Composable () -> Unit) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.horizontalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            // Marge de fin : dernier choix entièrement visible au focus.
+            .padding(start = 8.dp, end = 24.dp, top = 8.dp, bottom = 8.dp),
     ) { content() }
 }
 

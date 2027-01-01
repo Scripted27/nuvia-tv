@@ -73,12 +73,29 @@ fun restoreFocusIndex(
 /** Adaptation 720p / 1080p / 4K exprimée en dp logiques, sans supposer un appareil. */
 data class HomeLayout(val horizontalMarginDp: Int, val favoriteTileWidthDp: Int, val heroHeightFraction: Float)
 
-fun homeLayoutForWidthDp(widthDp: Int): HomeLayout = when {
+fun homeLayoutForWidthDp(widthDp: Int): HomeLayout =
+    homeLayoutForWidthDp(widthDp, fontScale = 1f)
+
+/**
+ * Polices personnalisées (NUV-AMA-005 lot B) : à grande échelle de
+ * police, tuiles élargies pour les libellés longs et marge réduite
+ * pour garder le contenu dans le champ, sans plafond arbitraire.
+ */
+fun homeLayoutForWidthDp(widthDp: Int, fontScale: Float): HomeLayout {
+    val base = when {
     // Tuiles assez larges pour le sous-titre de type d'entrée
     // (« Sans entrée TV ») sans troncature à une ligne (NUV-AMA-004).
     widthDp < 960 -> HomeLayout(horizontalMarginDp = 32, favoriteTileWidthDp = 188, heroHeightFraction = 0.52f)
     widthDp < 1600 -> HomeLayout(horizontalMarginDp = 48, favoriteTileWidthDp = 220, heroHeightFraction = 0.56f)
     else -> HomeLayout(horizontalMarginDp = 64, favoriteTileWidthDp = 256, heroHeightFraction = 0.60f)
+    }
+    if (fontScale <= 1.15f) return base
+    val tile = (base.favoriteTileWidthDp * fontScale).toInt()
+        .coerceAtMost(widthDp.coerceAtLeast(base.favoriteTileWidthDp))
+    return base.copy(
+        horizontalMarginDp = (base.horizontalMarginDp - 8).coerceAtLeast(24),
+        favoriteTileWidthDp = tile,
+    )
 }
 
 /**
@@ -93,8 +110,11 @@ const val HOME_HERO_MAX_HEIGHT_DP: Int = 480
 
 fun homeHeroHeightDp(viewportHeightDp: Int, heroHeightFraction: Float): Int {
     if (viewportHeightDp <= 0) return HOME_HERO_MIN_HEIGHT_DP
+    // Viewport bas (540 dp logiques) : héros plafonné pour que
+    // l'en-tête et le début des favoris restent dans le champ.
+    val cap = if (viewportHeightDp <= 540) 280 else HOME_HERO_MAX_HEIGHT_DP
     return (viewportHeightDp * heroHeightFraction).toInt()
-        .coerceIn(HOME_HERO_MIN_HEIGHT_DP, HOME_HERO_MAX_HEIGHT_DP)
+        .coerceIn(HOME_HERO_MIN_HEIGHT_DP, cap)
 }
 
 /** Demandeur unique du focus initial de l'accueil (NUV-AMA-004). */

@@ -35,7 +35,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import io.nuvia.design.core.DesignTokens
 import io.nuvia.design.core.EngineFocusTokens
 import io.nuvia.design.core.EngineRenderProfileTokens
@@ -163,7 +165,12 @@ fun HomeScreen(
             },
     ) {
         val viewportHeightDp = maxHeight.value.toInt()
-        val layout = homeLayoutForWidthDp(maxWidth.value.toInt())
+        val layout = homeLayoutForWidthDp(
+            maxWidth.value.toInt(),
+            fontScale = LocalDensity.current.fontScale,
+        )
+        val homeScrollState = rememberScrollState()
+        val homeScope = androidx.compose.runtime.rememberCoroutineScope()
         // Accueil défilant (NUV-AMA-004) : sur 540 dp de haut, héros
         // borné + Live + favoris dépassent le viewport ; le défilement
         // vertical rend les favoris atteignables au D-pad même quand
@@ -171,7 +178,7 @@ fun HomeScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(homeScrollState)
                 .padding(horizontal = layout.horizontalMarginDp.dp, vertical = 24.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -183,7 +190,17 @@ fun HomeScreen(
                 EngineButton(
                     label = "Applications",
                     onClick = onOpenApps,
-                    modifier = Modifier.focusRequester(applicationsFocusRequester),
+                    modifier = Modifier
+                        .focusRequester(applicationsFocusRequester)
+                        // Remontée depuis les favoris défilés :
+                        // l'en-tête revient dans le champ.
+                        .onFocusChanged {
+                            if (it.isFocused) {
+                                homeScope.launch {
+                                    homeScrollState.animateScrollTo(0)
+                                }
+                            }
+                        },
                     focusTokens = focusTokens.copy(
                         requestInitialFocus =
                             initialFocusTarget == HomeInitialFocusTarget.HEADER,

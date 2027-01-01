@@ -309,4 +309,18 @@ class HomeAma004Test {
         guard.reset()
         assertTrue(guard.onKeyDown("back"))
     }
+
+    @Test fun heroCappedOnLowViewport() {
+        assertEquals(280, homeHeroHeightDp(540, 0.60f))
+        assertEquals(200, homeHeroHeightDp(360, 0.52f))
+        assertEquals(480, homeHeroHeightDp(1080, 0.60f))
+    }
+
+    @Test fun largeFontScaleWidensTilesAndKeepsMargin() {
+        val normal = homeLayoutForWidthDp(960, 1f)
+        val large = homeLayoutForWidthDp(960, 1.5f)
+        assertTrue(large.favoriteTileWidthDp > normal.favoriteTileWidthDp)
+        assertTrue(large.horizontalMarginDp >= 24)
+        assertEquals(normal, homeLayoutForWidthDp(960, 1.1f))
+    }
 }
