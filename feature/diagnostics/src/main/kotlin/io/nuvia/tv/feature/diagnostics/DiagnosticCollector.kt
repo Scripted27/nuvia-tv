@@ -1,5 +1,9 @@
 package io.nuvia.tv.feature.diagnostics
 
+import io.nuvia.tv.diagnostics.DiagnosticRedactor
+import io.nuvia.tv.diagnostics.ExportPreview
+import io.nuvia.tv.diagnostics.LogcatPolicy
+
 /** NUV-LUM-005: operational collection contracts. Pure Kotlin, no Android,
  *  no automatic sending. Platform layer supplies raw values; everything
  *  here is bounded, masked and previewed before any export. */
@@ -63,17 +67,24 @@ enum class LogcatAccess { OWN_PROCESS, FULL_WITH_PERMISSION, UNAVAILABLE }
 
 data class LogcatPlan(val access: LogcatAccess, val maxLines: Int, val note: String)
 
-object LogcatPolicy {
-    fun plan(hasReadLogs: Boolean, isSystemApp: Boolean): LogcatPlan = when {
-        hasReadLogs || isSystemApp -> LogcatPlan(LogcatAccess.FULL_WITH_PERMISSION, 2000,
-            "Logcat complet seulement si le droit est réellement accordé.")
-        else -> LogcatPlan(LogcatAccess.OWN_PROCESS, 1000,
-            "Sans READ_LOGS, Android limite logcat au processus de Nuvia.")
+/** Plan d'accès logcat branché sur la politique canonique unique
+ *  [LogcatPolicy] : complet uniquement si READ_LOGS est effectivement
+ *  accordé, le statut système ne donne aucun droit supplémentaire. */
+object LogcatPlanner {
+    fun plan(hasReadLogs: Boolean, isSystemApp: Boolean): LogcatPlan {
+        val policy = LogcatPolicy(
+            maxLines = if (hasReadLogs) 2000 else 1000,
+            extendedAccessVerified = hasReadLogs,
+        )
+        return if (policy.fullAccessGranted(hasReadLogs)) {
+            LogcatPlan(LogcatAccess.FULL_WITH_PERMISSION, policy.maxLines,
+                "Logcat complet seulement si READ_LOGS est réellement accordé.")
+        } else {
+            LogcatPlan(LogcatAccess.OWN_PROCESS, policy.maxLines,
+                "Sans READ_LOGS, Android limite logcat au processus de Nuvia, statut système sans effet.")
+        }
     }
 }
-
-data class ExportPreview(val lines: List<String>, val excluded: List<String>,
-                         val totalBytes: Int)
 
 object DiagnosticExporter {
     fun preview(snapshot: Map<String, String>, events: List<String>,
@@ -84,9 +95,17 @@ object DiagnosticExporter {
         lines += "== Événements Nuvia (${events.size}) =="; lines += events
         val excluded = listOf("adresses IP et MAC en clair", "identifiants de compte",
             "jetons et mots de passe", "chemins personnels", "liste des applications")
-        return ExportPreview(lines, excluded, lines.sumOf { it.length + 1 })
+        // Pipeline unique : collecte, masquage et filtrage de chaque ligne,
+        // taille en octets UTF-8 réels, aucun contournement.
+        val filtered = lines.map(DiagnosticRedactor::redactText)
+        return ExportPreview(filtered, excluded, DiagnosticRedactor.utf8Bytes(filtered))
     }
     /** Export is refused without an explicit user gesture and confirmed preview. */
     fun canExport(userGesture: Boolean, previewConfirmed: Boolean): Boolean =
         userGesture && previewConfirmed
+    /** Export strictement identique à l'aperçu validé, sinon refus. */
+    fun exportLines(preview: ExportPreview, userGesture: Boolean,
+                    previewConfirmed: Boolean): List<String>? =
+        if (canExport(userGesture, previewConfirmed) && preview.matchesExport(preview.lines))
+            preview.lines else null
 }
