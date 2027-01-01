@@ -269,11 +269,40 @@ data class DiagnosticsPreviewUi(
      * génération relue, jamais pour un aperçu régénéré entre-temps.
      */
     val previewGenerationId: Long = 0,
+    /**
+     * Taille UTF-8 du contrat Lumo `ExportPreview.totalBytes`
+     * (chaque ligne + 1 octet de fin de ligne), projetée par l'hôte.
+     * L'interface ne recalcule pas une canonicalisation concurrente :
+     * elle refuse seulement une projection incohérente avec les lignes.
+     */
+    val totalBytes: Int = previewLines.sumOf {
+        it.toByteArray(Charsets.UTF_8).size + 1
+    },
+    /**
+     * Empreinte projetée par l'hôte depuis
+     * `ExportPreview.fingerprint()` Lumo, si disponible. Présente et
+     * différente de l'empreinte des lignes présentées = refus.
+     * Elle ne constitue jamais une autorisation autonome.
+     */
+    val contractFingerprint: String? = null,
 ) {
     init {
         require(eventCount >= 0 && errorCount >= 0 && logcatLineCount >= 0)
         require(droppedEventCount >= 0)
+        require(totalBytes >= 0)
+        require(
+            contractFingerprint == null ||
+                (contractFingerprint.length == 64 &&
+                    contractFingerprint.all { it in '0'..'9' || it in 'a'..'f' }),
+        )
     }
+
+    /** Cohérence de projection avec le contrat Lumo, sans décision métier. */
+    fun isContractConsistent(): Boolean =
+        totalBytes == previewLines.sumOf {
+            it.toByteArray(Charsets.UTF_8).size + 1
+        } && (contractFingerprint == null ||
+            contractFingerprint == fingerprint())
 
     val totalCount: Int get() = eventCount + errorCount + logcatLineCount
 }
@@ -297,10 +326,12 @@ enum class DiagnosticsErrorReason {
  * EMPTY_BUNDLE) : raisons fermées localisables, aucun texte libre.
  */
 enum class DiagnosticsExportRejection {
-    INVALID_FILENAME,
     NOT_USER_INITIATED,
     PREVIEW_NOT_CONFIRMED,
+    PREVIEW_CHANGED_AFTER_CONSENT,
+    EXPORT_DIFFERS_FROM_PREVIEW,
     EMPTY_BUNDLE,
+    INVALID_FILENAME,
 }
 
 fun diagnosticsExportRejectionLabel(
@@ -314,6 +345,10 @@ fun diagnosticsExportRejectionLabel(
         "Relisez et confirmez l'aperçu avant l'export."
     DiagnosticsExportRejection.EMPTY_BUNDLE ->
         "Aucun événement à exporter."
+    DiagnosticsExportRejection.PREVIEW_CHANGED_AFTER_CONSENT ->
+        "Aperçu modifié depuis la confirmation : relisez-le."
+    DiagnosticsExportRejection.EXPORT_DIFFERS_FROM_PREVIEW ->
+        "Export refusé : il diffère de l'aperçu confirmé."
 }
 
 /** Projection depuis le nom du rejet du contrat ; inconnu = null. */
@@ -390,6 +425,7 @@ sealed interface DiagnosticsUiState {
  */
 fun DiagnosticsUiState.canShare(): Boolean =
     this is DiagnosticsUiState.ReadyToShare &&
+        preview.isContractConsistent() &&
         previewConfirmed &&
         confirmedGenerationId == preview.previewGenerationId &&
         confirmedFingerprint == preview.fingerprint() &&
@@ -661,87 +697,90 @@ fun resolveInstallConfirmation(
     InstallConfirmationState.Closed to (confirmed && state is InstallConfirmationState.Open)
 
 /**
- * Instantané immuable du contenu anonymisé confirmé (arbitrage
- * LUM-007 du 2027-01-01) : octets UTF-8 définitifs figés au moment
- * de l'armement, copie défensive à l'entrée comme à la sortie.
- * L'hôte doit exporter ces octets tels quels, ou refuser ; toute
- * nouvelle collecte après confirmation est interdite par ce
- * contrat d'interface. L'empreinte SHA-256 est calculée sur ces
- * octets exacts ; elle lie la confirmation à l'instantané, mais
- * ne constitue jamais, à elle seule, une preuve de consentement :
- * le consentement valide est vérifié séparément avant export.
- * Aucun contenu n'est journalisé ici.
+ * Instantané immuable de l'aperçu confirmé, aligné sur le contrat
+ * métier Lumo c2999d5 : les lignes exactes de `ExportPreview.lines`,
+ * `totalBytes` (UTF-8, +1 par ligne) et l'empreinte
+ * `ExportPreview.fingerprint()` (SHA-256 sur totalBytes décimal,
+ * octet 0, puis chaque ligne UTF-8 suivie d'un octet 0).
+ * Aucune canonicalisation d'interface concurrente. L'hôte transmet
+ * ces valeurs à `DiagnosticExportFlow.export` /
+ * `ExportPolicy.evaluateConfirmed`, seule décision finale ; cette
+ * empreinte ne constitue jamais une autorisation autonome et aucun
+ * contenu n'est journalisé ici.
  */
 class DiagnosticsExportSnapshot internal constructor(
     val previewGenerationId: Long,
-    contentUtf8: ByteArray,
+    lines: List<String>,
+    val totalBytes: Int,
 ) {
-    private val frozenContent: ByteArray = contentUtf8.copyOf()
+    /** Lignes exactes figées, copie défensive. */
+    val lines: List<String> = lines.toList()
 
-    /** Copie défensive : muter le retour ne touche pas l'instantané. */
-    fun contentUtf8(): ByteArray = frozenContent.copyOf()
+    val lineCount: Int get() = lines.size
 
-    val fingerprint: String =
-        java.security.MessageDigest.getInstance("SHA-256")
-            .digest(frozenContent)
-            .joinToString("") { "%02x".format(it) }
+    /** Octets définitifs des lignes exactes, une fin de ligne par ligne. */
+    fun contentUtf8(): ByteArray =
+        if (lines.isEmpty()) {
+            ByteArray(0)
+        } else {
+            lines.joinToString(separator = "\n", postfix = "\n")
+                .toByteArray(Charsets.UTF_8)
+        }
 
-    /** Revérification avant export : empreinte recalculée sur les octets figés. */
-    fun verifyFingerprint(expected: String): Boolean {
-        val recomputed = java.security.MessageDigest
-            .getInstance("SHA-256")
-            .digest(frozenContent)
-            .joinToString("") { "%02x".format(it) }
-        return expected.length == 64 &&
+    val fingerprint: String = run {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        digest.update(totalBytes.toString().toByteArray(Charsets.UTF_8))
+        digest.update(0)
+        lines.forEach { line ->
+            digest.update(line.toByteArray(Charsets.UTF_8))
+            digest.update(0)
+        }
+        digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** Revérification d'identité, pas une autorisation d'export. */
+    fun verifyFingerprint(expected: String): Boolean =
+        expected.length == 64 &&
             java.security.MessageDigest.isEqual(
                 expected.toByteArray(Charsets.UTF_8),
-                recomputed.toByteArray(Charsets.UTF_8),
+                fingerprint.toByteArray(Charsets.UTF_8),
             )
-    }
 
     override fun equals(other: Any?): Boolean =
         other is DiagnosticsExportSnapshot &&
             previewGenerationId == other.previewGenerationId &&
-            frozenContent.contentEquals(other.frozenContent)
+            totalBytes == other.totalBytes &&
+            lines == other.lines
 
     override fun hashCode(): Int =
-        31 * previewGenerationId.hashCode() + frozenContent.contentHashCode()
+        31 * (31 * previewGenerationId.hashCode() + totalBytes) +
+            lines.hashCode()
 
-    /** Jamais le contenu : génération et empreinte seulement. */
+    /** Jamais le contenu : génération, empreinte et taille seulement. */
     override fun toString(): String =
         "DiagnosticsExportSnapshot(generation=$previewGenerationId, " +
-            "fingerprint=$fingerprint, bytes=${frozenContent.size})"
+            "fingerprint=$fingerprint, bytes=$totalBytes, lines=$lineCount)"
 }
 
 /**
- * Sérialisation canonique définitive de l'aperçu anonymisé présenté :
- * compteurs, sections et lignes exactes, une valeur par ligne,
- * encodée UTF-8. C'est ce contenu figé — et non une recollecte —
- * que l'export autorisé doit contenir.
+ * Instantané des lignes exactes présentées, sans recollecte ni
+ * resérialisation : mêmes lignes, même `totalBytes` que le contrat
+ * Lumo. Une projection incohérente est refusée par [canShare] et
+ * par l'armement.
  */
-fun DiagnosticsPreviewUi.snapshot(): DiagnosticsExportSnapshot {
-    val canonical = buildString {
-        append("nuvia-diagnostics-preview-v1\n")
-        append("events=").append(eventCount).append('\n')
-        append("errors=").append(errorCount).append('\n')
-        append("logcatLines=").append(logcatLineCount).append('\n')
-        append("logcatTruncated=").append(logcatTruncated).append('\n')
-        append("droppedEvents=").append(droppedEventCount).append('\n')
-        includedSections.forEach { append("included=").append(it).append('\n') }
-        excludedByDesign.forEach { append("excluded=").append(it).append('\n') }
-        previewLines.forEach { append("line=").append(it).append('\n') }
-    }
-    return DiagnosticsExportSnapshot(
+fun DiagnosticsPreviewUi.snapshot(): DiagnosticsExportSnapshot =
+    DiagnosticsExportSnapshot(
         previewGenerationId = previewGenerationId,
-        contentUtf8 = canonical.toByteArray(Charsets.UTF_8),
+        lines = previewLines,
+        totalBytes = totalBytes,
     )
-}
 
 /**
- * Empreinte SHA-256 des octets UTF-8 définitifs après anonymisation
- * (voir [snapshot]). Sert à lier confirmation et export au même
- * instantané ; aucune politique d'anonymisation ici (autorité
- * Lumo/hôte), et jamais une preuve de consentement à elle seule.
+ * Empreinte d'identité de l'aperçu, algorithme exact du contrat
+ * Lumo `ExportPreview.fingerprint()` (voir [snapshot]). Sert à
+ * lier confirmation et présentation au même aperçu ; la décision
+ * d'export reste à Lumo/hôte, et elle n'est jamais une preuve de
+ * consentement ni une autorisation à elle seule.
  */
 fun DiagnosticsPreviewUi.fingerprint(): String = snapshot().fingerprint
 
@@ -851,9 +890,14 @@ fun diagnosticsConsentComplete(
 data class DiagnosticsExportRequest(
     val method: DiagnosticsExportMethod,
     val snapshot: DiagnosticsExportSnapshot,
+    /** Nom demandé, assaini et décidé par `ExportPolicy` Lumo. */
+    val requestedFileName: String = "nuvia-diagnostics",
 ) {
     val previewGenerationId: Long get() = snapshot.previewGenerationId
     val previewFingerprint: String get() = snapshot.fingerprint
+    /** Champs exacts de `ConfirmedPreview` Lumo, pour l'hôte. */
+    val confirmedTotalBytes: Int get() = snapshot.totalBytes
+    val confirmedLineCount: Int get() = snapshot.lineCount
 }
 
 /**
@@ -866,6 +910,7 @@ data class DiagnosticsExportRequest(
 data class ArmedDiagnosticsExport(
     val method: DiagnosticsExportMethod,
     val snapshot: DiagnosticsExportSnapshot,
+    val requestedFileName: String = "nuvia-diagnostics",
 ) {
     val previewGenerationId: Long get() = snapshot.previewGenerationId
     val previewFingerprint: String get() = snapshot.fingerprint
@@ -881,6 +926,7 @@ fun armDiagnosticsExport(
     method: DiagnosticsExportMethod,
     consentScopes: List<DiagnosticsConsentScopeUi> = emptyList(),
     nowMillis: Long = System.currentTimeMillis(),
+    requestedFileName: String = "nuvia-diagnostics",
 ): ArmedDiagnosticsExport? {
     val ready = state as? DiagnosticsUiState.ReadyToShare ?: return null
     if (!state.canShare()) return null
@@ -889,7 +935,7 @@ fun armDiagnosticsExport(
     if (!snapshot.verifyFingerprint(ready.confirmedFingerprint ?: "")) {
         return null
     }
-    return ArmedDiagnosticsExport(method = method, snapshot = snapshot)
+    return ArmedDiagnosticsExport(method, snapshot, requestedFileName)
 }
 
 /**
@@ -919,5 +965,6 @@ fun confirmArmedDiagnosticsExport(
     return DiagnosticsExportRequest(
         method = armed.method,
         snapshot = armed.snapshot,
+        requestedFileName = armed.requestedFileName,
     )
 }

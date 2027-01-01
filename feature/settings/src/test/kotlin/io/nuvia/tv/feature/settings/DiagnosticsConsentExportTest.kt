@@ -304,10 +304,24 @@ class DiagnosticsConsentExportTest {
         // Mutation de la copie retournée : instantané intact.
         frozen[0] = 0
         assertFalse(frozen.contentEquals(armed.snapshot.contentUtf8()))
-        // Empreinte = SHA-256 des octets UTF-8 définitifs.
-        val expected = java.security.MessageDigest
-            .getInstance("SHA-256")
-            .digest(armed.snapshot.contentUtf8())
+        // Empreinte = algorithme exact ExportPreview.fingerprint()
+        // Lumo : totalBytes décimal, 0, chaque ligne UTF-8 puis 0.
+        // Octets définitifs = lignes exactes, fin de ligne par ligne.
+        assertEquals(
+            "événement anonymisé\n".toByteArray(Charsets.UTF_8).toList(),
+            armed.snapshot.contentUtf8().toList(),
+        )
+        assertEquals(armed.snapshot.contentUtf8().size, armed.snapshot.totalBytes)
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        digest.update(
+            armed.snapshot.totalBytes.toString().toByteArray(Charsets.UTF_8),
+        )
+        digest.update(0)
+        armed.snapshot.lines.forEach { line ->
+            digest.update(line.toByteArray(Charsets.UTF_8))
+            digest.update(0)
+        }
+        val expected = digest.digest()
             .joinToString("") { "%02x".format(it) }
         assertEquals(expected, armed.snapshot.fingerprint)
         assertTrue(armed.snapshot.verifyFingerprint(expected))
@@ -347,5 +361,64 @@ class DiagnosticsConsentExportTest {
                 .preview.snapshot().contentUtf8().toList(),
             request?.snapshot?.contentUtf8()?.toList(),
         )
+    }
+
+    @Test fun contractProjectionMismatchRefusesExport() {
+        // totalBytes projeté incohérent avec les lignes Lumo : refus.
+        val wrongBytes = DiagnosticsUiState.ReadyToShare(
+            ready().preview.copy(totalBytes = 999),
+        )
+        assertFalse(wrongBytes.preview.isContractConsistent())
+        assertNull(
+            armDiagnosticsExport(
+                confirmDiagnosticsPreview(wrongBytes),
+                DiagnosticsExportMethod.SAF_CREATE_DOCUMENT,
+                grantedScopes,
+                nowMillis,
+            ),
+        )
+        // Empreinte contrat projetée différente : refus, jamais
+        // d'autorisation autonome par l'empreinte d'interface.
+        val wrongFingerprint = DiagnosticsUiState.ReadyToShare(
+            ready().preview.copy(contractFingerprint = "0".repeat(64)),
+        )
+        assertFalse(wrongFingerprint.preview.isContractConsistent())
+        assertNull(
+            armDiagnosticsExport(
+                confirmDiagnosticsPreview(wrongFingerprint),
+                DiagnosticsExportMethod.SAF_CREATE_DOCUMENT,
+                grantedScopes,
+                nowMillis,
+            ),
+        )
+        // Rejets Lumo projetés tels quels, noms exacts du contrat.
+        assertEquals(
+            DiagnosticsExportRejection.PREVIEW_CHANGED_AFTER_CONSENT,
+            diagnosticsExportRejectionFromContractName(
+                "PREVIEW_CHANGED_AFTER_CONSENT",
+            ),
+        )
+        assertEquals(
+            DiagnosticsExportRejection.EXPORT_DIFFERS_FROM_PREVIEW,
+            diagnosticsExportRejectionFromContractName(
+                "EXPORT_DIFFERS_FROM_PREVIEW",
+            ),
+        )
+        // Requête hôte : champs ConfirmedPreview Lumo + nom demandé.
+        val confirmed = confirmDiagnosticsPreview(ready())
+        val request = confirmArmedDiagnosticsExport(
+            confirmed,
+            armDiagnosticsExport(
+                confirmed,
+                DiagnosticsExportMethod.SAF_CREATE_DOCUMENT,
+                grantedScopes,
+                nowMillis,
+            ),
+            grantedScopes,
+            nowMillis,
+        )
+        assertEquals(request?.snapshot?.totalBytes, request?.confirmedTotalBytes)
+        assertEquals(request?.snapshot?.lineCount, request?.confirmedLineCount)
+        assertEquals("nuvia-diagnostics", request?.requestedFileName)
     }
 }
