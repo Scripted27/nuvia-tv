@@ -49,6 +49,13 @@ OEM, aucune permission.
   téléchargement, vérifications, PackageInstaller et consentement système
   restent dans feature:updates ; `REQUEST_INSTALL_PACKAGES` est une
   décision architecte/propriétaire seulement.
-- Intégrateur/architecte : câblage racine minimal ajouté pour compiler
-  (settings, catalogue de versions, plugins racine) — voir PR, à ratifier
-  ou reprendre dans le lot M0.
+- Intégrateur/architecte (ChatGPT) : câblage Gradle racine et design:bridge
+  sous sa coordination. Le câblage racine essayé dans cette PR a été retiré :
+  il cassait la CI core:model (runner sans setup Android dédié, run
+  53160668032 en échec contre base 223cc65 verte). À brancher par
+  l'architecte : include(":platform:android", ":app"), plugins
+  com.android.application/library + org.jetbrains.kotlin.android
+  (AGP 9.4.1 selon baseline moteur, Kotlin 2.5.0), catalogue
+  datastore-preferences 1.1.7, kotlinx-coroutines-android 1.9.0,
+  androidx.test.ext:junit 1.2.1, androidx.test:runner 1.6.2 ;
+  compileSdk/targetSdk 36, minSdk 24 dans les modules.
