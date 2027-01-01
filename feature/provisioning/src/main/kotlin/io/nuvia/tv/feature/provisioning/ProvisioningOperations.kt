@@ -1,6 +1,8 @@
 package io.nuvia.tv.feature.provisioning
 
+import io.nuvia.tv.provisioning.BoundOperationDecision
 import io.nuvia.tv.provisioning.ConsentPolicy
+import io.nuvia.tv.provisioning.evaluateBound
 
 /** NUV-LUM-006: operational provisioning contracts. No concurrent mechanism
  *  to Noisette NUV-NOI-007: detection, capability and permission checks are
@@ -78,4 +80,56 @@ object PreservationPolicy {
             (packageName in validatedTargets &&
                 protectedPrefixes.none { packageName.startsWith(it) } &&
                 ProvisioningHardening.validTarget(packageName))
+}
+
+
+/**
+ * Appel produit unique de provisionnement : demande, validation
+ * liée, préservation en refus par défaut, puis action seulement si
+ * tout est autorisé. Consentement hors périmètre, révoqué ou
+ * supérieur à 30 jours, package inconnu ou constructeur protégé :
+ * refus typé journalisé, l'action n'est jamais appelée.
+ */
+object ProvisioningFlow {
+    fun executeOnce(
+        req: ConsentRequest, userAccepted: Boolean, nowMs: Long,
+        deviceId: String, operation: OperationKind, targetPackage: String,
+        validatedTargets: Set<String> = emptySet(),
+        journal: OperationJournal? = null,
+        action: () -> OperationOutcome,
+    ): OperationRecord {
+        val decision = ConsentPolicy.evaluateBound(
+            consentDeviceId = req.deviceId, expectedDeviceId = deviceId,
+            consentOperationName = req.operation?.name ?: "",
+            requestedOperationName = operation.name,
+            scope = req.scope, grantedAtMillis = req.grantedAtMs,
+            expiresAtMillis = req.expiresAtMs, revoked = req.revoked,
+            userAccepted = userAccepted, nowMillis = nowMs,
+        )
+        val record = when {
+            decision is BoundOperationDecision.Rejected -> OperationRecord(
+                operation, targetPackage, OperationOutcome.REFUSED_BY_USER,
+                "Refus typé ${decision.reason}, mode classique conservé", nowMs)
+            !PreservationPolicy.mayTouch(targetPackage, validatedTargets) ->
+                OperationRecord(
+                    operation, targetPackage, OperationOutcome.REFUSED_BY_USER,
+                    "Cible refusée par défaut ou constructeur protégé préservé", nowMs)
+            else -> OperationRecord(
+                operation, targetPackage, action(),
+                "Consentement lié et cible validés dans un seul appel", nowMs)
+        }
+        journal?.add(record)
+        return record
+    }
+
+    /** Révocation immédiate journalisée : plus aucune opération ensuite. */
+    fun revoke(req: ConsentRequest, deviceLabel: String, atMs: Long,
+               journal: OperationJournal? = null): Pair<ConsentRequest, OperationRecord> {
+        val revoked = req.copy(revoked = true, scope = emptyList())
+        val record = OperationRecord(
+            OperationKind.REVOKE, deviceLabel, OperationOutcome.REVOKED,
+            "Révocation immédiate, retour au mode classique", atMs)
+        journal?.add(record)
+        return revoked to record
+    }
 }
