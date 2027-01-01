@@ -1,0 +1,43 @@
+name: Android integration
+on:
+  push:
+    branches: [integration/android-foundation]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: nuvia-tv
+      - uses: actions/checkout@v4
+        with:
+          repository: Scripted27/nuvia-design
+          ref: 2bede668141ec60b204be9ec3e0e7319e6576ea2
+          path: nuvia-design
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager "platforms;android-36" "platforms;android-37.1"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.9.4'
+      - name: Verify engine pin
+        run: test "$(git -C nuvia-design rev-parse HEAD)" = 2bede668141ec60b204be9ec3e0e7319e6576ea2
+      - name: JVM contracts
+        working-directory: nuvia-tv
+        run: gradle --no-daemon :core:model:test :feature:updates:test --stacktrace
+      - name: Android host and platform
+        working-directory: nuvia-tv
+        run: gradle --no-daemon -PandroidBuild=true :platform:android:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :platform:android:assembleDebugAndroidTest --stacktrace
+      - name: Engine and UI modules
+        working-directory: nuvia-tv
+        run: gradle --no-daemon -PandroidBuild=true -PengineBuild=true :feature:home:testDebugUnitTest :feature:apps:testDebugUnitTest :feature:settings:testDebugUnitTest --stacktrace
+      - name: Record host APK digest
+        working-directory: nuvia-tv
+        run: sha256sum app/build/outputs/apk/debug/*.apk
