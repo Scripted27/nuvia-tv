@@ -29,13 +29,19 @@ class DiagnosticCollectorTest {
         assertEquals(500L, r.summary()["max"])
     }
     @Test fun logcatOwnProcessWithoutPermission() {
-        assertEquals(LogcatAccess.OWN_PROCESS, LogcatPlanner.plan(false, false).access)
-        assertEquals(LogcatAccess.FULL_WITH_PERMISSION, LogcatPlanner.plan(true, false).access)
+        assertEquals(LogcatAccess.OWN_PROCESS,
+            LogcatPlanner.planForCollect({ false }, false).access)
+        assertEquals(LogcatAccess.FULL_WITH_PERMISSION,
+            LogcatPlanner.planForCollect({ true }, false).access)
     }
     @Test fun exportNeedsGestureAndPreview() {
-        assertFalse(DiagnosticExporter.canExport(false, true))
-        assertFalse(DiagnosticExporter.canExport(true, false))
-        assertTrue(DiagnosticExporter.canExport(true, true))
+        val p = DiagnosticExportFlow.preview(mapOf("model" to "MiTV"), listOf("boot"), emptyMap())
+        assertTrue(DiagnosticExportFlow.export(p, p.confirm(), false, "diag")
+            is DiagnosticExportResult.Refused)
+        assertTrue(DiagnosticExportFlow.export(p, null, true, "diag")
+            is DiagnosticExportResult.Refused)
+        assertTrue(DiagnosticExportFlow.export(p, p.confirm(), true, "diag")
+            is DiagnosticExportResult.Exported)
     }
     @Test fun previewListsExclusions() {
         val p = DiagnosticExporter.preview(mapOf("model" to "MiTV"), listOf("boot"), mapOf("p50" to 10L))
