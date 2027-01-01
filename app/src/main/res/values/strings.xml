@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nuvia TV</string>
+    <string name="catalog_loading">Chargement des applications…</string>
+    <string name="catalog_empty">Aucune application visible sur cet appareil.</string>
+    <string name="catalog_unavailable">Catalogue indisponible sur cet appareil.</string>
+    <string name="launch_failed">Impossible de lancer cette application.</string>
+</resources>
