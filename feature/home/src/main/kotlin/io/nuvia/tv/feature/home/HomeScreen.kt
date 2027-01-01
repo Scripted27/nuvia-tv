@@ -153,6 +153,7 @@ fun HomeScreen(
                 }
             },
     ) {
+        val viewportHeightDp = maxHeight.value.toInt()
         val layout = homeLayoutForWidthDp(maxWidth.value.toInt())
         // Accueil défilant (NUV-AMA-004) : sur 540 dp de haut, héros
         // borné + Live + favoris dépassent le viewport ; le défilement
@@ -192,7 +193,7 @@ fun HomeScreen(
                     .fillMaxWidth()
                     .height(
                         homeHeroHeightDp(
-                            maxHeight.value.toInt(),
+                            viewportHeightDp,
                             layout.heroHeightFraction,
                         ).dp,
                     ),

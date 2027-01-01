@@ -576,7 +576,7 @@ fun liveSessionForVideoRestriction(
  *
  * La plateforme possède sa machine (`TvViewState`, hors périmètre) ;
  * l'hôte ne doit pas en maintenir une seconde traduction divergente
- * dans `app/**` : il projette chaque état plateforme vers ce type
+ * dans le module `app` : il projette chaque état plateforme vers ce type
  * fermé, champ pour champ, et [liveSessionForHostProjection] est la
  * seule conversion vers l'état d'écran. Aucun type plateforme n'entre
  * ici, aucune raison brute non plus.
