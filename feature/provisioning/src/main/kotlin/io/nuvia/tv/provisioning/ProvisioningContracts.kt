@@ -300,3 +300,55 @@ data class ProvisioningSessionPolicy(
         require(maxSessionMillis > 0) { "durée de session invalide" }
     }
 }
+
+
+/** Refus typés de l'appel produit unique de provisionnement. */
+enum class BoundOperationRejection {
+    CONSENT_ABSENT_OR_NOT_ACCEPTED,
+    CONSENT_REVOKED,
+    WRONG_DEVICE,
+    WRONG_OPERATION,
+    SCOPE_INSUFFICIENT,
+    CONSENT_EXPIRED_OR_DURATION_TOO_LONG,
+}
+
+sealed interface BoundOperationDecision {
+    data object Allowed : BoundOperationDecision
+    data class Rejected(val reason: BoundOperationRejection) : BoundOperationDecision
+}
+
+/**
+ * Appel produit unique de validation liée : appareil, opération,
+ * périmètre couvrant explicitement l'opération, expiration bornée
+ * à 30 jours et révocation sont vérifiés ensemble, avec refus typé.
+ * Aucune validation concurrente plus permissive ne subsiste.
+ */
+fun ConsentPolicy.evaluateBound(
+    consentDeviceId: String, expectedDeviceId: String,
+    consentOperationName: String, requestedOperationName: String,
+    scope: Collection<String>, grantedAtMillis: Long,
+    expiresAtMillis: Long, revoked: Boolean,
+    userAccepted: Boolean, nowMillis: Long,
+): BoundOperationDecision = when {
+    !userAccepted ->
+        BoundOperationDecision.Rejected(BoundOperationRejection.CONSENT_ABSENT_OR_NOT_ACCEPTED)
+    revoked ->
+        BoundOperationDecision.Rejected(BoundOperationRejection.CONSENT_REVOKED)
+    consentDeviceId.isBlank() || consentDeviceId != expectedDeviceId ->
+        BoundOperationDecision.Rejected(BoundOperationRejection.WRONG_DEVICE)
+    consentOperationName != requestedOperationName ->
+        BoundOperationDecision.Rejected(BoundOperationRejection.WRONG_OPERATION)
+    !scopeCoversOperation(scope, requestedOperationName) ->
+        BoundOperationDecision.Rejected(BoundOperationRejection.SCOPE_INSUFFICIENT)
+    grantedAtMillis > nowMillis || nowMillis >= expiresAtMillis ||
+        expiresAtMillis - grantedAtMillis !in 1L..MAX_CONSENT_MILLIS ->
+        BoundOperationDecision.Rejected(
+            BoundOperationRejection.CONSENT_EXPIRED_OR_DURATION_TOO_LONG)
+    boundConsentValid(
+        consentDeviceId, expectedDeviceId, consentOperationName,
+        requestedOperationName, scope, grantedAtMillis, expiresAtMillis,
+        revoked, userAccepted, nowMillis,
+    ) -> BoundOperationDecision.Allowed
+    else ->
+        BoundOperationDecision.Rejected(BoundOperationRejection.SCOPE_INSUFFICIENT)
+}
