@@ -131,6 +131,13 @@ class AndroidOemIntegration(
     ): List<OemCapabilityState> {
         val before = previous.associateBy { it.capability.id }
         return oemCapabilityMatrix.map { capability ->
+            if (capability.policyRefused) {
+                // Policy refusal wins over any observed/artificial grant:
+                // never requestable, never effective, never shown granted.
+                return@map OemCapabilityState(
+                    capability, OemGrantState.DENIED,
+                    "refused by launcher policy, never requested or effective")
+            }
             when (capability.access) {
                 OemAccessClass.NONE -> noneState(capability)
                 OemAccessClass.PRIVILEGED_REFUSED -> OemCapabilityState(
@@ -175,26 +182,95 @@ class AndroidOemIntegration(
         }
     }
 
-    /** Real probe for NONE rows: service/API presence, never assumed. */
+    /**
+     * Real probe for NONE rows. Service presence alone never grants a
+     * functional capability: TvInputManager != video input,
+     * DisplayManager != HDR, AudioManager != audio formats. Each such
+     * row needs positive functional evidence; no information is
+     * UNKNOWN, an observed empty set is UNAVAILABLE.
+     */
+    @Suppress("DEPRECATION") // Display HDR types, still the public read
     private fun noneState(capability: OemCapability): OemCapabilityState {
         fun ok(evidence: String) =
             OemCapabilityState(capability, OemGrantState.GRANTED, evidence)
         fun absent(evidence: String) =
             OemCapabilityState(capability, OemGrantState.UNAVAILABLE, evidence)
+        fun probed(state: OemGrantState, evidence: String) =
+            OemCapabilityState(capability, state, evidence)
         return try {
             when (capability.id) {
-                "sources.discover", "sources.preview" ->
-                    if (context.getSystemService(Context.TV_INPUT_SERVICE) != null)
-                        ok("TvInputManager service present")
-                    else absent("TvInputManager service absent; Live hidden")
-                "display.modes", "display.hdr" ->
-                    if (context.getSystemService(DisplayManager::class.java) != null)
-                        ok("DisplayManager present; modes/HDR read at use site")
-                    else absent("DisplayManager absent")
-                "audio.output", "audio.formats" ->
-                    if (context.getSystemService(AudioManager::class.java) != null)
-                        ok("AudioManager present; formats read at use site")
-                    else absent("AudioManager absent")
+                "sources.discover" -> {
+                    val manager = context.getSystemService(
+                        Context.TV_INPUT_SERVICE) as? TvInputManager
+                    val inputs = manager?.tvInputList
+                    probed(
+                        functionalProbeState(manager != null, inputs?.size,
+                            emptyIsFunctional = true),
+                        "TvInputManager present=${manager != null}, " +
+                            "tvInputList readable=${inputs != null}, " +
+                            "inputs=${inputs?.size ?: "unknown"} " +
+                            "(inventory only, no video proven)")
+                }
+                "sources.preview" -> {
+                    val manager = context.getSystemService(
+                        Context.TV_INPUT_SERVICE) as? TvInputManager
+                    val passthrough = manager?.tvInputList
+                        ?.count { it.isPassthroughInput }
+                    probed(
+                        functionalProbeState(manager != null, passthrough),
+                        "TvInputManager present=${manager != null}, " +
+                            "passthrough inputs=${passthrough ?: "unknown"} " +
+                            "(candidate only, video needs onVideoAvailable)")
+                }
+                "display.modes" -> {
+                    val manager =
+                        context.getSystemService(DisplayManager::class.java)
+                    val modes = manager
+                        ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+                        ?.supportedModes?.size
+                    probed(
+                        functionalProbeState(manager != null, modes),
+                        "DisplayManager present=${manager != null}, " +
+                            "supportedModes=${modes ?: "unknown"}")
+                }
+                "display.hdr" -> {
+                    val manager =
+                        context.getSystemService(DisplayManager::class.java)
+                    val hdrTypes = if (Build.VERSION.SDK_INT >=
+                        Build.VERSION_CODES.N) {
+                        manager?.getDisplay(
+                            android.view.Display.DEFAULT_DISPLAY)
+                            ?.hdrCapabilities?.supportedHdrTypes?.size
+                    } else null
+                    probed(
+                        functionalProbeState(manager != null, hdrTypes),
+                        "DisplayManager present=${manager != null}, " +
+                            "supportedHdrTypes=${hdrTypes ?: "unknown"} " +
+                            "(manager presence alone proves no HDR)")
+                }
+                "audio.output" -> {
+                    val manager =
+                        context.getSystemService(AudioManager::class.java)
+                    val outputs = manager
+                        ?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.size
+                    probed(
+                        functionalProbeState(manager != null, outputs),
+                        "AudioManager present=${manager != null}, " +
+                            "output devices=${outputs ?: "unknown"}")
+                }
+                "audio.formats" -> {
+                    val manager =
+                        context.getSystemService(AudioManager::class.java)
+                    val encodings = manager
+                        ?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                        ?.flatMap { it.encodings.asIterable() }
+                        ?.distinct()?.size
+                    probed(
+                        functionalProbeState(manager != null, encodings),
+                        "AudioManager present=${manager != null}, " +
+                            "output encodings=${encodings ?: "unknown"} " +
+                            "(manager presence alone proves no format)")
+                }
                 "energy.state" ->
                     if (context.getSystemService(PowerManager::class.java) != null)
                         ok("PowerManager present")

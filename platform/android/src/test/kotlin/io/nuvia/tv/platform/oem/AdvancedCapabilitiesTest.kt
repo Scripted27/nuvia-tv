@@ -36,6 +36,40 @@ class AdvancedCapabilitiesTest {
         assertFalse(claimed.effective)
     }
 
+    @Test fun policyRefusedArtificiallyGrantedStaysInactiveEverywhere() {
+        // Even if a probe/user artificially reports GRANTED, a
+        // policy-refused row is never effective, in any surface.
+        val refused = oemCapabilityMatrix.filter { it.policyRefused }
+        assertTrue(refused.isNotEmpty())
+        val claimed = refused.map {
+            OemCapabilityState(it, OemGrantState.GRANTED, "artificial grant")
+        }
+        assertTrue(claimed.none { it.effective })
+        assertEquals(emptySet(), effectiveCapabilityIds(claimed))
+        assertEquals(emptySet(), capabilitySnapshot(emptyList(), claimed).effectiveIds)
+        assertTrue(capabilityUiRows(claimed).none { it.effective })
+    }
+
+    @Test fun servicePresenceAloneNeverGrantsFunctionalCapability() {
+        // TvInputManager/DisplayManager/AudioManager present, but no
+        // functional evidence read yet: UNKNOWN, never GRANTED.
+        assertEquals(OemGrantState.UNKNOWN, functionalProbeState(true, null))
+        // Observed empty functional set (no passthrough input, no HDR
+        // type, no output encoding): UNAVAILABLE.
+        assertEquals(OemGrantState.UNAVAILABLE, functionalProbeState(true, 0))
+        // Absent service: UNAVAILABLE whatever the count claims.
+        assertEquals(OemGrantState.UNAVAILABLE, functionalProbeState(false, 3))
+        assertEquals(OemGrantState.UNAVAILABLE, functionalProbeState(false, null))
+        // Positive functional evidence is the only GRANTED path.
+        assertEquals(OemGrantState.GRANTED, functionalProbeState(true, 1))
+        // Discovery only: reading an empty inventory is the function,
+        // but unreadable inventory stays UNKNOWN.
+        assertEquals(OemGrantState.GRANTED,
+            functionalProbeState(true, 0, emptyIsFunctional = true))
+        assertEquals(OemGrantState.UNKNOWN,
+            functionalProbeState(true, null, emptyIsFunctional = true))
+    }
+
     @Test fun classifyPermissionDistinguishesAllStates() {
         assertEquals(OemGrantState.NOT_DECLARED,
             classifyPermissionState(false, false, null))

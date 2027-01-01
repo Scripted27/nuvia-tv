@@ -83,11 +83,9 @@ data class OemCapabilityState(
     val evidence: String,
 ) {
     val effective: Boolean
-        get() = when (capability.access) {
-            OemAccessClass.NONE -> state == OemGrantState.GRANTED
-            OemAccessClass.PRIVILEGED_REFUSED -> false
-            else -> state == OemGrantState.GRANTED
-        }
+        get() = !capability.policyRefused &&
+            capability.access != OemAccessClass.PRIVILEGED_REFUSED &&
+            state == OemGrantState.GRANTED
 }
 
 /** Diff between two observations: grants, refusals, revocations, loss. */
@@ -126,6 +124,29 @@ fun diffCapabilityStates(
         }
         OemCapabilityChange(now.capability.id, old, now.state, kind)
     }
+}
+
+/**
+ * Service presence is not functional capability (NOI-007 correction):
+ * a TvInputManager proves no video input, a DisplayManager proves no
+ * HDR, an AudioManager proves no surround format. GRANTED requires
+ * positive functional evidence ([evidenceCount] > 0, e.g. passthrough
+ * inputs, HDR types, output encodings). No information (null) is
+ * UNKNOWN, an observed empty set is UNAVAILABLE, an absent service is
+ * UNAVAILABLE. [emptyIsFunctional] is only for discovery-style rows
+ * where reading an empty inventory is itself the working function;
+ * it never proves the discovered thing exists.
+ */
+fun functionalProbeState(
+    servicePresent: Boolean,
+    evidenceCount: Int?,
+    emptyIsFunctional: Boolean = false,
+): OemGrantState = when {
+    !servicePresent -> OemGrantState.UNAVAILABLE
+    evidenceCount == null -> OemGrantState.UNKNOWN
+    evidenceCount > 0 -> OemGrantState.GRANTED
+    emptyIsFunctional -> OemGrantState.GRANTED
+    else -> OemGrantState.UNAVAILABLE
 }
 
 /** Effective capability ids from the latest snapshot only. */

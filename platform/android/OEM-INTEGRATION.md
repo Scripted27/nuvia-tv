@@ -157,8 +157,21 @@ au stockage sont `policyRefused` : jamais demandables par l'APK
 standard, jamais effectifs.
 
 Observateur réel (`AndroidOemIntegration`) : les lignes `NONE` sont
-sondées (service TIF, Display/Audio/Power/Input/USB/Accessibility/
-Captioning managers présents ou `UNAVAILABLE`, jamais supposées) ;
+sondées, jamais supposées. **Présence d'un service Android ≠ capacité
+fonctionnelle réelle** (correction NOI-007) : `TvInputManager` ne
+prouve aucune entrée vidéo (`sources.preview` exige au moins une
+entrée passthrough observée, la vidéo restant confirmée seulement par
+`onVideoAvailable` ; `sources.discover` prouve seulement un inventaire
+lisible), `DisplayManager` ne prouve aucun HDR (`display.hdr` exige
+des `supportedHdrTypes` non vides, `display.modes` des
+`supportedModes` non vides), `AudioManager` ne prouve aucun format
+(`audio.formats` exige des encodings de sortie observés,
+`audio.output` des périphériques de sortie observés). Sans
+information lisible : `UNKNOWN` ; ensemble fonctionnel observé vide
+ou service absent : `UNAVAILABLE` (`functionalProbeState`, testé en
+JVM). De même, une ligne `policyRefused` reste `effective=false`
+même si un accord artificiel est rapporté, et l'observateur la rend
+`DENIED` avant toute sonde ;
 `usage.stats` est sondée via AppOps `OPSTR_GET_USAGE_STATS` ;
 `settings.write` via `Settings.System.canWrite`, écoute notifications
 via `enabled_notification_listeners`, alarme exacte via
