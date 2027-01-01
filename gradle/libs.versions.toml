@@ -1,5 +1,16 @@
 [versions]
 kotlin = "2.5.0"
-
+agp = "9.4.1"
+datastore = "1.1.7"
+coroutines = "1.9.0"
+test-junit = "1.2.1"
+test-runner = "1.6.2"
+[libraries]
+datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+androidx-test-ext-junit = { module = "androidx.test.ext:junit", version.ref = "test-junit" }
+androidx-test-runner = { module = "androidx.test:runner", version.ref = "test-runner" }
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+android-application = { id = "com.android.application", version.ref = "agp" }
+android-library = { id = "com.android.library", version.ref = "agp" }

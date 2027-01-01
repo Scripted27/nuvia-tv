@@ -1,0 +1,38 @@
+package io.nuvia.tv.feature.settings
+
+/** Entrées de réglages préparées ; chaque action réelle reste fournie par l'appelant. */
+enum class SettingsEntry(val id: String, val label: String) {
+    APPEARANCE("appearance", "Apparence"),
+    FAVORITES("favorites", "Favoris"),
+    UPDATE("update", "Mise à jour"),
+    ABOUT("about", "À propos"),
+}
+
+/**
+ * État visuel de mise à jour, prêt à raccorder à l'écran développé par Lumo.
+ * Aucune vérification réseau, aucun téléchargement et aucune installation ici.
+ */
+sealed interface UpdateUiState {
+    data object Idle : UpdateUiState
+    data object Checking : UpdateUiState
+    data object UpToDate : UpdateUiState
+    data class Available(val versionLabel: String, val notes: String?) : UpdateUiState
+    data class Downloading(val progressFraction: Float?) : UpdateUiState {
+        init { require(progressFraction == null || progressFraction in 0f..1f) }
+    }
+    data class ReadyToInstall(val versionLabel: String) : UpdateUiState
+    data class Error(val message: String) : UpdateUiState
+    data class Unavailable(val reason: String) : UpdateUiState
+}
+
+fun restoreSettingsFocusIndex(entries: List<SettingsEntry>, rememberedId: String?): Int? {
+    if (entries.isEmpty()) return null
+    val exact = entries.indexOfFirst { it.id == rememberedId }
+    return if (exact >= 0) exact else 0
+}
+
+fun settingsColumnsForWidthDp(widthDp: Int): Int = when {
+    widthDp < 960 -> 1
+    widthDp < 1600 -> 2
+    else -> 2
+}

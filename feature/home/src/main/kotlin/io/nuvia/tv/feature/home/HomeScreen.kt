@@ -1,0 +1,233 @@
+package io.nuvia.tv.feature.home
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.dp
+import io.nuvia.design.core.DesignTokens
+import io.nuvia.design.core.EngineFocusTokens
+import io.nuvia.design.core.HeroAction
+import io.nuvia.design.core.HeroArtwork
+import io.nuvia.design.core.HeroContentState
+import io.nuvia.design.core.HeroItem
+import io.nuvia.design.ui.EngineButton
+import io.nuvia.design.ui.EngineCard
+import io.nuvia.design.ui.EngineEmptyState
+import io.nuvia.design.ui.EngineErrorState
+import io.nuvia.design.ui.EngineLoadingState
+import io.nuvia.design.ui.EngineText
+import io.nuvia.design.ui.EngineUnavailableState
+import io.nuvia.design.ui.HeroBanner
+import io.nuvia.tv.model.CatalogFailure
+import io.nuvia.tv.model.LauncherApp
+
+/**
+ * Écran d'accueil NUV-AMA-001, adapté aux composants TV du moteur
+ * (NUV-PIS-002, référence provisoire nuvia-design PR #6).
+ *
+ * Boutons, cartes et états viennent de Nuvia Design via :design:bridge.
+ * La rangée reste un LazyRow local avec état : `EngineRow` n'expose ni
+ * état de défilement ni restauration, or le focus restauré (retour HOME,
+ * désinstallation de l'entrée focalisée) exige de défiler jusqu'à
+ * l'élément mémorisé avant de demander le focus. L'artwork des favoris
+ * reste fourni par l'appelant via [appArtwork] : aucun chargeur inventé.
+ */
+@Composable
+fun HomeScreen(
+    state: HomeUiState,
+    heroState: HeroContentState,
+    tokens: DesignTokens = DesignTokens(),
+    focusTokens: EngineFocusTokens = EngineFocusTokens(),
+    rememberedFavoriteKey: String? = null,
+    rememberedFavoriteIndex: Int = 0,
+    onAppClick: (LauncherApp) -> Unit,
+    onOpenApps: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onHeroAction: (HeroItem, HeroAction) -> Unit = { _, _ -> },
+    onRetry: (() -> Unit)? = null,
+    onBack: () -> Unit = {},
+    artworkContent: @Composable (HeroArtwork, Modifier) -> Unit,
+    appArtwork: @Composable (LauncherApp, Modifier) -> Unit = { _, _ -> },
+    modifier: Modifier = Modifier,
+) {
+    // Sans favori focalisable, le focus initial va au premier bouton
+    // d'en-tête : jamais d'écran sans cible D-pad.
+    val favoritesFocusable = state is HomeUiState.Ready && state.favorites.isNotEmpty()
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown &&
+                    (event.key == Key.Back || event.key == Key.Escape)
+                ) {
+                    onBack()
+                    true
+                } else {
+                    false
+                }
+            },
+    ) {
+        val layout = homeLayoutForWidthDp(maxWidth.value.toInt())
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = layout.horizontalMarginDp.dp, vertical = 24.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                EngineText(
+                    text = "Nuvia",
+                    style = MaterialTheme.typography.headlineLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                EngineButton(
+                    label = "Applications",
+                    onClick = onOpenApps,
+                    focusTokens = focusTokens.copy(requestInitialFocus = !favoritesFocusable),
+                )
+                Spacer(Modifier.width(12.dp))
+                EngineButton(
+                    label = "Réglages",
+                    onClick = onOpenSettings,
+                    focusTokens = focusTokens,
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            HeroBanner(
+                state = heroState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(layout.heroHeightFraction),
+                onAction = onHeroAction,
+                artworkContent = artworkContent,
+            )
+            Spacer(Modifier.height(20.dp))
+            EngineText(text = "Favoris", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(10.dp))
+            when (state) {
+                // Un catalogue inaccessible n'est jamais présenté comme vide.
+                HomeUiState.Loading -> EngineLoadingState(
+                    title = "Chargement des applications…",
+                )
+                HomeUiState.Empty -> EngineEmptyState(
+                    title = "Aucune application installée à afficher.",
+                )
+                is HomeUiState.Unavailable -> EngineUnavailableState(
+                    title = when (state.failure) {
+                        CatalogFailure.ACCESS_DENIED -> "Accès au catalogue refusé."
+                        CatalogFailure.PLATFORM_UNAVAILABLE ->
+                            "Catalogue indisponible sur cet appareil."
+                    },
+                )
+                is HomeUiState.Error -> EngineErrorState(
+                    title = "Applications momentanément indisponibles.",
+                    message = state.message,
+                    onRetry = onRetry,
+                )
+                is HomeUiState.Ready -> {
+                    if (state.favorites.isEmpty()) {
+                        EngineEmptyState(
+                            title = "Aucun favori pour le moment.",
+                            message = "${state.appCount} application(s) dans Applications.",
+                            actionLabel = "Applications",
+                            onAction = onOpenApps,
+                        )
+                    } else {
+                        FavoritesRow(
+                            favorites = state.favorites,
+                            tvAppKeys = state.tvAppKeys,
+                            tileWidthDp = layout.favoriteTileWidthDp,
+                            focusTokens = focusTokens,
+                            rememberedKey = rememberedFavoriteKey,
+                            rememberedIndex = rememberedFavoriteIndex,
+                            onAppClick = onAppClick,
+                            appArtwork = appArtwork,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FavoritesRow(
+    favorites: List<LauncherApp>,
+    tvAppKeys: Set<String>?,
+    tileWidthDp: Int,
+    focusTokens: EngineFocusTokens,
+    rememberedKey: String?,
+    rememberedIndex: Int,
+    onAppClick: (LauncherApp) -> Unit,
+    appArtwork: @Composable (LauncherApp, Modifier) -> Unit,
+) {
+    val listState = rememberLazyListState()
+    val keys = remember(favorites) { favorites.map { it.stableKey() } }
+    val initialIndex = remember(keys, rememberedKey, rememberedIndex) {
+        restoreFocusIndex(keys, rememberedKey, rememberedIndex) ?: 0
+    }
+    // La demande de focus initial du moteur se déclenche à chaque entrée
+    // en composition de la carte : on la désarme dès le premier focus reçu,
+    // sinon une carte sortie puis revenue dans la rangée volerait le focus.
+    var initialFocusDone by remember(keys, initialIndex) { mutableStateOf(false) }
+    LaunchedEffect(keys, initialIndex) {
+        // Défiler d'abord : l'élément restauré peut être hors écran
+        // (retour HOME, désinstallation de l'entrée focalisée).
+        listState.scrollToItem(initialIndex)
+    }
+    LazyRow(
+        state = listState,
+        contentPadding = PaddingValues(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        itemsIndexed(favorites, key = { _, app -> app.stableKey() }) { index, app ->
+            EngineCard(
+                title = app.label,
+                subtitle = homeAppKindLabel(app.stableKey(), tvAppKeys),
+                badge = "Favori",
+                onClick = { onAppClick(app) },
+                width = tileWidthDp.dp,
+                artworkHeight = ((tileWidthDp * 9 / 16) - 40).coerceAtLeast(72).dp,
+                focusTokens = focusTokens.copy(
+                    requestInitialFocus = index == initialIndex && !initialFocusDone,
+                ),
+                modifier = Modifier.onFocusChanged { focusState ->
+                    if (index == initialIndex && focusState.isFocused) {
+                        initialFocusDone = true
+                    }
+                },
+            ) {
+                appArtwork(app, Modifier.fillMaxSize())
+            }
+        }
+    }
+}
