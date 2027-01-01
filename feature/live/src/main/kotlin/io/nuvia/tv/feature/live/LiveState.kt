@@ -93,6 +93,31 @@ enum class LiveTuneRefusal {
     NOT_PASSTHROUGH, HIDDEN, NOT_CONNECTED, NOT_ELIGIBLE, RELEASED,
 }
 
+/**
+ * Normalisation d'une session projetée par l'hôte (NUV-AMA-004) :
+ * `Paused(null)` ne désigne aucune source, c'est un retour au repos,
+ * jamais un état « en pause » sans entrée qui bloquerait le démarrage.
+ */
+fun normalizeLiveSession(session: LiveSessionState): LiveSessionState =
+    if (session is LiveSessionState.Paused && session.inputId == null) {
+        LiveSessionState.Idle
+    } else {
+        session
+    }
+
+/**
+ * Session réellement active : chargement, lecture, pause sur une entrée
+ * nommée, ou contenu bloqué. `Blocked` reste actif : sélectionner une
+ * autre source exige l'arrêt explicite de la session bloquée, comme
+ * pour la lecture. Déconnecté/erreur/indisponible ne bloquent rien.
+ */
+fun LiveSessionState.isActiveSession(): Boolean = when (this) {
+    is LiveSessionState.Loading, is LiveSessionState.Playing,
+    is LiveSessionState.Blocked -> true
+    is LiveSessionState.Paused -> inputId != null
+    else -> false
+}
+
 fun LiveSessionState.sessionInputId(): String? = when (this) {
     LiveSessionState.Idle -> null
     is LiveSessionState.Loading -> inputId
@@ -158,31 +183,8 @@ fun liveSessionForHostEvent(
             } else {
                 current
             }
-        is LiveHostEvent.VideoUnavailable -> when (event.restriction) {
-            LiveVideoRestriction.TUNING ->
-                LiveSessionState.Loading(event.inputId, LiveLoadingPhase.TUNING)
-            LiveVideoRestriction.BUFFERING ->
-                LiveSessionState.Loading(event.inputId, LiveLoadingPhase.BUFFERING)
-            LiveVideoRestriction.NOT_CONNECTED ->
-                LiveSessionState.Disconnected(event.inputId)
-            LiveVideoRestriction.STOPPED -> LiveSessionState.Idle
-            LiveVideoRestriction.AUDIO_ONLY -> LiveSessionState.Error(
-                event.inputId, LiveUnavailableReason.AUDIO_ONLY,
-            )
-            LiveVideoRestriction.PROTECTED_CAS -> LiveSessionState.Error(
-                event.inputId, LiveUnavailableReason.PROTECTED_CONTENT,
-            )
-            LiveVideoRestriction.WEAK_SIGNAL -> LiveSessionState.Error(
-                event.inputId, LiveUnavailableReason.WEAK_SIGNAL,
-            )
-            LiveVideoRestriction.INSUFFICIENT_RESOURCE -> LiveSessionState.Error(
-                event.inputId, LiveUnavailableReason.INSUFFICIENT_RESOURCE,
-            )
-            LiveVideoRestriction.NONE, LiveVideoRestriction.UNKNOWN ->
-                LiveSessionState.Error(
-                    event.inputId, LiveUnavailableReason.VIDEO_UNAVAILABLE,
-                )
-        }
+        is LiveHostEvent.VideoUnavailable ->
+            liveSessionForVideoRestriction(event.inputId, event.restriction)
     }
 }
 
@@ -199,6 +201,18 @@ data class LiveSourceUi(
     val input: LiveInput,
     val label: String? = null,
     val detailedKindLabel: String? = null,
+    /**
+     * Faits fins projetés par l'hôte depuis la plateforme (NUV-AMA-004),
+     * que `LiveInput` (core:model) ne porte pas : candidat aperçu réel
+     * (passthrough + visible + connecté + éligible), entrée cachée par
+     * le système, entrée passthrough. `null` = non projeté : l'écran
+     * retombe alors sur les seuls faits du contrat commun, sans rien
+     * affirmer. Une contradiction entre projection et contrat ne
+     * propose jamais « Démarrer » (voir [canPreview]).
+     */
+    val previewCandidate: Boolean? = null,
+    val hidden: Boolean? = null,
+    val passthrough: Boolean? = null,
 ) {
     val id: String get() = input.id
     val kind: InputKind get() = input.kind
@@ -235,30 +249,44 @@ fun resolveLiveUiState(
     val actionable = ready.inputs.filter { it.actionable }.map { input ->
         val projected = sourceLabels[input.id]
         // La projection hôte ne remplace jamais les faits du contrat :
-        // seuls libellé et type fin sont repris, id et états restent
-        // ceux de DeviceCapabilities.
+        // libellé, type fin et faits fins (candidat/cachée/passthrough)
+        // sont repris, id et états restent ceux de DeviceCapabilities.
         LiveSourceUi(
             input = input,
             label = projected?.label?.takeIf { it.isNotBlank() },
             detailedKindLabel = projected?.detailedKindLabel
                 ?.takeIf { it.isNotBlank() },
+            previewCandidate = projected?.previewCandidate,
+            hidden = projected?.hidden,
+            passthrough = projected?.passthrough,
         )
-    }
+    }.filter { it.hidden != true }
+    // Une entrée cachée par le système n'est ni affichée ni sélectionnable :
+    // si c'était la seule « actionnable », la section est masquée, en
+    // cohérence avec le refus HIDDEN de la plateforme. `showLive`
+    // (core:model) ne connaît pas ce fait fin : c'est ici qu'il se tranche.
     if (actionable.isEmpty()) return LiveUiState.Hidden
+    // Sélection par défaut cohérente : première source réellement
+    // démarrable, sinon premier repli constructeur, sinon première
+    // entrée affichée. Une sélection mémorisée encore affichée prime.
     val selected = actionable.firstOrNull { it.id == selectedInputId }?.id
+        ?: actionable.firstOrNull { it.canPreview() }?.id
+        ?: actionable.firstOrNull { it.isFallbackOnly() }?.id
         ?: actionable.first().id
-    // Une session qui vise une entrée disparue devient une déconnexion
-    // explicite, jamais une image figée présentée comme directe.
-    val sessionId = session.sessionInputId()
+    // Une session qui vise une entrée disparue (ou devenue cachée)
+    // devient une déconnexion explicite, jamais une image figée
+    // présentée comme directe. `Paused(null)` retombe en Idle.
+    val normalized = normalizeLiveSession(session)
+    val sessionId = normalized.sessionInputId()
     val effectiveSession = when {
-        sessionId == null -> session
-        actionable.any { it.id == sessionId } -> session
-        session is LiveSessionState.Loading ||
-            session is LiveSessionState.Playing ||
-            session is LiveSessionState.Paused ||
-            session is LiveSessionState.Blocked ->
+        sessionId == null -> normalized
+        actionable.any { it.id == sessionId } -> normalized
+        normalized is LiveSessionState.Loading ||
+            normalized is LiveSessionState.Playing ||
+            normalized is LiveSessionState.Paused ||
+            normalized is LiveSessionState.Blocked ->
             LiveSessionState.Disconnected(sessionId)
-        else -> session
+        else -> normalized
     }
     return LiveUiState.Visible(actionable, selected, effectiveSession)
 }
@@ -268,13 +296,45 @@ fun LiveInput.canPreview(): Boolean =
     preview == CapabilityStatus.AVAILABLE &&
         connection == ConnectionStatus.CONNECTED
 
-fun LiveSourceUi.canPreview(): Boolean = input.canPreview()
+/**
+ * Aperçu démarrable, faits fins compris : une entrée cachée, non
+ * passthrough ou déclarée non candidate par l'hôte n'est jamais
+ * proposée « Démarrer », même si le contrat commun la dit éligible.
+ * Non projeté (`null`) ne bloque pas : le contrat commun tranche seul.
+ */
+fun LiveSourceUi.canPreview(): Boolean =
+    input.canPreview() &&
+        previewCandidate != false &&
+        hidden != true &&
+        passthrough != false
 
 /** Repli constructeur vérifié, sans aperçu : ouverture externe par l'hôte. */
 fun LiveInput.isFallbackOnly(): Boolean =
     !canPreview() && manufacturerFallback == CapabilityStatus.AVAILABLE
 
-fun LiveSourceUi.isFallbackOnly(): Boolean = input.isFallbackOnly()
+/**
+ * Repli constructeur affichable : jamais pour une entrée cachée.
+ * Une entrée non passthrough (tuner) peut en revanche relever du
+ * repli : c'est précisément son chemin d'ouverture.
+ */
+fun LiveSourceUi.isFallbackOnly(): Boolean =
+    hidden != true && !canPreview() &&
+        input.manufacturerFallback == CapabilityStatus.AVAILABLE
+
+/**
+ * Raison fermée pour laquelle « Démarrer » n'est pas proposé sur cette
+ * source, `null` si elle est démarrable. L'écran affiche cette raison
+ * au lieu d'un état de connexion muet.
+ */
+fun LiveSourceUi.startBlockReason(): LiveUnavailableReason? = when {
+    canPreview() -> null
+    hidden == true -> LiveUnavailableReason.HIDDEN_SOURCE
+    passthrough == false -> LiveUnavailableReason.NOT_PASSTHROUGH
+    previewCandidate == false -> LiveUnavailableReason.PREVIEW_NOT_ELIGIBLE
+    input.connection != ConnectionStatus.CONNECTED ->
+        LiveUnavailableReason.SOURCE_DISCONNECTED
+    else -> LiveUnavailableReason.PREVIEW_NOT_ELIGIBLE
+}
 
 /**
  * Intention de sélection pendant une session. Règle arbitrée :
@@ -295,12 +355,10 @@ fun liveSelectionIntent(
     inputId: String,
 ): LiveSelectionIntent? {
     if (state.inputs.none { it.id == inputId }) return null
-    val activeId = when (val session = state.session) {
-        is LiveSessionState.Loading -> session.inputId
-        is LiveSessionState.Playing -> session.inputId
-        is LiveSessionState.Paused -> session.inputId
-        else -> null
-    }
+    // Blocked compris : une session bloquée par le contrôle parental
+    // reste une session, changer de source demande son arrêt d'abord.
+    val session = normalizeLiveSession(state.session)
+    val activeId = if (session.isActiveSession()) session.sessionInputId() else null
     return LiveSelectionIntent(
         selectedInputId = inputId,
         startRequested = false,
@@ -311,10 +369,8 @@ fun liveSelectionIntent(
 /** Le démarrage explicite n'est proposé que hors session active. */
 fun LiveUiState.Visible.canStartSelected(): Boolean {
     val selected = inputs.firstOrNull { it.id == selectedInputId } ?: return false
-    val active = session is LiveSessionState.Loading ||
-        session is LiveSessionState.Playing ||
-        session is LiveSessionState.Paused
-    return !active && selected.canPreview()
+    return !normalizeLiveSession(session).isActiveSession() &&
+        selected.canPreview()
 }
 
 fun liveInputLabel(input: LiveInput): String = when (input.kind) {
@@ -430,4 +486,122 @@ fun liveSelectorColumnsForWidthDp(widthDp: Int): Int = when {
     widthDp < 960 -> 3
     widthDp < 1600 -> 4
     else -> 6
+}
+
+/** Restriction vidéo -> état d'écran, partagée événements et projection. */
+fun liveSessionForVideoRestriction(
+    inputId: String,
+    restriction: LiveVideoRestriction,
+): LiveSessionState = when (restriction) {
+    LiveVideoRestriction.TUNING ->
+        LiveSessionState.Loading(inputId, LiveLoadingPhase.TUNING)
+    LiveVideoRestriction.BUFFERING ->
+        LiveSessionState.Loading(inputId, LiveLoadingPhase.BUFFERING)
+    LiveVideoRestriction.NOT_CONNECTED -> LiveSessionState.Disconnected(inputId)
+    LiveVideoRestriction.STOPPED -> LiveSessionState.Idle
+    LiveVideoRestriction.AUDIO_ONLY -> LiveSessionState.Error(
+        inputId, LiveUnavailableReason.AUDIO_ONLY,
+    )
+    LiveVideoRestriction.PROTECTED_CAS -> LiveSessionState.Error(
+        inputId, LiveUnavailableReason.PROTECTED_CONTENT,
+    )
+    LiveVideoRestriction.WEAK_SIGNAL -> LiveSessionState.Error(
+        inputId, LiveUnavailableReason.WEAK_SIGNAL,
+    )
+    LiveVideoRestriction.INSUFFICIENT_RESOURCE -> LiveSessionState.Error(
+        inputId, LiveUnavailableReason.INSUFFICIENT_RESOURCE,
+    )
+    LiveVideoRestriction.NONE, LiveVideoRestriction.UNKNOWN ->
+        LiveSessionState.Error(inputId, LiveUnavailableReason.VIDEO_UNAVAILABLE)
+}
+
+/**
+ * Projection unique de la machine de session plateforme (NUV-AMA-004).
+ *
+ * La plateforme possède sa machine (`TvViewState`, hors périmètre) ;
+ * l'hôte ne doit pas en maintenir une seconde traduction divergente
+ * dans `app/**` : il projette chaque état plateforme vers ce type
+ * fermé, champ pour champ, et [liveSessionForHostProjection] est la
+ * seule conversion vers l'état d'écran. Aucun type plateforme n'entre
+ * ici, aucune raison brute non plus.
+ */
+sealed interface LiveHostSessionProjection {
+    data object Idle : LiveHostSessionProjection
+    data class Refused(
+        val inputId: String,
+        val refusal: LiveTuneRefusal,
+    ) : LiveHostSessionProjection
+    data class Tuning(val inputId: String) : LiveHostSessionProjection
+    data class VideoAvailable(
+        val inputId: String,
+        val width: Int? = null,
+        val height: Int? = null,
+    ) : LiveHostSessionProjection
+    data class VideoUnavailable(
+        val inputId: String,
+        val restriction: LiveVideoRestriction,
+    ) : LiveHostSessionProjection
+    data class Disconnected(val inputId: String) : LiveHostSessionProjection
+    data class ConnectionFailed(val inputId: String) : LiveHostSessionProjection
+    data class ContentBlocked(val inputId: String) : LiveHostSessionProjection
+    data class Paused(val inputId: String?) : LiveHostSessionProjection
+    data object Released : LiveHostSessionProjection
+}
+
+/**
+ * Conversion unique projection hôte -> état d'écran. `Released` et
+ * `Paused(null)` retombent en [LiveSessionState.Idle] ; un refus de
+ * syntonisation garde sa raison fermée via [liveSessionForTuneAttempt].
+ * Seule `VideoAvailable` produit `Playing`.
+ */
+fun liveSessionForHostProjection(
+    projection: LiveHostSessionProjection,
+): LiveSessionState = when (projection) {
+    LiveHostSessionProjection.Idle -> LiveSessionState.Idle
+    LiveHostSessionProjection.Released -> LiveSessionState.Idle
+    is LiveHostSessionProjection.Refused ->
+        liveSessionForTuneAttempt(projection.inputId, projection.refusal)
+    is LiveHostSessionProjection.Tuning ->
+        LiveSessionState.Loading(projection.inputId)
+    is LiveHostSessionProjection.VideoAvailable -> LiveSessionState.Playing(
+        projection.inputId, projection.width, projection.height,
+    )
+    is LiveHostSessionProjection.VideoUnavailable ->
+        liveSessionForVideoRestriction(projection.inputId, projection.restriction)
+    is LiveHostSessionProjection.Disconnected ->
+        LiveSessionState.Disconnected(projection.inputId)
+    is LiveHostSessionProjection.ConnectionFailed -> LiveSessionState.Error(
+        projection.inputId, LiveUnavailableReason.CONNECTION_FAILED,
+    )
+    is LiveHostSessionProjection.ContentBlocked ->
+        LiveSessionState.Blocked(projection.inputId)
+    is LiveHostSessionProjection.Paused ->
+        normalizeLiveSession(LiveSessionState.Paused(projection.inputId))
+}
+
+/**
+ * Purge des requesters de focus des entrées disparues : la map de
+ * l'écran est une `mutableMapOf` ordinaire (hors snapshot Compose),
+ * purgée à chaque changement de liste pour ne pas retenir des
+ * requesters orphelins ni restaurer vers une carte absente.
+ */
+fun <T> pruneLiveFocusRequesters(
+    requesters: MutableMap<String, T>,
+    liveInputIds: Collection<String>,
+) {
+    val live = liveInputIds.toSet()
+    requesters.keys.retainAll(live)
+}
+
+/**
+ * Restauration de focus bornée : une première demande après layout,
+ * un seul nouvel essai après une frame supplémentaire si elle échoue,
+ * puis repli explicite chez l'appelant. Jamais de boucle de demandes.
+ */
+data class FocusRestoreRetryPolicy(val maxAttempts: Int = 2) {
+    init { require(maxAttempts in 1..2) }
+
+    /** [attempt] est 1-based : vrai si un nouvel essai est encore permis. */
+    fun shouldRetry(attempt: Int, succeeded: Boolean): Boolean =
+        !succeeded && attempt < maxAttempts
 }

@@ -7,12 +7,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -78,34 +79,57 @@ fun HomeScreen(
     artworkContent: @Composable (HeroArtwork, Modifier) -> Unit,
     appArtwork: @Composable (LauncherApp, Modifier) -> Unit = { _, _ -> },
     capabilities: DeviceCapabilities = DeviceCapabilities(),
+    /**
+     * Arbitrage hôte du focus initial : l'accueil n'arme qu'un seul
+     * demandeur (favoris, action d'état ou en-tête). La section Live
+     * composée par l'hôte ne demande rien par défaut de son côté.
+     */
+    requestInitialFocus: Boolean = true,
     // Section Live composée par l'hôte (feature:live) : l'accueil ne
     // dépend pas du module Live, il ne l'affiche que si une source
     // réelle est prouvée. Absence totale sinon (MiBox).
     liveSection: @Composable () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    // Sans favori focalisable, le focus initial va au premier bouton
-    // d'en-tête : jamais d'écran sans cible D-pad.
-    val favoritesFocusable = state is HomeUiState.Ready && state.favorites.isNotEmpty()
+    // Un seul demandeur de focus initial, arbitré en logique pure :
+    // jamais d'écran sans cible D-pad, jamais deux demandes rivales.
+    val initialFocusTarget = homeInitialFocusTarget(state, requestInitialFocus)
+    val backGuard = remember { RemoteKeyRepeatGuard() }
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown &&
-                    (event.key == Key.Back || event.key == Key.Escape)
-                ) {
-                    onBack()
-                    true
+                if (event.key == Key.Back || event.key == Key.Escape) {
+                    when (event.type) {
+                        // Appui maintenu : une seule action jusqu'au
+                        // relâchement (anti-répétition).
+                        KeyEventType.KeyDown -> {
+                            if (backGuard.onKeyDown(event.key.toString())) {
+                                onBack()
+                            }
+                            true
+                        }
+                        KeyEventType.KeyUp -> {
+                            backGuard.onKeyUp(event.key.toString())
+                            true
+                        }
+                        else -> false
+                    }
                 } else {
                     false
                 }
             },
     ) {
         val layout = homeLayoutForWidthDp(maxWidth.value.toInt())
+        // Accueil défilant (NUV-AMA-004) : sur 540 dp de haut, héros
+        // borné + Live + favoris dépassent le viewport ; le défilement
+        // vertical rend les favoris atteignables au D-pad même quand
+        // la section Live est visible.
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = layout.horizontalMarginDp.dp, vertical = 24.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -117,7 +141,10 @@ fun HomeScreen(
                 EngineButton(
                     label = "Applications",
                     onClick = onOpenApps,
-                    focusTokens = focusTokens.copy(requestInitialFocus = !favoritesFocusable),
+                    focusTokens = focusTokens.copy(
+                        requestInitialFocus =
+                            initialFocusTarget == HomeInitialFocusTarget.HEADER,
+                    ),
                 )
                 Spacer(Modifier.width(12.dp))
                 EngineButton(
@@ -131,7 +158,12 @@ fun HomeScreen(
                 state = heroState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(layout.heroHeightFraction),
+                    .height(
+                        homeHeroHeightDp(
+                            maxHeight.value.toInt(),
+                            layout.heroHeightFraction,
+                        ).dp,
+                    ),
                 onAction = onHeroAction,
                 artworkContent = artworkContent,
             )
@@ -144,24 +176,40 @@ fun HomeScreen(
             Spacer(Modifier.height(10.dp))
             when (state) {
                 // Un catalogue inaccessible n'est jamais présenté comme vide.
-                HomeUiState.Loading -> EngineLoadingState(
-                    title = "Chargement des applications…",
-                )
-                HomeUiState.Empty -> EngineEmptyState(
-                    title = "Aucune application installée à afficher.",
-                )
-                is HomeUiState.Unavailable -> EngineUnavailableState(
-                    title = when (state.failure) {
-                        CatalogFailure.ACCESS_DENIED -> "Accès au catalogue refusé."
-                        CatalogFailure.PLATFORM_UNAVAILABLE ->
-                            "Catalogue indisponible sur cet appareil."
-                    },
-                )
-                is HomeUiState.Error -> EngineErrorState(
-                    title = "Applications momentanément indisponibles.",
-                    message = state.message,
-                    onRetry = onRetry,
-                )
+                // Chargement/erreur/indisponible/vide : cible D-pad
+                // réelle (Retour) portant le focus initial arbitré,
+                // jamais un écran mort en attendant le catalogue.
+                HomeUiState.Loading -> {
+                    EngineLoadingState(
+                        title = "Chargement des applications…",
+                    )
+                    HomeBackButton(focusTokens, initialFocusTarget, onBack)
+                }
+                HomeUiState.Empty -> {
+                    EngineEmptyState(
+                        title = "Aucune application installée à afficher.",
+                    )
+                    HomeBackButton(focusTokens, initialFocusTarget, onBack)
+                }
+                is HomeUiState.Unavailable -> {
+                    EngineUnavailableState(
+                        title = when (state.failure) {
+                            CatalogFailure.ACCESS_DENIED ->
+                                "Accès au catalogue refusé."
+                            CatalogFailure.PLATFORM_UNAVAILABLE ->
+                                "Catalogue indisponible sur cet appareil."
+                        },
+                    )
+                    HomeBackButton(focusTokens, initialFocusTarget, onBack)
+                }
+                is HomeUiState.Error -> {
+                    EngineErrorState(
+                        title = "Applications momentanément indisponibles.",
+                        message = state.message,
+                        onRetry = onRetry,
+                    )
+                    HomeBackButton(focusTokens, initialFocusTarget, onBack)
+                }
                 is HomeUiState.Ready -> {
                     if (state.favorites.isEmpty()) {
                         EngineEmptyState(
@@ -175,6 +223,8 @@ fun HomeScreen(
                             favorites = state.favorites,
                             tvAppKeys = state.tvAppKeys,
                             tileWidthDp = layout.favoriteTileWidthDp,
+                            requestInitialFocus = initialFocusTarget ==
+                                HomeInitialFocusTarget.FAVORITES,
                             focusTokens = focusTokens,
                             rememberedKey = rememberedFavoriteKey,
                             rememberedIndex = rememberedFavoriteIndex,
@@ -193,6 +243,7 @@ private fun FavoritesRow(
     favorites: List<LauncherApp>,
     tvAppKeys: Set<String>?,
     tileWidthDp: Int,
+    requestInitialFocus: Boolean,
     focusTokens: EngineFocusTokens,
     rememberedKey: String?,
     rememberedIndex: Int,
@@ -200,22 +251,24 @@ private fun FavoritesRow(
     appArtwork: @Composable (LauncherApp, Modifier) -> Unit,
 ) {
     val listState = rememberLazyListState()
-    val keys = remember(favorites) { favorites.map { it.stableKey() } }
-    val initialIndex = remember(keys, rememberedKey, rememberedIndex) {
-        restoreFocusIndex(keys, rememberedKey, rememberedIndex) ?: 0
-    }
-    // La demande de focus initial du moteur se déclenche à chaque entrée
-    // en composition de la carte : on la désarme dès le premier focus reçu,
-    // sinon une carte sortie puis revenue dans la rangée volerait le focus.
-    var initialFocusDone by remember(keys, initialIndex) { mutableStateOf(false) }
-    LaunchedEffect(keys, initialIndex) {
+    // Patron Live (NUV-AMA-004) : index initial calculé une seule fois
+    // à la première composition, désarmement au premier focus reçu sur
+    // n'importe quelle carte. Un changement de liste (désinstallation,
+    // callback catalogue) ne réarme ni focus ni défilement.
+    var initialIndex by remember { mutableStateOf<Int?>(null) }
+    var initialFocusDone by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val keys = favorites.map { it.stableKey() }
+        val index = restoreFocusIndex(keys, rememberedKey, rememberedIndex) ?: 0
+        initialIndex = index
         // Défiler d'abord : l'élément restauré peut être hors écran
         // (retour HOME, désinstallation de l'entrée focalisée).
-        listState.scrollToItem(initialIndex)
+        if (favorites.isNotEmpty()) listState.scrollToItem(index)
     }
     LazyRow(
         state = listState,
-        contentPadding = PaddingValues(vertical = 8.dp),
+        // Marge interne : contour de focus des tuiles de bord non rogné.
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -228,16 +281,35 @@ private fun FavoritesRow(
                 width = tileWidthDp.dp,
                 artworkHeight = ((tileWidthDp * 9 / 16) - 40).coerceAtLeast(72).dp,
                 focusTokens = focusTokens.copy(
-                    requestInitialFocus = index == initialIndex && !initialFocusDone,
+                    requestInitialFocus = requestInitialFocus &&
+                        index == initialIndex && !initialFocusDone,
                 ),
                 modifier = Modifier.onFocusChanged { focusState ->
-                    if (index == initialIndex && focusState.isFocused) {
-                        initialFocusDone = true
-                    }
+                    if (focusState.isFocused) initialFocusDone = true
                 },
             ) {
                 appArtwork(app, Modifier.fillMaxSize())
             }
         }
+    }
+}
+
+/** Cible D-pad des états sans favori focalisable. */
+@Composable
+private fun HomeBackButton(
+    focusTokens: EngineFocusTokens,
+    initialFocusTarget: HomeInitialFocusTarget,
+    onBack: () -> Unit,
+) {
+    Spacer(Modifier.height(12.dp))
+    Row(modifier = Modifier.fillMaxWidth()) {
+        EngineButton(
+            label = "Retour",
+            onClick = onBack,
+            focusTokens = focusTokens.copy(
+                requestInitialFocus =
+                    initialFocusTarget == HomeInitialFocusTarget.STATE_ACTION,
+            ),
+        )
     }
 }

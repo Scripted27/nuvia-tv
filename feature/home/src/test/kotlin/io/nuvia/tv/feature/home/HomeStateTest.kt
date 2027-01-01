@@ -12,6 +12,7 @@ import io.nuvia.tv.model.LiveInput
 import io.nuvia.tv.model.LauncherApp
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -159,5 +160,83 @@ class HomeLiveAlignmentTest {
                 listOf(HomeSection.HERO, HomeSection.LIVE, HomeSection.FAVORITES),
             ),
         )
+    }
+}
+
+/** NUV-AMA-004 : héros borné, demandeur unique, anti-répétition. */
+class HomeAma004Test {
+    private val app = LauncherApp(AppId("a", ".Main"), "A")
+
+    @Test fun heroHeightBoundedOn540dpViewport() {
+        // 540 dp de haut : héros borné, le reste défile jusqu'aux favoris.
+        assertEquals(280, homeHeroHeightDp(540, 0.52f))
+        assertTrue(homeHeroHeightDp(540, 0.52f) < 540)
+    }
+
+    @Test fun heroHeightClampsAtBothEnds() {
+        assertEquals(
+            HOME_HERO_MIN_HEIGHT_DP,
+            homeHeroHeightDp(300, 0.52f),
+        )
+        assertEquals(
+            HOME_HERO_MAX_HEIGHT_DP,
+            homeHeroHeightDp(2160, 0.60f),
+        )
+        assertEquals(
+            HOME_HERO_MIN_HEIGHT_DP,
+            homeHeroHeightDp(0, 0.52f),
+        )
+    }
+
+    @Test fun initialFocusSingleRequesterArbitration() {
+        assertEquals(
+            HomeInitialFocusTarget.FAVORITES,
+            homeInitialFocusTarget(
+                HomeUiState.Ready(listOf(app), appCount = 1),
+            ),
+        )
+        assertEquals(
+            HomeInitialFocusTarget.HEADER,
+            homeInitialFocusTarget(
+                HomeUiState.Ready(emptyList(), appCount = 3),
+            ),
+        )
+        assertEquals(
+            HomeInitialFocusTarget.STATE_ACTION,
+            homeInitialFocusTarget(HomeUiState.Loading),
+        )
+        assertEquals(
+            HomeInitialFocusTarget.STATE_ACTION,
+            homeInitialFocusTarget(HomeUiState.Error("réseau")),
+        )
+        assertEquals(
+            HomeInitialFocusTarget.STATE_ACTION,
+            homeInitialFocusTarget(HomeUiState.Empty),
+        )
+    }
+
+    @Test fun initialFocusNoneWhenHostDisables() {
+        assertEquals(
+            HomeInitialFocusTarget.NONE,
+            homeInitialFocusTarget(
+                HomeUiState.Ready(listOf(app), appCount = 1),
+                requestInitialFocus = false,
+            ),
+        )
+    }
+
+    @Test fun favoriteTilesWideEnoughForKindSubtitle() {
+        assertTrue(homeLayoutForWidthDp(853).favoriteTileWidthDp >= 188)
+        assertTrue(homeLayoutForWidthDp(1280).favoriteTileWidthDp >= 220)
+        assertTrue(homeLayoutForWidthDp(1920).favoriteTileWidthDp >= 256)
+    }
+
+    @Test fun homeRemoteKeyGuardSuppressesBackRepeat() {
+        val guard = RemoteKeyRepeatGuard()
+        assertTrue(guard.onKeyDown("back"))
+        assertFalse(guard.onKeyDown("back"))
+        assertTrue(guard.onKeyDown("escape"))
+        guard.onKeyUp("back")
+        assertTrue(guard.onKeyDown("back"))
     }
 }

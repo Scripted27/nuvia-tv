@@ -20,16 +20,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.nuvia.design.core.DesignTokens
 import io.nuvia.design.core.EngineFocusTokens
@@ -58,11 +59,16 @@ import io.nuvia.tv.model.LiveInput
  *   ne sera consommé que dans son API réelle stabilisée et épinglée
  *   (PIS-004) ; en attendant, libellé et état sont sous la fenêtre,
  *   jamais en surimpression non garantie au-dessus de la surface.
- * - Focus : requesters stables par id, focus initial désarmé dès le
+ * - Focus : requesters stables par id (map ordinaire hors snapshot,
+ *   purgée des entrées disparues), focus initial désarmé dès le
  *   premier focus reçu sur n'importe quelle carte et jamais réarmé par
  *   un changement de liste, défilement seulement à la première
  *   composition ou sur demande explicite de restauration, résultat
  *   booléen de `requestFocus()` respecté avec repli [onFocusRestore].
+ * - Arbitrage du focus initial (NUV-AMA-004) : [requestInitialFocus]
+ *   vaut `false` par défaut. Composée dans l'accueil, la section ne
+ *   concurrence jamais le demandeur unique de l'écran hôte ; l'hôte
+ *   ne l'arme que lorsque Live est l'écran principal.
  */
 @Composable
 fun LiveSection(
@@ -71,6 +77,8 @@ fun LiveSection(
     focusTokens: EngineFocusTokens = EngineFocusTokens(),
     rememberedInputId: String? = null,
     rememberedIndex: Int = 0,
+    /** Armé par l'hôte seulement si Live est l'écran principal. */
+    requestInitialFocus: Boolean = false,
     /** Demande explicite de restauration (retour HOME) : clé live:<id>. */
     focusRestoreRequestKey: String? = null,
     onSelectInput: (LiveInput) -> Unit = {},
@@ -87,7 +95,7 @@ fun LiveSection(
     // de la section emporterait la restauration avec elle.
     var wasVisible by remember { mutableStateOf(false) }
     var windowInputId by remember { mutableStateOf<String?>(null) }
-    val cardFocusRequesters = remember { mutableStateMapOf<String, FocusRequester>() }
+    val cardFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
     val listState = rememberLazyListState()
 
     LaunchedEffect(state) {
@@ -102,12 +110,18 @@ fun LiveSection(
     if (state !is LiveUiState.Visible) return
     val selected = state.inputs.firstOrNull { it.id == state.selectedInputId }
         ?: state.inputs.first()
+    // Paused(null) projeté tel quel par un hôte non normalisé = repos.
+    val session = normalizeLiveSession(state.session)
+    val inputIds = state.inputs.map { it.id }
+    LaunchedEffect(inputIds) {
+        pruneLiveFocusRequesters(cardFocusRequesters, inputIds)
+    }
 
     // Restauration quand la fenêtre disparaît : défiler jusqu'à la
     // carte cible (possiblement hors écran), puis demander le focus en
     // respectant le booléen retourné ; échec = repli appelant.
-    LaunchedEffect(state.session) {
-        when (val session = state.session) {
+    LaunchedEffect(session) {
+        when (session) {
             is LiveSessionState.Loading -> windowInputId = session.inputId
             is LiveSessionState.Playing -> windowInputId = session.inputId
             else -> {
@@ -124,7 +138,7 @@ fun LiveSection(
                         cardFocusRequesters.getOrPut(it) { FocusRequester() }
                     }
                     val restored = requester?.let {
-                        runCatching { it.requestFocus() }.getOrDefault(false)
+                        requestFocusAfterLayout(it)
                     } ?: false
                     if (!restored) onFocusRestore(targetKey)
                 }
@@ -145,7 +159,7 @@ fun LiveSection(
         }
         listState.scrollToItem(targetIndex)
         val requester = cardFocusRequesters.getOrPut(targetId) { FocusRequester() }
-        val restored = runCatching { requester.requestFocus() }.getOrDefault(false)
+        val restored = requestFocusAfterLayout(requester)
         if (!restored) onFocusRestore(key)
     }
 
@@ -158,13 +172,14 @@ fun LiveSection(
             focusTokens = focusTokens,
             rememberedInputId = rememberedInputId,
             rememberedIndex = rememberedIndex,
+            requestInitialFocus = requestInitialFocus,
             listState = listState,
             cardFocusRequesters = cardFocusRequesters,
             onSelectInput = { source -> onSelectInput(source.input) },
             onFocusedInputChanged = onFocusedInputChanged,
         )
         Spacer(Modifier.height(12.dp))
-        when (val session = state.session) {
+        when (session) {
             LiveSessionState.Idle -> {
                 Row {
                     if (state.canStartSelected()) {
@@ -182,7 +197,9 @@ fun LiveSection(
                     } else {
                         EngineUnavailableState(
                             title = "Source non utilisable pour le moment.",
-                            message = liveConnectionLabel(selected),
+                            message = selected.startBlockReason()
+                                ?.let { liveReasonLabel(it) }
+                                ?: liveConnectionLabel(selected),
                         )
                     }
                 }
@@ -252,10 +269,23 @@ fun LiveSection(
                     )
                 }
             }
-            is LiveSessionState.Blocked -> EngineUnavailableState(
-                title = "Contenu bloqué.",
-                message = liveReasonLabel(LiveUnavailableReason.PARENTAL_BLOCKED),
-            )
+            is LiveSessionState.Blocked -> {
+                // Session active : arrêt explicite proposé, et choisir
+                // une autre source demande cet arrêt d'abord.
+                EngineUnavailableState(
+                    title = "Contenu bloqué.",
+                    message = liveReasonLabel(
+                        LiveUnavailableReason.PARENTAL_BLOCKED,
+                    ),
+                )
+                ActiveSessionActions(
+                    state = state,
+                    selected = selected,
+                    sessionInputId = session.inputId,
+                    focusTokens = focusTokens,
+                    onStopPreview = onStopPreview,
+                )
+            }
             is LiveSessionState.Unavailable -> EngineUnavailableState(
                 title = "Live TV indisponible.",
                 message = liveReasonLabel(session.reason),
@@ -312,6 +342,7 @@ private fun LiveSourceSelector(
     focusTokens: EngineFocusTokens,
     rememberedInputId: String?,
     rememberedIndex: Int,
+    requestInitialFocus: Boolean,
     listState: LazyListState,
     cardFocusRequesters: MutableMap<String, FocusRequester>,
     onSelectInput: (LiveSourceUi) -> Unit,
@@ -334,7 +365,9 @@ private fun LiveSourceSelector(
     }
     LazyRow(
         state = listState,
-        contentPadding = PaddingValues(vertical = 8.dp),
+        // Marge interne : le contour de focus (échelle + bordure) des
+        // cartes de bord n'est pas rogné par la rangée.
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -352,10 +385,13 @@ private fun LiveSourceSelector(
                 width = 220.dp,
                 artworkHeight = 72.dp,
                 focusTokens = focusTokens.copy(
-                    requestInitialFocus = index == initialIndex && !initialFocusDone,
+                    requestInitialFocus = requestInitialFocus &&
+                        index == initialIndex && !initialFocusDone,
                 ),
+                // Pas de sémantique externe : EngineCard porte déjà le
+                // nœud TalkBack unique (titre, sous-titre, badge), un
+                // contentDescription ici créerait un double arrêt.
                 modifier = Modifier
-                    .semantics { contentDescription = liveContentDescription(source) }
                     .focusRequester(
                         cardFocusRequesters.getOrPut(source.id) { FocusRequester() },
                     )
@@ -381,7 +417,13 @@ private fun LiveWindow(
     tokens: DesignTokens,
     videoSlot: @Composable (LiveInput, Modifier) -> Unit,
 ) {
-    EnginePanel(tokens = tokens, modifier = Modifier.fillMaxWidth()) {
+    // Hauteur non bornée : le défaut moteur (menu) rognerait la
+    // fenêtre 16:9 et son libellé sur les écrans bas.
+    EnginePanel(
+        tokens = tokens,
+        maxHeight = Dp.Infinity,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Box(
                 modifier = Modifier
@@ -411,5 +453,23 @@ private fun LiveWindow(
                 )
             }
         }
+    }
+}
+
+/**
+ * Demande de focus après layout : attendre une frame (la carte cible
+ * vient d'être défilée/composée), demander, et réessayer une seule
+ * fois après une frame de plus si la demande échoue. Le booléen
+ * retourné décide du repli chez l'appelant.
+ */
+private suspend fun requestFocusAfterLayout(requester: FocusRequester): Boolean {
+    val policy = FocusRestoreRetryPolicy()
+    var attempt = 0
+    while (true) {
+        attempt++
+        withFrameNanos { }
+        val restored = runCatching { requester.requestFocus() }
+            .getOrDefault(false)
+        if (!policy.shouldRetry(attempt, restored)) return restored
     }
 }

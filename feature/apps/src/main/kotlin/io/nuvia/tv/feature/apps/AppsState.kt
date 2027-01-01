@@ -94,3 +94,36 @@ fun appsAppKindLabel(key: String, tvAppKeys: Set<String>?): String? = when {
     key in tvAppKeys -> "Application TV"
     else -> "Sans entrée TV"
 }
+
+/** Demandeur unique du focus initial des applications (NUV-AMA-004). */
+enum class AppsInitialFocusTarget { NONE, GRID, STATE_ACTION }
+
+/**
+ * Arbitrage : grille prête avec éléments -> première carte restaurée ;
+ * chargement/erreur/vide/indisponible -> action d'état (Retour),
+ * jamais un écran sans cible D-pad.
+ */
+fun appsInitialFocusTarget(
+    state: AppsUiState,
+    requestInitialFocus: Boolean = true,
+): AppsInitialFocusTarget = when {
+    !requestInitialFocus -> AppsInitialFocusTarget.NONE
+    state is AppsUiState.Ready && state.apps.isNotEmpty() ->
+        AppsInitialFocusTarget.GRID
+    else -> AppsInitialFocusTarget.STATE_ACTION
+}
+
+/**
+ * Anti-répétition télécommande : Back/Menu maintenu ne déclenche
+ * qu'une fois jusqu'au relâchement. Équivalent pur de
+ * `repeatCount == 0`, sans type Android.
+ */
+class RemoteKeyRepeatGuard {
+    private val pressed = mutableSetOf<String>()
+
+    fun onKeyDown(key: String): Boolean = pressed.add(key)
+
+    fun onKeyUp(key: String) {
+        pressed.remove(key)
+    }
+}

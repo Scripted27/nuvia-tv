@@ -16,7 +16,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -28,6 +30,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.nuvia.design.core.ColorPaletteTokens
 import io.nuvia.design.core.ColorPalettes
@@ -108,19 +113,57 @@ fun SettingsScreen(
         onConfirm: () -> Unit,
         onDismiss: () -> Unit,
     ) -> Unit)? = null,
+    /**
+     * Actions réelles des entrées Diagnostics / Intégration avancée
+     * (NUV-AMA-004). `null` = l'écran défile jusqu'à la section
+     * correspondante ; jamais une entrée morte.
+     */
+    onOpenDiagnostics: (() -> Unit)? = null,
+    onOpenAdb: (() -> Unit)? = null,
+    /** Échec fermé du dernier lancement constructeur, projeté par l'hôte. */
+    manufacturerLaunchFailure: ManufacturerLaunchFailure? = null,
+    /** Instant d'évaluation de l'expiration ADB ; null = maintenant. */
+    nowMillis: Long? = null,
+    /** Arbitrage hôte : un seul demandeur de focus initial. */
+    requestInitialFocus: Boolean = true,
     onBack: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val backGuard = remember { RemoteKeyRepeatGuard() }
+    val scrollState = rememberScrollState()
+    var diagnosticsSectionY by remember { mutableStateOf<Int?>(null) }
+    var adbSectionY by remember { mutableStateOf<Int?>(null) }
+    var diagnosticsScrollRequest by remember { mutableIntStateOf(0) }
+    var adbScrollRequest by remember { mutableIntStateOf(0) }
+    LaunchedEffect(diagnosticsScrollRequest) {
+        if (diagnosticsScrollRequest > 0) {
+            diagnosticsSectionY?.let { scrollState.animateScrollTo(it) }
+        }
+    }
+    LaunchedEffect(adbScrollRequest) {
+        if (adbScrollRequest > 0) {
+            adbSectionY?.let { scrollState.animateScrollTo(it) }
+        }
+    }
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown &&
-                    (event.key == Key.Back || event.key == Key.Escape)
-                ) {
-                    onBack()
-                    true
+                if (event.key == Key.Back || event.key == Key.Escape) {
+                    when (event.type) {
+                        KeyEventType.KeyDown -> {
+                            if (backGuard.onKeyDown(event.key.toString())) {
+                                onBack()
+                            }
+                            true
+                        }
+                        KeyEventType.KeyUp -> {
+                            backGuard.onKeyUp(event.key.toString())
+                            true
+                        }
+                        else -> false
+                    }
                 } else {
                     false
                 }
@@ -131,7 +174,7 @@ fun SettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(horizontal = margin, vertical = 24.dp),
         ) {
             EngineText(text = "Réglages", style = MaterialTheme.typography.headlineLarge)
@@ -144,6 +187,7 @@ fun SettingsScreen(
                     manufacturerEntries = manufacturerEntries,
                 ),
                 focusTokens = focusTokens,
+                requestInitialFocus = requestInitialFocus,
                 rememberedEntryId = rememberedEntryId,
                 onEntrySelected = { entry ->
                     when (entry) {
@@ -155,11 +199,27 @@ fun SettingsScreen(
                             } ?: run {
                                 onOpenManufacturerSettings(entry.kind)
                             }
-                        AdaptiveSettingsEntry.Diagnostics -> Unit
-                        AdaptiveSettingsEntry.AdbIntegration -> Unit
+                        AdaptiveSettingsEntry.Diagnostics -> {
+                            val open = onOpenDiagnostics
+                            if (open != null) open()
+                            else diagnosticsScrollRequest++
+                        }
+                        AdaptiveSettingsEntry.AdbIntegration -> {
+                            val open = onOpenAdb
+                            if (open != null) open() else adbScrollRequest++
+                        }
                     }
                 },
             )
+            if (manufacturerLaunchFailure != null) {
+                Spacer(Modifier.height(10.dp))
+                EngineUnavailableState(
+                    title = "Réglage constructeur indisponible.",
+                    message = manufacturerLaunchFailureLabel(
+                        manufacturerLaunchFailure,
+                    ),
+                )
+            }
             Spacer(Modifier.height(20.dp))
             if (twoColumns) {
                 Row(
@@ -240,7 +300,12 @@ fun SettingsScreen(
                     onShare = onShareDiagnostics,
                     onConfirmPreview = onConfirmDiagnosticsPreview,
                     onExport = onExportDiagnostics,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onGloballyPositioned { coordinates ->
+                            diagnosticsSectionY =
+                                coordinates.positionInParent().y.toInt()
+                        },
                 )
             }
             if (adbState !is AdbIntegrationUiState.NotOffered) {
@@ -252,7 +317,13 @@ fun SettingsScreen(
                     onRequestConsent = onRequestAdbConsent,
                     onRevoke = onRevokeAdb,
                     onReturnToClassic = onReturnAdbToClassic,
-                    modifier = Modifier.fillMaxWidth(),
+                    nowMillis = nowMillis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onGloballyPositioned { coordinates ->
+                            adbSectionY =
+                                coordinates.positionInParent().y.toInt()
+                        },
                 )
             }
             Spacer(Modifier.height(24.dp))
@@ -264,31 +335,37 @@ fun SettingsScreen(
 private fun SettingsEntries(
     entries: List<AdaptiveSettingsEntry>,
     focusTokens: EngineFocusTokens,
+    requestInitialFocus: Boolean,
     rememberedEntryId: String?,
     onEntrySelected: (AdaptiveSettingsEntry) -> Unit,
 ) {
-    val initialIndex = remember(entries, rememberedEntryId) {
-        restoreAdaptiveSettingsFocusIndex(entries, rememberedEntryId) ?: 0
+    // Patron Live (NUV-AMA-004) : index initial calculé une seule
+    // fois, désarmement au premier focus reçu sur n'importe quelle
+    // entrée ; l'apparition d'une rubrique (Live, diagnostics) ne
+    // réarme pas le focus pendant la navigation.
+    var initialIndex by remember { mutableStateOf<Int?>(null) }
+    var initialFocusDone by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        initialIndex =
+            restoreAdaptiveSettingsFocusIndex(entries, rememberedEntryId) ?: 0
     }
-    // Désarme la demande de focus initial du moteur dès le premier focus
-    // reçu : la colonne défilante peut recomposer les entrées et volerait
-    // sinon le focus aux contrôles de personnalisation.
-    var initialFocusDone by remember(initialIndex) { mutableStateOf(false) }
     Row(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        modifier = Modifier
+            .horizontalScroll(rememberScrollState())
+            // Marge interne : contour de focus non rogné par la rangée.
+            .padding(horizontal = 8.dp, vertical = 8.dp),
     ) {
         entries.forEachIndexed { index, entry ->
             EngineButton(
                 label = entry.label,
                 onClick = { onEntrySelected(entry) },
                 focusTokens = focusTokens.copy(
-                    requestInitialFocus = index == initialIndex && !initialFocusDone,
+                    requestInitialFocus = requestInitialFocus &&
+                        index == initialIndex && !initialFocusDone,
                 ),
                 modifier = Modifier.onFocusChanged { focusState ->
-                    if (index == initialIndex && focusState.isFocused) {
-                        initialFocusDone = true
-                    }
+                    if (focusState.isFocused) initialFocusDone = true
                 },
             )
         }
@@ -329,7 +406,9 @@ fun UpdateSection(
             },
         )
     }
-    EnginePanel(tokens = tokens, modifier = modifier) {
+    // Hauteur non bornée : le défaut moteur (menu) rognerait le
+    // contenu (aperçu diagnostics, droits ADB) sur écran bas.
+    EnginePanel(tokens = tokens, maxHeight = Dp.Infinity, modifier = modifier) {
         EngineText(text = "Mise à jour", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(10.dp))
         when (state) {
@@ -434,7 +513,9 @@ fun DiagnosticsSection(
     modifier: Modifier = Modifier,
     focusTokens: EngineFocusTokens = EngineFocusTokens(),
 ) {
-    EnginePanel(tokens = tokens, modifier = modifier) {
+    // Hauteur non bornée : le défaut moteur (menu) rognerait le
+    // contenu (aperçu diagnostics, droits ADB) sur écran bas.
+    EnginePanel(tokens = tokens, maxHeight = Dp.Infinity, modifier = modifier) {
         EngineText(text = "Diagnostics", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(10.dp))
         when (state) {
@@ -482,19 +563,36 @@ fun DiagnosticsSection(
                     Spacer(Modifier.height(4.dp))
                     EngineText("${state.preview.droppedEventCount} événement(s) ancien(s) écarté(s).", style = MaterialTheme.typography.bodyMedium)
                 }
-                state.preview.previewLines.forEach { line ->
+                // Aperçu borné à l'affichage, reste compté explicitement :
+                // le panneau ne rogne plus en silence, et l'export
+                // contient toujours l'aperçu complet confirmé.
+                val (shownLines, hiddenLineCount) =
+                    boundedDiagnosticsPreviewLines(state.preview.previewLines)
+                shownLines.forEach { line ->
                     Spacer(Modifier.height(4.dp))
                     EngineText(line, style = MaterialTheme.typography.bodyMedium)
                 }
+                if (hiddenLineCount > 0) {
+                    Spacer(Modifier.height(4.dp))
+                    EngineText(
+                        "+ $hiddenLineCount ligne(s) d'aperçu non " +
+                            "affichée(s) ici, incluse(s) dans l'export.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (!state.previewConfirmed) {
+                    // Confirmation liée à la génération : un aperçu
+                    // régénéré exige une nouvelle relecture, et
+                    // l'export n'est proposé qu'après confirmation
+                    // de cette génération (canShare).
+                    if (state.canConfirmPreview()) {
                         EngineButton(
                             label = "J'ai relu l'aperçu",
                             onClick = onConfirmPreview,
                             focusTokens = focusTokens,
                         )
-                    } else if (onExport != null) {
+                    } else if (onExport != null && state.canShare()) {
                         EngineButton(
                             label = "Enregistrer le rapport",
                             onClick = { onExport(DiagnosticsExportMethod.SAF_CREATE_DOCUMENT) },
@@ -523,7 +621,9 @@ fun DiagnosticsSection(
                 EngineLoadingState(title = "Partage en cours…")
             is DiagnosticsUiState.Error -> EngineErrorState(
                 title = "Préparation impossible pour le moment.",
-                message = diagnosticsErrorLabel(state.reason),
+                message = state.rejection
+                    ?.let { diagnosticsExportRejectionLabel(it) }
+                    ?: diagnosticsErrorLabel(state.reason),
                 onRetry = onPrepare,
             )
         }
@@ -545,8 +645,15 @@ fun AdbIntegrationSection(
     onReturnToClassic: () -> Unit = {},
     modifier: Modifier = Modifier,
     focusTokens: EngineFocusTokens = EngineFocusTokens(),
+    /** Instant d'évaluation de l'expiration ; null = maintenant. */
+    nowMillis: Long? = null,
 ) {
-    EnginePanel(tokens = tokens, modifier = modifier) {
+    val rememberedNow = remember { System.currentTimeMillis() }
+    val evaluatedAt = nowMillis ?: rememberedNow
+    val effectiveState = state.effectiveAt(evaluatedAt)
+    // Hauteur non bornée : le défaut moteur (menu) rognerait le
+    // contenu (aperçu diagnostics, droits ADB) sur écran bas.
+    EnginePanel(tokens = tokens, maxHeight = Dp.Infinity, modifier = modifier) {
         EngineText(
             text = "Intégration avancée",
             style = MaterialTheme.typography.titleLarge,
@@ -558,14 +665,26 @@ fun AdbIntegrationSection(
             style = MaterialTheme.typography.bodyLarge,
         )
         Spacer(Modifier.height(12.dp))
-        when (state) {
+        when (effectiveState) {
             AdbIntegrationUiState.NotOffered -> Unit
             AdbIntegrationUiState.OfferedOptional,
-            AdbIntegrationUiState.ReturnedToClassic -> EngineButton(
-                label = "Demander l'activation",
-                onClick = onRequestConsent,
-                focusTokens = focusTokens,
-            )
+            AdbIntegrationUiState.ReturnedToClassic,
+            AdbIntegrationUiState.ConsentExpired -> {
+                if (effectiveState is AdbIntegrationUiState.ConsentExpired) {
+                    EngineText(
+                        "Consentement expiré : le mode classique est " +
+                            "de nouveau effectif. Un renouvellement " +
+                            "exige une nouvelle demande explicite.",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
+                EngineButton(
+                    label = "Demander l'activation",
+                    onClick = onRequestConsent,
+                    focusTokens = focusTokens,
+                )
+            }
             AdbIntegrationUiState.PairingPending -> {
                 EngineLoadingState(
                     title = "Confirmez l'appairage affiché par le système…",
@@ -579,14 +698,26 @@ fun AdbIntegrationSection(
             }
             is AdbIntegrationUiState.ConsentedVerified -> {
                 EngineBadge(text = "Activée et vérifiée sur l'appareil")
-                state.consentedPermissions.sorted().forEach { permission ->
+                // État par droit : un droit non mesuré est dit non
+                // vérifié, jamais couvert par le badge global.
+                effectiveState.permissionRows().forEach { permission ->
                     Spacer(Modifier.height(4.dp))
-                    EngineText("Droit consenti : $permission", style = MaterialTheme.typography.bodyMedium)
+                    EngineText(
+                        "Droit consenti : ${permission.name} — " +
+                            adbPermissionAccessibilityLabel(
+                                permission.accessibility,
+                            ),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
-                if (state.expiresAtMillis != null) {
-                    Spacer(Modifier.height(4.dp))
-                    EngineText("Consentement borné dans le temps.", style = MaterialTheme.typography.bodyMedium)
-                }
+                adbConsentExpiryLabel(effectiveState.expiresAtMillis)
+                    ?.let { expiry ->
+                        Spacer(Modifier.height(4.dp))
+                        EngineText(
+                            "Consentement valable jusqu'au $expiry.",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     EngineButton(
@@ -603,7 +734,9 @@ fun AdbIntegrationSection(
             }
             AdbIntegrationUiState.Revoked -> {
                 EngineText(
-                    "Accès révoqué. Le mode classique reste complet.",
+                    "Accès révoqué. Le mode classique reste complet. " +
+                        "Repassez par le mode classique avant toute " +
+                        "nouvelle demande d'activation.",
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Spacer(Modifier.height(12.dp))
@@ -615,7 +748,7 @@ fun AdbIntegrationSection(
             }
             is AdbIntegrationUiState.Unavailable -> EngineUnavailableState(
                 title = "Intégration avancée indisponible.",
-                message = adbUnavailableLabel(state.reason),
+                message = adbUnavailableLabel(effectiveState.reason),
             )
         }
     }

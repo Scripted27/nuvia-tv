@@ -72,9 +72,64 @@ fun restoreFocusIndex(
 data class HomeLayout(val horizontalMarginDp: Int, val favoriteTileWidthDp: Int, val heroHeightFraction: Float)
 
 fun homeLayoutForWidthDp(widthDp: Int): HomeLayout = when {
-    widthDp < 960 -> HomeLayout(horizontalMarginDp = 32, favoriteTileWidthDp = 160, heroHeightFraction = 0.52f)
-    widthDp < 1600 -> HomeLayout(horizontalMarginDp = 48, favoriteTileWidthDp = 196, heroHeightFraction = 0.56f)
-    else -> HomeLayout(horizontalMarginDp = 64, favoriteTileWidthDp = 240, heroHeightFraction = 0.60f)
+    // Tuiles assez larges pour le sous-titre de type d'entrée
+    // (« Sans entrée TV ») sans troncature à une ligne (NUV-AMA-004).
+    widthDp < 960 -> HomeLayout(horizontalMarginDp = 32, favoriteTileWidthDp = 188, heroHeightFraction = 0.52f)
+    widthDp < 1600 -> HomeLayout(horizontalMarginDp = 48, favoriteTileWidthDp = 220, heroHeightFraction = 0.56f)
+    else -> HomeLayout(horizontalMarginDp = 64, favoriteTileWidthDp = 256, heroHeightFraction = 0.60f)
+}
+
+/**
+ * Hauteur du héros bornée en dp (NUV-AMA-004) : l'accueil défile, le
+ * héros ne prend donc plus une fraction de la hauteur totale — sur un
+ * viewport de 540 dp, favoris et Live restent atteignables au D-pad
+ * par défilement, héros compris entre [HOME_HERO_MIN_HEIGHT_DP] et
+ * [HOME_HERO_MAX_HEIGHT_DP].
+ */
+const val HOME_HERO_MIN_HEIGHT_DP: Int = 200
+const val HOME_HERO_MAX_HEIGHT_DP: Int = 480
+
+fun homeHeroHeightDp(viewportHeightDp: Int, heroHeightFraction: Float): Int {
+    if (viewportHeightDp <= 0) return HOME_HERO_MIN_HEIGHT_DP
+    return (viewportHeightDp * heroHeightFraction).toInt()
+        .coerceIn(HOME_HERO_MIN_HEIGHT_DP, HOME_HERO_MAX_HEIGHT_DP)
+}
+
+/** Demandeur unique du focus initial de l'accueil (NUV-AMA-004). */
+enum class HomeInitialFocusTarget { NONE, HEADER, FAVORITES, STATE_ACTION }
+
+/**
+ * Arbitrage du focus initial : exactement un demandeur, jamais deux.
+ * Favoris focalisables d'abord ; sinon, en chargement/erreur/
+ * indisponible/vide, l'action de l'état (Retour) ; sinon l'en-tête.
+ * La section Live composée par l'hôte ne demande rien par défaut
+ * (`LiveSection.requestInitialFocus = false`).
+ */
+fun homeInitialFocusTarget(
+    state: HomeUiState,
+    requestInitialFocus: Boolean = true,
+): HomeInitialFocusTarget = when {
+    !requestInitialFocus -> HomeInitialFocusTarget.NONE
+    state is HomeUiState.Ready && state.favorites.isNotEmpty() ->
+        HomeInitialFocusTarget.FAVORITES
+    state is HomeUiState.Ready -> HomeInitialFocusTarget.HEADER
+    else -> HomeInitialFocusTarget.STATE_ACTION
+}
+
+/**
+ * Anti-répétition télécommande : un appui maintenu (Back/Menu) ne
+ * déclenche l'action qu'une fois, jusqu'au relâchement de la touche.
+ * Équivalent pur du filtrage `repeatCount == 0`, sans type Android.
+ */
+class RemoteKeyRepeatGuard {
+    private val pressed = mutableSetOf<String>()
+
+    /** Vrai seulement pour le premier appui de [key]. */
+    fun onKeyDown(key: String): Boolean = pressed.add(key)
+
+    fun onKeyUp(key: String) {
+        pressed.remove(key)
+    }
 }
 
 /** Libellé de type d'entrée, seulement si la plateforme l'a réellement fourni. */

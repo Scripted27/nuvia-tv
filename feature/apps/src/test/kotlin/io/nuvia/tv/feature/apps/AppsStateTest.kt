@@ -7,6 +7,7 @@ import io.nuvia.tv.model.LauncherApp
 import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -113,5 +114,68 @@ class AppsStateTest {
         assertEquals(1, restoreAppsFocusIndex(keys, "b/.Main", 0))
         assertEquals(emptySet(), toggleFavorite(favorites, "b/.Main"))
         assertEquals(1, restoreAppsFocusIndex(keys, "b/.Main", 0))
+    }
+}
+
+/** NUV-AMA-004 : demandeur unique, anti-répétition Menu/Back. */
+class AppsAma004Test {
+    private val app = LauncherApp(AppId("a", ".Main"), "A")
+
+    @Test fun initialFocusGridWhenReadyWithApps() {
+        assertEquals(
+            AppsInitialFocusTarget.GRID,
+            appsInitialFocusTarget(
+                AppsUiState.Ready(listOf(app), favoriteKeys = emptySet()),
+            ),
+        )
+    }
+
+    @Test fun initialFocusStateActionWhenLoadingOrError() {
+        assertEquals(
+            AppsInitialFocusTarget.STATE_ACTION,
+            appsInitialFocusTarget(AppsUiState.Loading),
+        )
+        assertEquals(
+            AppsInitialFocusTarget.STATE_ACTION,
+            appsInitialFocusTarget(AppsUiState.Error("réseau")),
+        )
+        assertEquals(
+            AppsInitialFocusTarget.STATE_ACTION,
+            appsInitialFocusTarget(AppsUiState.Empty),
+        )
+    }
+
+    @Test fun initialFocusStateActionWhenReadyButEmpty() {
+        assertEquals(
+            AppsInitialFocusTarget.STATE_ACTION,
+            appsInitialFocusTarget(
+                AppsUiState.Ready(emptyList(), favoriteKeys = emptySet()),
+            ),
+        )
+    }
+
+    @Test fun initialFocusNoneWhenHostDisables() {
+        assertEquals(
+            AppsInitialFocusTarget.NONE,
+            appsInitialFocusTarget(
+                AppsUiState.Ready(listOf(app), favoriteKeys = emptySet()),
+                requestInitialFocus = false,
+            ),
+        )
+    }
+
+    @Test fun menuRepeatTogglesFavoriteOnlyOncePerPress() {
+        val guard = RemoteKeyRepeatGuard()
+        var toggles = 0
+        repeat(5) {
+            if (guard.onKeyDown("menu")) toggles++
+        }
+        assertEquals(1, toggles)
+        guard.onKeyUp("menu")
+        if (guard.onKeyDown("menu")) toggles++
+        assertEquals(2, toggles)
+        // Back indépendant de Menu.
+        assertTrue(guard.onKeyDown("back"))
+        assertFalse(guard.onKeyDown("back"))
     }
 }
