@@ -80,7 +80,9 @@ fun PremiumPersonalizationSection(
         modifier = modifier,
         material = effectiveMaterial,
         capabilities = capabilities,
-        contentDescription = "Personnalisation du rendu",
+        // Pas de description de surface : le titre « Rendu premium »
+        // porte déjà l'annonce, sinon TalkBack la répète.
+        contentDescription = null,
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
             EngineText("Rendu premium", style = MaterialTheme.typography.titleLarge)
@@ -262,11 +264,15 @@ private fun RenderProfileTile(
                     },
                 )
                 .clickable(onClick = onSelect)
-                .semantics {
+                // Un seul nœud TalkBack fusionné : libellé, état et
+                // action, sans répéter les textes enfants.
+                .semantics(mergeDescendants = true) {
                     role = Role.Button
                     this.selected = selected
-                    contentDescription = "Profil ${renderProfileLabel(profile)}" +
-                        if (selected) ", actif" else ""
+                    contentDescription = premiumTileContentDescription(
+                        renderProfileLabel(profile),
+                        selected,
+                    )
                 }
                 .padding(14.dp),
         ) {

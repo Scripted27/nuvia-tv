@@ -203,3 +203,14 @@ fun canHideSettingsPanel(
     focusedPanel: SettingsPanelId?,
 ): Boolean = focusedPanel != panel ||
     settingsPanelFocusNeighbor(visiblePanels, panel, focusedPanel) != null
+
+/**
+ * Description TalkBack unique d'une tuile de profil (NUV-AMA-005
+ * lot C) : nom, état actif et action, en une seule annonce.
+ */
+fun premiumTileContentDescription(label: String, selected: Boolean): String =
+    if (selected) {
+        "Profil $label, actif. Appuyer pour conserver ce profil."
+    } else {
+        "Profil $label. Appuyer pour appliquer ce profil."
+    }

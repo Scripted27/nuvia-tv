@@ -595,7 +595,7 @@ fun UpdateSection(
         modifier = modifier,
         material = surfaceMaterial,
         capabilities = caps,
-        contentDescription = "Mise à jour",
+        contentDescription = null,
     ) {
       Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
         EngineText(text = "Mise à jour", style = MaterialTheme.typography.titleLarge)
@@ -729,7 +729,7 @@ fun DiagnosticsSection(
         modifier = modifier,
         material = surfaceMaterial,
         capabilities = caps,
-        contentDescription = "Diagnostics",
+        contentDescription = null,
     ) {
       Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
         EngineText(text = "Diagnostics", style = MaterialTheme.typography.titleLarge)
