@@ -55,7 +55,11 @@ class PassthroughTvViewSession(
 
     private fun callbackFor(generation: Long) = object : TvView.TvInputCallback() {
         private fun emit(event: TvViewEvent) {
-            if (generation == machine.tuneGeneration) this@PassthroughTvViewSession.emit(event)
+            // Stale-generation callbacks are dropped even for the
+            // same TvInput id (rapid HDMI1 -> HDMI2 -> HDMI1).
+            if (machine.accepts(generation, event)) {
+                this@PassthroughTvViewSession.emit(event)
+            }
         }
         override fun onVideoAvailable(inputId: String) =
             emit(TvViewEvent.VideoAvailable(inputId))
@@ -160,16 +164,29 @@ class PassthroughTvViewSession(
     /** Transient overlay: silence + freeze (or hide fallback), session kept. */
     fun pause() {
         if (released) return
+        // Repeated pause is a no-op state-wise and re-asserts
+        // silence + hidden surface every time.
         machine.onPause()
         silenceAndHide()
+        safely { view.visibility = View.INVISIBLE }
     }
 
     /** Re-tune the last input after pause/release; null refusal = attempted. */
     fun resume(): TuneRefusal? {
+        // Already tuning/playing and neither paused nor released:
+        // repeated resume must not re-tune or reset the session.
+        if (!released && !machine.isPaused &&
+            machine.currentInputId != null &&
+            machine.state.value !is TvViewState.Disconnected &&
+            machine.state.value !is TvViewState.ConnectionFailed &&
+            machine.state.value !is TvViewState.ContentBlocked
+        ) return null
         machine.resumeRefusal()?.let { refusal ->
-            // Disconnected while paused: stay paused/released
-            // state visible, do not re-tune a stale snapshot.
-            if (refusal == TuneRefusal.NOT_CONNECTED) return refusal
+            // Disconnected or content-blocked while paused: stay
+            // paused, do not re-tune a stale/blocked snapshot and
+            // never restore volume into blocked content.
+            if (refusal == TuneRefusal.NOT_CONNECTED ||
+                refusal == TuneRefusal.CONTENT_BLOCKED) return refusal
             if (machine.lastInput == null) return refusal
         }
         val input = machine.onResume() ?: return TuneRefusal.NOT_ELIGIBLE
@@ -190,7 +207,10 @@ class PassthroughTvViewSession(
 
     /** Home hidden / host destroyed: silence and release the TIF session. */
     fun release() {
-        if (released) return
+        // Idempotent and unconditional (NUV-NOI-012): repeated
+        // release, or release after a refused tune attempt that
+        // overwrote the visible state, always ends Released with
+        // no residual session, callback, volume or surface.
         released = true
         machine.onRelease()
         safely { view.setStreamVolume(0.0f) }

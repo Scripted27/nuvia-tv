@@ -40,6 +40,8 @@ class LauncherTest {
         VideoRestriction.entries.forEach {
             assertFalse(mediaState("A", TvViewState.VideoUnavailable("A", it, 0)) is LiveSessionState.Playing)
         }
+        assertEquals(LiveSessionState.Blocked("A"),
+            mediaState("A", TvViewState.Refused("A", TuneRefusal.CONTENT_BLOCKED)))
         TuneRefusal.entries.forEach {
             assertFalse(mediaState("A", TvViewState.Refused("A", it)) is LiveSessionState.Playing)
         }

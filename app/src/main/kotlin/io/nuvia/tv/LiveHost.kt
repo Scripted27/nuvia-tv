@@ -28,7 +28,14 @@ internal fun mediaState(id: String, state: TvViewState): LiveSessionState {
         is TvViewState.ConnectionFailed -> Projection.ConnectionFailed(state.inputId)
         is TvViewState.ContentBlocked -> Projection.ContentBlocked(state.inputId)
         is TvViewState.Paused -> Projection.Paused(state.inputId)
-        is TvViewState.Refused -> Projection.Refused(state.inputId, LiveTuneRefusal.valueOf(state.refusal.name))
+        is TvViewState.Refused -> when (state.refusal) {
+            TuneRefusal.CONTENT_BLOCKED -> Projection.ContentBlocked(state.inputId)
+            TuneRefusal.HIDDEN -> Projection.Refused(state.inputId, LiveTuneRefusal.HIDDEN)
+            TuneRefusal.NOT_CONNECTED -> Projection.Refused(state.inputId, LiveTuneRefusal.NOT_CONNECTED)
+            TuneRefusal.NOT_ELIGIBLE -> Projection.Refused(state.inputId, LiveTuneRefusal.NOT_ELIGIBLE)
+            TuneRefusal.NOT_PASSTHROUGH -> Projection.Refused(state.inputId, LiveTuneRefusal.NOT_PASSTHROUGH)
+            TuneRefusal.RELEASED -> Projection.Refused(state.inputId, LiveTuneRefusal.RELEASED)
+        }
     }
     val session = liveSessionForHostProjection(projected)
     val source = session.sessionInputId()

@@ -72,7 +72,11 @@ fun videoFreezeMode(sdkInt: Int): VideoFreezeMode =
     else VideoFreezeMode.HIDE_AND_MUTE_FALLBACK
 
 /** Typed tune refusals (PR7 surface, preserved). */
-enum class TuneRefusal { NOT_PASSTHROUGH, HIDDEN, NOT_CONNECTED, NOT_ELIGIBLE, RELEASED }
+enum class TuneRefusal {
+    NOT_PASSTHROUGH, HIDDEN, NOT_CONNECTED, NOT_ELIGIBLE, RELEASED,
+    /** Content was blocked (possibly while paused); never resume into it. */
+    CONTENT_BLOCKED,
+}
 
 sealed interface TvViewState {
     data object Idle : TvViewState
@@ -118,6 +122,14 @@ class TvViewStateMachine {
      */
     var disconnectedInputId: String? = null
         private set
+    /**
+     * Input whose content is blocked, including a block that
+     * arrived while paused (NUV-NOI-012): resume must not restore
+     * volume/visibility into blocked content. Cleared only by
+     * ContentAllowed for the same id or a fresh tune of another.
+     */
+    var contentBlockedInputId: String? = null
+        private set
     /** Monotonic tune generation: rapid A->B->A switches are
      *  distinguishable in diagnostics even though Android events
      *  carry only the input id. */
@@ -132,6 +144,7 @@ class TvViewStateMachine {
     /** Null = tune may be attempted; otherwise the exact typed refusal. */
     fun tuneRefusalFor(input: PhysicalInput): TuneRefusal? = when {
         released -> TuneRefusal.RELEASED
+        input.id == contentBlockedInputId -> TuneRefusal.CONTENT_BLOCKED
         !input.isPassthrough -> TuneRefusal.NOT_PASSTHROUGH
         input.isHidden -> TuneRefusal.HIDDEN
         input.connection != ConnectionStatus.CONNECTED -> TuneRefusal.NOT_CONNECTED
@@ -142,17 +155,34 @@ class TvViewStateMachine {
     fun onTuneAttempt(input: PhysicalInput): TuneRefusal? {
         val refusal = tuneRefusalFor(input)
         if (refusal != null) {
-            _state.value = TvViewState.Refused(input.id, refusal)
+            // A refused attempt must not clobber a live or paused
+            // session (NUV-NOI-012): the previous source keeps its
+            // state and its events keep being accepted. Refused is
+            // only the visible state when nothing is playing.
+            if (currentInputId == null && !paused) {
+                _state.value = TvViewState.Refused(input.id, refusal)
+            }
             return refusal
         }
         lastInput = input
         currentInputId = input.id
         paused = false
+        if (contentBlockedInputId != input.id) contentBlockedInputId = null
         if (disconnectedInputId == input.id) disconnectedInputId = null
         tuneGeneration += 1
         _state.value = TvViewState.Tuning(input.id)
         return null
     }
+
+    /**
+     * Generation-gated acceptance (NUV-NOI-012): a callback created
+     * for an earlier tune generation is stale even when it carries
+     * the same TvInput id again (rapid HDMI1 -> HDMI2 -> HDMI1).
+     * Android events carry only the id, so the callback identity
+     * is the only way to tell a late event from a fresh one.
+     */
+    internal fun accepts(generation: Long, event: TvViewEvent): Boolean =
+        generation == tuneGeneration && accepts(event)
 
     internal fun accepts(event: TvViewEvent): Boolean {
         val id = when (event) {
@@ -166,6 +196,11 @@ class TvViewStateMachine {
         }
         if (released || id != currentInputId) return false
         if (event is TvViewEvent.Disconnected || event is TvViewEvent.ConnectionFailed) return true
+        // A block (or its lifting) arriving while paused is real
+        // information about the paused source: record it so resume
+        // cannot restore audio into blocked content.
+        if (event is TvViewEvent.ContentBlocked ||
+            event is TvViewEvent.ContentAllowed) return true
         if (paused || id == disconnectedInputId) return false
         return when (_state.value) {
             is TvViewState.Disconnected, is TvViewState.ConnectionFailed,
@@ -215,13 +250,22 @@ class TvViewStateMachine {
                 }
             is TvViewEvent.ContentBlocked ->
                 if (event.inputId == currentInputId) {
-                    _state.value = TvViewState.ContentBlocked(event.inputId)
+                    contentBlockedInputId = event.inputId
+                    if (!paused) {
+                        _state.value =
+                            TvViewState.ContentBlocked(event.inputId)
+                    }
                 }
             is TvViewEvent.ContentAllowed ->
-                if (event.inputId == currentInputId &&
-                    _state.value is TvViewState.ContentBlocked
-                ) {
-                    _state.value = TvViewState.Tuning(event.inputId)
+                if (event.inputId == currentInputId) {
+                    if (contentBlockedInputId == event.inputId) {
+                        contentBlockedInputId = null
+                    }
+                    if (!paused &&
+                        _state.value is TvViewState.ContentBlocked
+                    ) {
+                        _state.value = TvViewState.Tuning(event.inputId)
+                    }
                 }
         }
     }
@@ -243,6 +287,9 @@ class TvViewStateMachine {
         disconnectedInputId != null &&
             disconnectedInputId == lastInput?.id ->
             TuneRefusal.NOT_CONNECTED
+        contentBlockedInputId != null &&
+            contentBlockedInputId == lastInput?.id ->
+            TuneRefusal.CONTENT_BLOCKED
         else -> null
     }
 
@@ -259,7 +306,7 @@ class TvViewStateMachine {
         if (disconnectedInputId != input.id || !input.previewCandidate) return false
         disconnectedInputId = null
         if (lastInput?.id == input.id) lastInput = input
-        if (released || paused) return false
+        if (released || paused || contentBlockedInputId == input.id) return false
         if (input.id != currentInputId && input.id != lastInput?.id) {
             return false
         }
