@@ -131,3 +131,26 @@ dans `core:model` (son périmètre), pas dans `platform:android`.
   (TCP Java intercepté, connu), à prouver en CI après intégration.
 - Aucune performance supposée : frame/jank/PSS et focus réel à mesurer
   sur MiBox après branchement de l'hôte, selon le protocole PR #4.
+
+## NUV-AMA-003 — accueil adaptatif (base architecture/adaptive-device-capabilities)
+
+- Section Live composée par l'hôte via le slot `liveSection` de
+  `HomeScreen`, affichée seulement si `DeviceCapabilities.showLive`
+  (ADR : masquage total sans source utilisable, cas MiBox).
+- Nouveau module préparé `feature:live` : sélecteur de sources
+  actionnables, fenêtre vidéo en slot hôte, états
+  chargement/déconnexion/indisponibilité/erreur, restauration du
+  focus quand la fenêtre disparaît. Inclusion `settings.gradle.kts`
+  et CI : architecte.
+- `EngineDialog` (PIS-003, PR #7 `43f6671`) absent de la référence
+  épinglée PR #6 `2bede668` : confirmation d'installation par slot
+  dialogue hôte documenté dans settings, aucun dialogue local,
+  aucune signature inventée. Branchement direct dès épinglage PR #7
+  ou successeur arbitré.
+- `EngineMediaFrame` (PIS-004) non livré dans la référence épinglée :
+  libellé/état Live sous la fenêtre, pas en surimpression non
+  garantie au-dessus de la surface.
+- Écarts PIS-002 toujours ouverts : `EngineRow`/`EngineGrid` sans
+  état/restauration, focus initial non à usage unique, pas de
+  callback Menu sur `EngineCard` ; conteneurs locaux avec état,
+  désarmement du focus initial et `onPreviewKeyEvent` conservés.
