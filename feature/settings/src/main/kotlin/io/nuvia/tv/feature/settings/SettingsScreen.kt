@@ -1,6 +1,7 @@
 package io.nuvia.tv.feature.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
@@ -24,6 +24,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -38,19 +40,27 @@ import io.nuvia.design.core.ColorPaletteTokens
 import io.nuvia.design.core.ColorPalettes
 import io.nuvia.design.core.DesignTokens
 import io.nuvia.design.core.EngineFocusTokens
+import io.nuvia.design.core.EngineMaterialTokens
+import io.nuvia.design.core.EngineRenderProfileTokens
+import io.nuvia.design.core.EngineTransitionTokens
 import io.nuvia.design.core.MenuPresentationTokens
+import io.nuvia.design.core.RenderCapabilities
 import io.nuvia.design.core.TabPresentationTokens
 import io.nuvia.design.core.ThemeAppearanceTokens
 import io.nuvia.design.core.TypographyCustomizationTokens
+import io.nuvia.design.ui.EngineAnimatedVisibility
 import io.nuvia.design.ui.EngineBadge
 import io.nuvia.design.ui.EngineButton
 import io.nuvia.design.ui.EngineCustomizationPanel
 import io.nuvia.design.ui.EngineErrorState
 import io.nuvia.design.ui.EngineLoadingState
+import io.nuvia.design.ui.EngineMaterialSurface
 import io.nuvia.design.ui.EnginePanel
+import io.nuvia.design.ui.EnginePremium
 import io.nuvia.design.ui.EngineText
 import io.nuvia.design.ui.EngineThemePreview
 import io.nuvia.design.ui.EngineUnavailableState
+import io.nuvia.design.ui.rememberEngineRenderCapabilities
 import io.nuvia.tv.model.CapabilityStatus
 import io.nuvia.tv.model.DeviceCapabilities
 import io.nuvia.tv.model.SettingsKind
@@ -126,10 +136,76 @@ fun SettingsScreen(
     nowMillis: Long? = null,
     /** Arbitrage hôte : un seul demandeur de focus initial. */
     requestInitialFocus: Boolean = true,
+    /**
+     * Profil de rendu premium (NUV-AMA-004 lot C), état hôte sans
+     * persistance feature. `null` = profil fourni par `EngineTheme`,
+     * toujours résolu contre les capacités avant usage.
+     */
+    renderProfile: EngineRenderProfileTokens? = null,
+    onRenderProfileChange: (EngineRenderProfileTokens) -> Unit = {},
+    transitionTokens: EngineTransitionTokens = EngineTransitionTokens(),
+    onTransitionTokensChange: (EngineTransitionTokens) -> Unit = {},
+    /** Capacités de rendu déclarées par l'hôte ; null = mesurées (API). */
+    renderCapabilities: RenderCapabilities? = null,
     onBack: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val backGuard = remember { RemoteKeyRepeatGuard() }
+    // Profil brut (hôte ou thème) résolu avant tout usage : un
+    // REDUCED non résolu garderait verre et flou.
+    val measuredCaps = rememberEngineRenderCapabilities()
+    val renderCaps = renderCapabilities ?: measuredCaps
+    val rawProfile = renderProfile ?: EnginePremium.renderProfile()
+    val resolvedProfile = resolvePremiumProfile(rawProfile, renderCaps)
+    val effectiveMaterial = premiumEffectiveMaterial(resolvedProfile, appearance)
+    val resolvedTransition = resolvedPremiumTransition(
+        transitionTokens,
+        resolvedProfile.reduceMotion,
+    )
+    // Panneau focalisé + demandeurs voisins : quand un panneau
+    // disparaît en transition, le focus part chez le voisin visible,
+    // jamais dans le vide.
+    var focusedPanel by remember { mutableStateOf<SettingsPanelId?>(null) }
+    val personalizationFocusRequester = remember { FocusRequester() }
+    val updateFocusRequester = remember { FocusRequester() }
+    val entriesFocusRequester = remember { FocusRequester() }
+    val diagnosticsVisible = diagnosticsState !is DiagnosticsUiState.Unavailable ||
+        capabilities.extendedDiagnostics == CapabilityStatus.AVAILABLE
+    val adbVisible = adbState !is AdbIntegrationUiState.NotOffered
+    val visiblePanels = buildList {
+        add(SettingsPanelId.PERSONALIZATION)
+        add(SettingsPanelId.UPDATE)
+        if (diagnosticsVisible) add(SettingsPanelId.DIAGNOSTICS)
+        if (adbVisible) add(SettingsPanelId.ADB)
+    }
+    var previousVisiblePanels by remember { mutableStateOf(visiblePanels) }
+    LaunchedEffect(visiblePanels, focusedPanel) {
+        val hidden = previousVisiblePanels.filter { it !in visiblePanels }
+        hidden.forEach { panel ->
+            val neighbor = settingsPanelFocusNeighbor(
+                previousVisiblePanels,
+                panel,
+                focusedPanel,
+            )
+            if (neighbor != null) {
+                val requester = when (neighbor) {
+                    SettingsPanelId.PERSONALIZATION ->
+                        personalizationFocusRequester
+                    SettingsPanelId.UPDATE -> updateFocusRequester
+                    // Diagnostics/ADB n'ont pas toujours de bouton :
+                    // repli sur la rangée d'entrées, toujours présente.
+                    else -> entriesFocusRequester
+                }
+                if (!runCatching { requester.requestFocus() }
+                        .getOrDefault(false)
+                ) {
+                    runCatching { entriesFocusRequester.requestFocus() }
+                }
+                focusedPanel = neighbor
+            }
+        }
+        previousVisiblePanels = visiblePanels
+    }
     val scrollState = rememberScrollState()
     var diagnosticsSectionY by remember { mutableStateOf<Int?>(null) }
     var adbSectionY by remember { mutableStateOf<Int?>(null) }
@@ -189,6 +265,7 @@ fun SettingsScreen(
                 focusTokens = focusTokens,
                 requestInitialFocus = requestInitialFocus,
                 rememberedEntryId = rememberedEntryId,
+                firstEntryFocusRequester = entriesFocusRequester,
                 onEntrySelected = { entry ->
                     when (entry) {
                         is AdaptiveSettingsEntry.Base -> onEntrySelected(entry.entry)
@@ -220,6 +297,27 @@ fun SettingsScreen(
                     ),
                 )
             }
+            Spacer(Modifier.height(20.dp))
+            PremiumPersonalizationSection(
+                rawProfile = rawProfile,
+                resolvedProfile = resolvedProfile,
+                effectiveMaterial = effectiveMaterial,
+                capabilities = renderCaps,
+                appearance = appearance,
+                transitionTokens = transitionTokens,
+                onProfileChange = onRenderProfileChange,
+                onAppearanceChange = onAppearanceChange,
+                onTransitionChange = onTransitionTokensChange,
+                focusTokens = focusTokens,
+                firstTileFocusRequester = personalizationFocusRequester,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { focusState ->
+                        if (focusState.hasFocus) {
+                            focusedPanel = SettingsPanelId.PERSONALIZATION
+                        }
+                    },
+            )
             Spacer(Modifier.height(20.dp))
             if (twoColumns) {
                 Row(
@@ -254,7 +352,16 @@ fun SettingsScreen(
                         onCheckUpdate = onCheckUpdate,
                         onInstallUpdate = onInstallUpdate,
                         installConfirmationDialog = installConfirmationDialog,
-                        modifier = Modifier.weight(1f),
+                        material = effectiveMaterial,
+                        renderCapabilities = renderCaps,
+                        primaryFocusRequester = updateFocusRequester,
+                        modifier = Modifier
+                            .weight(1f)
+                            .onFocusChanged { focusState ->
+                                if (focusState.hasFocus) {
+                                    focusedPanel = SettingsPanelId.UPDATE
+                                }
+                            },
                     )
                 }
             } else {
@@ -284,15 +391,32 @@ fun SettingsScreen(
                     onCheckUpdate = onCheckUpdate,
                     onInstallUpdate = onInstallUpdate,
                     installConfirmationDialog = installConfirmationDialog,
-                    modifier = Modifier.fillMaxWidth(),
+                    material = effectiveMaterial,
+                    renderCapabilities = renderCaps,
+                    primaryFocusRequester = updateFocusRequester,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { focusState ->
+                            if (focusState.hasFocus) {
+                                focusedPanel = SettingsPanelId.UPDATE
+                            }
+                        },
                 )
             }
-            if (diagnosticsState !is DiagnosticsUiState.Unavailable ||
-                capabilities.extendedDiagnostics ==
-                CapabilityStatus.AVAILABLE
+            // Transition de panneau : jamais masquer la section
+            // focalisée sans voisin (garde canHideSettingsPanel) ;
+            // la restauration chez le voisin est armée plus haut.
+            EngineAnimatedVisibility(
+                visible = diagnosticsVisible || !canHideSettingsPanel(
+                    visiblePanels,
+                    SettingsPanelId.DIAGNOSTICS,
+                    focusedPanel,
+                ),
+                tokens = resolvedTransition,
             ) {
-                Spacer(Modifier.height(20.dp))
-                DiagnosticsSection(
+                Column {
+                    Spacer(Modifier.height(20.dp))
+                    DiagnosticsSection(
                     tokens = tokens,
                     focusTokens = focusTokens,
                     state = diagnosticsState,
@@ -300,17 +424,33 @@ fun SettingsScreen(
                     onShare = onShareDiagnostics,
                     onConfirmPreview = onConfirmDiagnosticsPreview,
                     onExport = onExportDiagnostics,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onGloballyPositioned { coordinates ->
-                            diagnosticsSectionY =
-                                coordinates.positionInParent().y.toInt()
-                        },
-                )
+                        material = effectiveMaterial,
+                        renderCapabilities = renderCaps,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { focusState ->
+                                if (focusState.hasFocus) {
+                                    focusedPanel = SettingsPanelId.DIAGNOSTICS
+                                }
+                            }
+                            .onGloballyPositioned { coordinates ->
+                                diagnosticsSectionY =
+                                    coordinates.positionInParent().y.toInt()
+                            },
+                    )
+                }
             }
-            if (adbState !is AdbIntegrationUiState.NotOffered) {
-                Spacer(Modifier.height(20.dp))
-                AdbIntegrationSection(
+            EngineAnimatedVisibility(
+                visible = adbVisible || !canHideSettingsPanel(
+                    visiblePanels,
+                    SettingsPanelId.ADB,
+                    focusedPanel,
+                ),
+                tokens = resolvedTransition,
+            ) {
+                Column {
+                    Spacer(Modifier.height(20.dp))
+                    AdbIntegrationSection(
                     tokens = tokens,
                     focusTokens = focusTokens,
                     state = adbState,
@@ -318,13 +458,19 @@ fun SettingsScreen(
                     onRevoke = onRevokeAdb,
                     onReturnToClassic = onReturnAdbToClassic,
                     nowMillis = nowMillis,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onGloballyPositioned { coordinates ->
-                            adbSectionY =
-                                coordinates.positionInParent().y.toInt()
-                        },
-                )
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { focusState ->
+                                if (focusState.hasFocus) {
+                                    focusedPanel = SettingsPanelId.ADB
+                                }
+                            }
+                            .onGloballyPositioned { coordinates ->
+                                adbSectionY =
+                                    coordinates.positionInParent().y.toInt()
+                            },
+                    )
+                }
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -338,6 +484,7 @@ private fun SettingsEntries(
     requestInitialFocus: Boolean,
     rememberedEntryId: String?,
     onEntrySelected: (AdaptiveSettingsEntry) -> Unit,
+    firstEntryFocusRequester: FocusRequester? = null,
 ) {
     // Patron Live (NUV-AMA-004) : index initial calculé une seule
     // fois, désarmement au premier focus reçu sur n'importe quelle
@@ -364,9 +511,17 @@ private fun SettingsEntries(
                     requestInitialFocus = requestInitialFocus &&
                         index == initialIndex && !initialFocusDone,
                 ),
-                modifier = Modifier.onFocusChanged { focusState ->
-                    if (focusState.isFocused) initialFocusDone = true
-                },
+                modifier = Modifier
+                    .then(
+                        if (index == 0 && firstEntryFocusRequester != null) {
+                            Modifier.focusRequester(firstEntryFocusRequester)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .onFocusChanged { focusState ->
+                        if (focusState.isFocused) initialFocusDone = true
+                    },
             )
         }
     }
@@ -386,6 +541,11 @@ fun UpdateSection(
         onConfirm: () -> Unit,
         onDismiss: () -> Unit,
     ) -> Unit)? = null,
+    /** Matériau premium résolu ; null = profil du thème résolu ici. */
+    material: EngineMaterialTokens? = null,
+    renderCapabilities: RenderCapabilities? = null,
+    /** Cible de restauration focus voisin (bouton principal). */
+    primaryFocusRequester: FocusRequester? = null,
 ) {
     var confirmation by remember(state) {
         mutableStateOf<InstallConfirmationState>(InstallConfirmationState.Closed)
@@ -406,9 +566,20 @@ fun UpdateSection(
             },
         )
     }
-    // Hauteur non bornée : le défaut moteur (menu) rognerait le
-    // contenu (aperçu diagnostics, droits ADB) sur écran bas.
-    EnginePanel(tokens = tokens, maxHeight = Dp.Infinity, modifier = modifier) {
+    val measuredCaps = rememberEngineRenderCapabilities()
+    val caps = renderCapabilities ?: measuredCaps
+    val surfaceMaterial = material
+        ?: resolvePremiumProfile(EnginePremium.renderProfile(), caps).material
+    // Surface matériau premium : verre/translucide/solide selon les
+    // capacités réelles, contraste adaptatif du contenu. Hauteur non
+    // bornée, contrairement au panneau menu moteur.
+    EngineMaterialSurface(
+        modifier = modifier,
+        material = surfaceMaterial,
+        capabilities = caps,
+        contentDescription = "Mise à jour",
+    ) {
+      Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
         EngineText(text = "Mise à jour", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(10.dp))
         when (state) {
@@ -420,6 +591,11 @@ fun UpdateSection(
                 Spacer(Modifier.height(12.dp))
                 EngineButton(
                     label = "Vérifier",
+                    modifier = if (primaryFocusRequester != null) {
+                        Modifier.focusRequester(primaryFocusRequester)
+                    } else {
+                        Modifier
+                    },
                     onClick = onCheckUpdate,
                     focusTokens = focusTokens,
                 )
@@ -443,6 +619,11 @@ fun UpdateSection(
                 Spacer(Modifier.height(12.dp))
                 EngineButton(
                     label = "Télécharger",
+                    modifier = if (primaryFocusRequester != null) {
+                        Modifier.focusRequester(primaryFocusRequester)
+                    } else {
+                        Modifier
+                    },
                     onClick = onCheckUpdate,
                     focusTokens = focusTokens,
                 )
@@ -470,6 +651,11 @@ fun UpdateSection(
                 Spacer(Modifier.height(12.dp))
                 EngineButton(
                     label = "Installer",
+                    modifier = if (primaryFocusRequester != null) {
+                        Modifier.focusRequester(primaryFocusRequester)
+                    } else {
+                        Modifier
+                    },
                     onClick = {
                         val requested = requestInstallConfirmation(
                             state,
@@ -494,6 +680,7 @@ fun UpdateSection(
                 message = state.reason,
             )
         }
+      }
     }
 }
 
@@ -512,10 +699,21 @@ fun DiagnosticsSection(
     onExport: ((DiagnosticsExportMethod) -> Unit)? = null,
     modifier: Modifier = Modifier,
     focusTokens: EngineFocusTokens = EngineFocusTokens(),
+    /** Matériau premium résolu ; null = profil du thème résolu ici. */
+    material: EngineMaterialTokens? = null,
+    renderCapabilities: RenderCapabilities? = null,
 ) {
-    // Hauteur non bornée : le défaut moteur (menu) rognerait le
-    // contenu (aperçu diagnostics, droits ADB) sur écran bas.
-    EnginePanel(tokens = tokens, maxHeight = Dp.Infinity, modifier = modifier) {
+    val measuredCaps = rememberEngineRenderCapabilities()
+    val caps = renderCapabilities ?: measuredCaps
+    val surfaceMaterial = material
+        ?: resolvePremiumProfile(EnginePremium.renderProfile(), caps).material
+    EngineMaterialSurface(
+        modifier = modifier,
+        material = surfaceMaterial,
+        capabilities = caps,
+        contentDescription = "Diagnostics",
+    ) {
+      Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
         EngineText(text = "Diagnostics", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(10.dp))
         when (state) {
@@ -627,6 +825,7 @@ fun DiagnosticsSection(
                 onRetry = onPrepare,
             )
         }
+      }
     }
 }
 

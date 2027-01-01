@@ -1,15 +1,17 @@
 package io.nuvia.tv.feature.home
 
+import io.nuvia.design.core.EngineBackdropKind
+import io.nuvia.design.core.EngineBackdropTokens
 import io.nuvia.tv.model.AppId
-import io.nuvia.tv.model.CatalogFailure
 import io.nuvia.tv.model.CapabilityStatus
+import io.nuvia.tv.model.CatalogFailure
 import io.nuvia.tv.model.CatalogSnapshot
 import io.nuvia.tv.model.ConnectionStatus
 import io.nuvia.tv.model.DeviceCapabilities
 import io.nuvia.tv.model.InputDiscovery
 import io.nuvia.tv.model.InputKind
-import io.nuvia.tv.model.LiveInput
 import io.nuvia.tv.model.LauncherApp
+import io.nuvia.tv.model.LiveInput
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -239,4 +241,35 @@ class HomeAma004Test {
         guard.onKeyUp("back")
         assertTrue(guard.onKeyDown("back"))
     }
+
+    @Test fun homeBackdropDefaultsToGradientWithoutHostSlot() {
+        assertEquals(
+            EngineBackdropKind.GRADIENT,
+            homeBackdropTokens(EngineBackdropTokens(), hostContentPresent = false).kind,
+        )
+        // Un profil HOST_CONTENT sans slot ne montre pas un voile vide.
+        assertEquals(
+            EngineBackdropKind.GRADIENT,
+            homeBackdropTokens(
+                EngineBackdropTokens(kind = EngineBackdropKind.HOST_CONTENT),
+                hostContentPresent = false,
+            ).kind,
+        )
+    }
+
+    @Test fun homeBackdropUsesHostContentOnlyWithSlot() {
+        val tokens = homeBackdropTokens(
+            EngineBackdropTokens(scrimAlpha = 0.3f),
+            hostContentPresent = true,
+        )
+        assertEquals(EngineBackdropKind.HOST_CONTENT, tokens.kind)
+        assertEquals(0.3f, tokens.scrimAlpha)
+    }
+
+    @Test fun homeRowPaddingCoversPremiumHalo() {
+        assertEquals(12, homeRowContentPaddingDp(12, 6f))
+        assertEquals(18, homeRowContentPaddingDp(12, 17.1f))
+        assertEquals(12, homeRowContentPaddingDp(12, 0f))
+    }
+
 }

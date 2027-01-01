@@ -33,6 +33,8 @@ import io.nuvia.design.core.DesignTokens
 import io.nuvia.design.core.EngineAspectRatio
 import io.nuvia.design.core.EngineFocusTokens
 import io.nuvia.design.core.EngineMediaSurfaceKind
+import io.nuvia.design.core.EngineRenderProfileTokens
+import io.nuvia.design.core.RenderCapabilities
 import io.nuvia.design.ui.EngineButton
 import io.nuvia.design.ui.EngineCard
 import io.nuvia.design.ui.EngineErrorState
@@ -40,6 +42,7 @@ import io.nuvia.design.ui.EngineMediaFrame
 import io.nuvia.design.ui.EnginePanel
 import io.nuvia.design.ui.EngineText
 import io.nuvia.design.ui.EngineUnavailableState
+import io.nuvia.design.ui.rememberEngineRenderCapabilities
 import io.nuvia.tv.model.LiveInput
 
 /**
@@ -101,8 +104,24 @@ fun LiveSection(
      * aucun comportement d'écran n'en dépend.
      */
     videoSurfaceKind: EngineMediaSurfaceKind = EngineMediaSurfaceKind.COMPOSE,
+    /**
+     * Profil premium explicite (lot C) : résolu puis ponté vers le
+     * focus des cartes sources. `null` = [focusTokens] inchangés.
+     * La fenêtre vidéo n'est jamais enveloppée d'un cadre de focus :
+     * elle est non focalisable, les cartes portent le focus.
+     */
+    renderProfile: EngineRenderProfileTokens? = null,
+    renderCapabilities: RenderCapabilities? = null,
     modifier: Modifier = Modifier,
 ) {
+    val measuredCaps = rememberEngineRenderCapabilities()
+    val renderCaps = renderCapabilities ?: measuredCaps
+    val effectiveFocusTokens = livePremiumFocusTokens(
+        renderProfile,
+        renderCaps,
+        focusTokens,
+    )
+    val haloWidthDp = livePremiumHaloWidthDp(renderProfile, renderCaps)
     // État hissé au-dessus du retour Hidden : sans cela, la disparition
     // de la section emporterait la restauration avec elle.
     var wasVisible by remember { mutableStateOf(false) }
@@ -184,7 +203,8 @@ fun LiveSection(
         LiveSourceSelector(
             inputs = state.inputs,
             selectedInputId = selected.id,
-            focusTokens = focusTokens,
+            focusTokens = effectiveFocusTokens,
+            haloWidthDp = haloWidthDp,
             rememberedInputId = rememberedInputId,
             rememberedIndex = rememberedIndex,
             requestInitialFocus = requestInitialFocus,
@@ -201,13 +221,13 @@ fun LiveSection(
                         EngineButton(
                             label = "Démarrer l'aperçu",
                             onClick = { onStartPreview(selected.input) },
-                            focusTokens = focusTokens,
+                            focusTokens = effectiveFocusTokens,
                         )
                     } else if (selected.isFallbackOnly()) {
                         EngineButton(
                             label = "Ouvrir la source du constructeur",
                             onClick = { onOpenManufacturerFallback(selected.input) },
-                            focusTokens = focusTokens,
+                            focusTokens = effectiveFocusTokens,
                         )
                     } else {
                         EngineUnavailableState(
@@ -234,7 +254,7 @@ fun LiveSection(
                     state = state,
                     selected = selected,
                     sessionInputId = session.inputId,
-                    focusTokens = focusTokens,
+                    focusTokens = effectiveFocusTokens,
                     onStopPreview = onStopPreview,
                 )
             }
@@ -252,7 +272,7 @@ fun LiveSection(
                     state = state,
                     selected = selected,
                     sessionInputId = session.inputId,
-                    focusTokens = focusTokens,
+                    focusTokens = effectiveFocusTokens,
                     onStopPreview = onStopPreview,
                 )
             }
@@ -271,7 +291,7 @@ fun LiveSection(
                     state = state,
                     selected = selected,
                     sessionInputId = session.inputId ?: selected.id,
-                    focusTokens = focusTokens,
+                    focusTokens = effectiveFocusTokens,
                     onStopPreview = onStopPreview,
                 )
             }
@@ -286,7 +306,7 @@ fun LiveSection(
                     EngineButton(
                         label = "Réessayer",
                         onClick = { onRetry(input.input) },
-                        focusTokens = focusTokens,
+                        focusTokens = effectiveFocusTokens,
                     )
                 }
             }
@@ -303,7 +323,7 @@ fun LiveSection(
                     state = state,
                     selected = selected,
                     sessionInputId = session.inputId,
-                    focusTokens = focusTokens,
+                    focusTokens = effectiveFocusTokens,
                     onStopPreview = onStopPreview,
                 )
             }
@@ -361,6 +381,7 @@ private fun LiveSourceSelector(
     inputs: List<LiveSourceUi>,
     selectedInputId: String,
     focusTokens: EngineFocusTokens,
+    haloWidthDp: Float = 6f,
     rememberedInputId: String?,
     rememberedIndex: Int,
     requestInitialFocus: Boolean,
@@ -386,9 +407,12 @@ private fun LiveSourceSelector(
     }
     LazyRow(
         state = listState,
-        // Marge interne : le contour de focus (échelle + bordure) des
-        // cartes de bord n'est pas rogné par la rangée.
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+        // Marge interne : halo/contour (échelle + bordure) des cartes
+        // de bord non rognés par la rangée.
+        contentPadding = PaddingValues(
+            horizontal = liveRowContentPaddingDp(12, haloWidthDp).dp,
+            vertical = liveRowContentPaddingDp(12, haloWidthDp).dp,
+        ),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {

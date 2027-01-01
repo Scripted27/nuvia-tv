@@ -1,5 +1,10 @@
 package io.nuvia.tv.feature.apps
 
+import io.nuvia.design.core.EngineAdvancedFocusTokens
+import io.nuvia.design.core.EngineFocusTokens
+import io.nuvia.design.core.EngineRenderProfileTokens
+import io.nuvia.design.core.RenderCapabilities
+import io.nuvia.design.core.resolve
 import io.nuvia.tv.model.CatalogFailure
 import io.nuvia.tv.model.CatalogSnapshot
 import io.nuvia.tv.model.LauncherApp
@@ -127,3 +132,30 @@ class RemoteKeyRepeatGuard {
         pressed.remove(key)
     }
 }
+
+/**
+ * Pont focus premium (lot C) : profil explicite de l'hôte résolu
+ * contre les capacités, puis converti par le pont moteur
+ * `toEngineFocusTokens` — pas de second système de focus, les
+ * cartes gardent leur focus propre (aucun EngineFocusFrame autour
+ * d'EngineCard). Sans profil explicite, les tokens hôte inchangés.
+ */
+fun appsPremiumFocusTokens(
+    renderProfile: EngineRenderProfileTokens?,
+    capabilities: RenderCapabilities,
+    fallback: EngineFocusTokens,
+): EngineFocusTokens = renderProfile
+    ?.resolve(capabilities)
+    ?.focus
+    ?.toEngineFocusTokens()
+    ?: fallback
+
+/** Halo effectif pour la marge de grille (cartes de bord non rognées). */
+fun appsPremiumHaloWidthDp(
+    renderProfile: EngineRenderProfileTokens?,
+    capabilities: RenderCapabilities,
+): Float = renderProfile?.resolve(capabilities)?.focus?.haloWidthDp
+    ?: EngineAdvancedFocusTokens().haloWidthDp
+
+fun appsGridContentPaddingDp(currentDp: Int, haloWidthDp: Float): Int =
+    maxOf(currentDp, kotlin.math.ceil(haloWidthDp).toInt())

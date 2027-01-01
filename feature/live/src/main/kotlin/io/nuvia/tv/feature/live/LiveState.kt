@@ -1,6 +1,11 @@
 package io.nuvia.tv.feature.live
 
+import io.nuvia.design.core.EngineAdvancedFocusTokens
+import io.nuvia.design.core.EngineFocusTokens
 import io.nuvia.design.core.EngineMediaState
+import io.nuvia.design.core.EngineRenderProfileTokens
+import io.nuvia.design.core.RenderCapabilities
+import io.nuvia.design.core.resolve
 import io.nuvia.tv.model.CapabilityStatus
 import io.nuvia.tv.model.ConnectionStatus
 import io.nuvia.tv.model.DeviceCapabilities
@@ -656,3 +661,28 @@ data class FocusRestoreRetryPolicy(val maxAttempts: Int = 2) {
     fun shouldRetry(attempt: Int, succeeded: Boolean): Boolean =
         !succeeded && attempt < maxAttempts
 }
+
+/**
+ * Pont focus premium Live (lot C) : même règle qu'Applications —
+ * profil explicite résolu contre les capacités, converti par
+ * `toEngineFocusTokens`, cartes avec leur focus propre (aucun
+ * EngineFocusFrame autour d'EngineCard). Sans profil, tokens hôte.
+ */
+fun livePremiumFocusTokens(
+    renderProfile: EngineRenderProfileTokens?,
+    capabilities: RenderCapabilities,
+    fallback: EngineFocusTokens,
+): EngineFocusTokens = renderProfile
+    ?.resolve(capabilities)
+    ?.focus
+    ?.toEngineFocusTokens()
+    ?: fallback
+
+fun livePremiumHaloWidthDp(
+    renderProfile: EngineRenderProfileTokens?,
+    capabilities: RenderCapabilities,
+): Float = renderProfile?.resolve(capabilities)?.focus?.haloWidthDp
+    ?: EngineAdvancedFocusTokens().haloWidthDp
+
+fun liveRowContentPaddingDp(currentDp: Int, haloWidthDp: Float): Int =
+    maxOf(currentDp, kotlin.math.ceil(haloWidthDp).toInt())

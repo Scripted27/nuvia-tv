@@ -1,7 +1,7 @@
 package io.nuvia.tv.feature.home
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,11 +12,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,18 +35,26 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import io.nuvia.design.core.DesignTokens
 import io.nuvia.design.core.EngineFocusTokens
+import io.nuvia.design.core.EngineRenderProfileTokens
+import io.nuvia.design.core.EngineTransitionTokens
 import io.nuvia.design.core.HeroAction
 import io.nuvia.design.core.HeroArtwork
 import io.nuvia.design.core.HeroContentState
 import io.nuvia.design.core.HeroItem
+import io.nuvia.design.core.RenderCapabilities
+import io.nuvia.design.core.resolve
+import io.nuvia.design.ui.EngineAnimatedVisibility
+import io.nuvia.design.ui.EngineBackdrop
 import io.nuvia.design.ui.EngineButton
 import io.nuvia.design.ui.EngineCard
 import io.nuvia.design.ui.EngineEmptyState
 import io.nuvia.design.ui.EngineErrorState
 import io.nuvia.design.ui.EngineLoadingState
+import io.nuvia.design.ui.EnginePremium
 import io.nuvia.design.ui.EngineText
 import io.nuvia.design.ui.EngineUnavailableState
 import io.nuvia.design.ui.HeroBannerState
+import io.nuvia.design.ui.rememberEngineRenderCapabilities
 import io.nuvia.tv.model.CatalogFailure
 import io.nuvia.tv.model.DeviceCapabilities
 import io.nuvia.tv.model.LauncherApp
@@ -89,16 +97,40 @@ fun HomeScreen(
     // dépend pas du module Live, il ne l'affiche que si une source
     // réelle est prouvée. Absence totale sinon (MiBox).
     liveSection: @Composable () -> Unit = {},
+    /**
+     * Profil premium (lot C), état hôte. `null` = profil du thème,
+     * toujours résolu contre les capacités avant usage (le thème le
+     * fournit non résolu).
+     */
+    renderProfile: EngineRenderProfileTokens? = null,
+    renderCapabilities: RenderCapabilities? = null,
+    transitionTokens: EngineTransitionTokens = EngineTransitionTokens(),
+    /**
+     * Slot backdrop hôte optionnel (image/surface de l'hôte). Sans
+     * slot : dégradé moteur. Aucun média chargé par la feature.
+     */
+    backdropHostContent: (@Composable BoxScope.() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     // Un seul demandeur de focus initial, arbitré en logique pure :
     // jamais d'écran sans cible D-pad, jamais deux demandes rivales.
     val initialFocusTarget = homeInitialFocusTarget(state, requestInitialFocus)
     val backGuard = remember { RemoteKeyRepeatGuard() }
+    val measuredCaps = rememberEngineRenderCapabilities()
+    val renderCaps = renderCapabilities ?: measuredCaps
+    val resolvedProfile = (renderProfile ?: EnginePremium.renderProfile())
+        .resolve(renderCaps)
+    EngineBackdrop(
+        modifier = modifier.fillMaxSize(),
+        tokens = homeBackdropTokens(
+            resolvedProfile.backdrop,
+            hostContentPresent = backdropHostContent != null,
+        ),
+        hostContent = backdropHostContent,
+    ) {
     BoxWithConstraints(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .onPreviewKeyEvent { event ->
                 if (event.key == Key.Back || event.key == Key.Escape) {
                     when (event.type) {
@@ -167,9 +199,18 @@ fun HomeScreen(
                 onAction = onHeroAction,
                 artworkContent = artworkContent,
             )
-            if (HomeSection.LIVE in homeSections(capabilities)) {
-                Spacer(Modifier.height(20.dp))
-                liveSection()
+            // Apparition/disparition Live en transition moteur ;
+            // mouvement réduit résolu = instantané. La restauration
+            // focus voisin reste portée par la section Live/hôte
+            // (onFocusRestore), le contenu sortant n'est pas réarmé.
+            EngineAnimatedVisibility(
+                visible = HomeSection.LIVE in homeSections(capabilities),
+                tokens = transitionTokens.resolve(resolvedProfile.reduceMotion),
+            ) {
+                Column {
+                    Spacer(Modifier.height(20.dp))
+                    liveSection()
+                }
             }
             Spacer(Modifier.height(20.dp))
             EngineText(text = "Favoris", style = MaterialTheme.typography.titleLarge)
@@ -226,6 +267,7 @@ fun HomeScreen(
                             requestInitialFocus = initialFocusTarget ==
                                 HomeInitialFocusTarget.FAVORITES,
                             focusTokens = focusTokens,
+                            haloWidthDp = resolvedProfile.focus.haloWidthDp,
                             rememberedKey = rememberedFavoriteKey,
                             rememberedIndex = rememberedFavoriteIndex,
                             onAppClick = onAppClick,
@@ -236,6 +278,7 @@ fun HomeScreen(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -245,6 +288,7 @@ private fun FavoritesRow(
     tileWidthDp: Int,
     requestInitialFocus: Boolean,
     focusTokens: EngineFocusTokens,
+    haloWidthDp: Float = 6f,
     rememberedKey: String?,
     rememberedIndex: Int,
     onAppClick: (LauncherApp) -> Unit,
@@ -267,8 +311,12 @@ private fun FavoritesRow(
     }
     LazyRow(
         state = listState,
-        // Marge interne : contour de focus des tuiles de bord non rogné.
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+        // Marge interne : halo/contour des tuiles de bord non rognés,
+        // élargie si le profil premium demande un halo plus large.
+        contentPadding = PaddingValues(
+            horizontal = homeRowContentPaddingDp(12, haloWidthDp).dp,
+            vertical = homeRowContentPaddingDp(12, haloWidthDp).dp,
+        ),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {

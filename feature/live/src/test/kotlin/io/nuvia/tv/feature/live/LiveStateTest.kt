@@ -1,6 +1,11 @@
 package io.nuvia.tv.feature.live
 
+import io.nuvia.design.core.EngineAdvancedFocusTokens
+import io.nuvia.design.core.EngineFocusTokens
 import io.nuvia.design.core.EngineMediaState
+import io.nuvia.design.core.EngineRenderProfile
+import io.nuvia.design.core.EngineRenderProfileTokens
+import io.nuvia.design.core.RenderCapabilities
 import io.nuvia.tv.model.CapabilityStatus
 import io.nuvia.tv.model.ConnectionStatus
 import io.nuvia.tv.model.DeviceCapabilities
@@ -800,4 +805,33 @@ class LiveMediaFrameTest {
             assertTrue(state == null || state !in opaque)
         }
     }
+
+    @Test fun livePremiumFocusWithoutProfileKeepsHostTokens() {
+        val host = EngineFocusTokens(focusedScale = 1.04f)
+        assertEquals(
+            host,
+            livePremiumFocusTokens(
+                null,
+                RenderCapabilities(supportsBlur = false, supportsTransparency = true),
+                host,
+            ),
+        )
+    }
+
+    @Test fun livePremiumFocusReducedAndRowPadding() {
+        val caps = RenderCapabilities(supportsBlur = true, supportsTransparency = true)
+        val profile = EngineRenderProfileTokens(
+            profile = EngineRenderProfile.REDUCED,
+            focus = EngineAdvancedFocusTokens(
+                haloWidthDp = 16f,
+                animationDurationMs = 150,
+            ),
+        )
+        val tokens = livePremiumFocusTokens(profile, caps, EngineFocusTokens())
+        assertEquals(0, tokens.animationDurationMs)
+        assertEquals(16f, livePremiumHaloWidthDp(profile, caps))
+        assertEquals(16, liveRowContentPaddingDp(12, 16f))
+        assertEquals(12, liveRowContentPaddingDp(12, 6f))
+    }
+
 }

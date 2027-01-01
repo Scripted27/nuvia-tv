@@ -1,5 +1,10 @@
 package io.nuvia.tv.feature.apps
 
+import io.nuvia.design.core.EngineAdvancedFocusTokens
+import io.nuvia.design.core.EngineFocusTokens
+import io.nuvia.design.core.EngineRenderProfile
+import io.nuvia.design.core.EngineRenderProfileTokens
+import io.nuvia.design.core.RenderCapabilities
 import io.nuvia.tv.model.AppId
 import io.nuvia.tv.model.CatalogFailure
 import io.nuvia.tv.model.CatalogSnapshot
@@ -178,4 +183,46 @@ class AppsAma004Test {
         assertTrue(guard.onKeyDown("back"))
         assertFalse(guard.onKeyDown("back"))
     }
+
+    @Test fun appsPremiumFocusWithoutProfileKeepsHostTokens() {
+        val host = EngineFocusTokens(focusedScale = 1.1f, animationDurationMs = 90)
+        assertEquals(
+            host,
+            appsPremiumFocusTokens(
+                null,
+                RenderCapabilities(supportsBlur = true, supportsTransparency = true),
+                host,
+            ),
+        )
+    }
+
+    @Test fun appsPremiumFocusReducedProfileIsInstant() {
+        val tokens = appsPremiumFocusTokens(
+            EngineRenderProfileTokens(
+                profile = EngineRenderProfile.REDUCED,
+                focus = EngineAdvancedFocusTokens(
+                    focusedScale = 1.08f,
+                    outlineWidthDp = 4f,
+                    animationDurationMs = 150,
+                ),
+            ),
+            RenderCapabilities(supportsBlur = true, supportsTransparency = true),
+            EngineFocusTokens(),
+        )
+        assertEquals(0, tokens.animationDurationMs)
+        assertEquals(1.08f, tokens.focusedScale)
+        assertEquals(4f, tokens.borderWidthDp)
+    }
+
+    @Test fun appsGridPaddingCoversPremiumHalo() {
+        val caps = RenderCapabilities(supportsBlur = false, supportsTransparency = true)
+        assertEquals(6f, appsPremiumHaloWidthDp(null, caps))
+        val wide = EngineRenderProfileTokens(
+            focus = EngineAdvancedFocusTokens(haloWidthDp = 20f),
+        )
+        assertEquals(20f, appsPremiumHaloWidthDp(wide, caps))
+        assertEquals(20, appsGridContentPaddingDp(12, 20f))
+        assertEquals(12, appsGridContentPaddingDp(12, 6f))
+    }
+
 }

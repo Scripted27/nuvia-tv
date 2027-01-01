@@ -1,5 +1,7 @@
 package io.nuvia.tv.feature.home
 
+import io.nuvia.design.core.EngineBackdropKind
+import io.nuvia.design.core.EngineBackdropTokens
 import io.nuvia.tv.model.CatalogFailure
 import io.nuvia.tv.model.CatalogSnapshot
 import io.nuvia.tv.model.DeviceCapabilities
@@ -169,3 +171,25 @@ fun homeFocusNeighborAfterLiveGone(
     } else {
         null
     }
+
+/**
+ * Backdrop d'accueil honnête (NUV-AMA-004 lot C) : dégradé moteur
+ * par défaut, contenu hôte seulement si le slot est réellement
+ * fourni. La feature ne charge aucun média.
+ */
+fun homeBackdropTokens(
+    base: EngineBackdropTokens,
+    hostContentPresent: Boolean,
+): EngineBackdropTokens = when {
+    hostContentPresent -> base.copy(kind = EngineBackdropKind.HOST_CONTENT)
+    base.kind == EngineBackdropKind.HOST_CONTENT ->
+        base.copy(kind = EngineBackdropKind.GRADIENT)
+    else -> base
+}
+
+/**
+ * Marge interne de la rangée favoris : le halo du focus avancé des
+ * tuiles de bord n'est pas rogné. Ne descend jamais sous l'actuelle.
+ */
+fun homeRowContentPaddingDp(currentDp: Int, haloWidthDp: Float): Int =
+    maxOf(currentDp, kotlin.math.ceil(haloWidthDp).toInt())

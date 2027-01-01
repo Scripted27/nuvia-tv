@@ -10,6 +10,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import io.nuvia.design.core.DesignTokens
+import io.nuvia.design.core.EngineRenderProfile
+import io.nuvia.design.core.EngineRenderProfileTokens
 import io.nuvia.design.core.HeroArtwork
 import io.nuvia.design.core.HeroContentState
 import io.nuvia.design.core.HeroItem
@@ -105,6 +107,40 @@ private fun HomePreviewEmpty() {
             onOpenApps = {},
             onOpenSettings = {},
             artworkContent = { artwork, modifier -> PreviewArtwork(artwork, modifier) },
+        )
+    }
+}
+
+@Preview(name = "Accueil backdrop hôte — simulé", widthDp = 1920, heightDp = 1080)
+@Composable
+private fun HomePreviewHostBackdrop() {
+    // Backdrop hôte simulé (dégradé local, aucun média réel) et profil
+    // ENRICHED simulé : le slot appartient à l'hôte, pas à la feature.
+    EngineTheme(
+        tokens = DesignTokens(),
+        renderProfile = EngineRenderProfileTokens(
+            profile = EngineRenderProfile.ENRICHED,
+        ),
+    ) {
+        HomeScreen(
+            state = HomeUiState.Ready(
+                favorites = previewApps,
+                appCount = previewApps.size,
+            ),
+            heroState = previewHero,
+            onAppClick = {},
+            onOpenApps = {},
+            onOpenSettings = {},
+            artworkContent = { artwork, modifier -> PreviewArtwork(artwork, modifier) },
+            backdropHostContent = {
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xFF1B1035), Color(0xFF3B1D5E)),
+                        ),
+                    ),
+                )
+            },
         )
     }
 }

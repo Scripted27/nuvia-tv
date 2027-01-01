@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.nuvia.design.core.DesignTokens
 import io.nuvia.design.core.EngineFocusTokens
+import io.nuvia.design.core.EngineRenderProfileTokens
+import io.nuvia.design.core.RenderCapabilities
 import io.nuvia.design.ui.EngineButton
 import io.nuvia.design.ui.EngineCard
 import io.nuvia.design.ui.EngineEmptyState
@@ -40,6 +42,7 @@ import io.nuvia.design.ui.EngineErrorState
 import io.nuvia.design.ui.EngineLoadingState
 import io.nuvia.design.ui.EngineText
 import io.nuvia.design.ui.EngineUnavailableState
+import io.nuvia.design.ui.rememberEngineRenderCapabilities
 import io.nuvia.tv.model.CatalogFailure
 import io.nuvia.tv.model.LauncherApp
 
@@ -71,9 +74,23 @@ fun AppsScreen(
     /** Arbitrage hôte : un seul demandeur de focus initial. */
     requestInitialFocus: Boolean = true,
     appArtwork: @Composable (LauncherApp, Modifier) -> Unit = { _, _ -> },
+    /**
+     * Profil premium explicite (lot C) : résolu puis ponté vers le
+     * focus des cartes. `null` = [focusTokens] inchangés.
+     */
+    renderProfile: EngineRenderProfileTokens? = null,
+    renderCapabilities: RenderCapabilities? = null,
     modifier: Modifier = Modifier,
 ) {
     val initialFocusTarget = appsInitialFocusTarget(state, requestInitialFocus)
+    val measuredCaps = rememberEngineRenderCapabilities()
+    val renderCaps = renderCapabilities ?: measuredCaps
+    val effectiveFocusTokens = appsPremiumFocusTokens(
+        renderProfile,
+        renderCaps,
+        focusTokens,
+    )
+    val haloWidthDp = appsPremiumHaloWidthDp(renderProfile, renderCaps)
     val backGuard = remember { RemoteKeyRepeatGuard() }
     BoxWithConstraints(
         modifier = modifier
@@ -122,11 +139,11 @@ fun AppsScreen(
                     EngineLoadingState(
                         title = "Chargement des applications…",
                     )
-                    BackButton(focusTokens, initialFocusTarget, onBack)
+                    BackButton(effectiveFocusTokens, initialFocusTarget, onBack)
                 }
                 AppsUiState.Empty -> {
                     EngineEmptyState(title = "Aucune application installée à afficher.")
-                    BackButton(focusTokens, initialFocusTarget, onBack)
+                    BackButton(effectiveFocusTokens, initialFocusTarget, onBack)
                 }
                 is AppsUiState.Unavailable -> {
                     EngineUnavailableState(
@@ -136,7 +153,7 @@ fun AppsScreen(
                                 "Catalogue indisponible sur cet appareil."
                         },
                     )
-                    BackButton(focusTokens, initialFocusTarget, onBack)
+                    BackButton(effectiveFocusTokens, initialFocusTarget, onBack)
                 }
                 is AppsUiState.Error -> {
                     EngineErrorState(
@@ -144,7 +161,7 @@ fun AppsScreen(
                         message = state.message,
                         onRetry = onRetry,
                     )
-                    BackButton(focusTokens, initialFocusTarget, onBack)
+                    BackButton(effectiveFocusTokens, initialFocusTarget, onBack)
                 }
                 is AppsUiState.Ready -> AppsGrid(
                     state = state,
@@ -152,7 +169,8 @@ fun AppsScreen(
                     cellWidth = cellWidth,
                     requestInitialFocus = initialFocusTarget ==
                         AppsInitialFocusTarget.GRID,
-                    focusTokens = focusTokens,
+                    focusTokens = effectiveFocusTokens,
+                    haloWidthDp = haloWidthDp,
                     rememberedKey = rememberedKey,
                     rememberedIndex = rememberedIndex,
                     onAppClick = onAppClick,
@@ -193,6 +211,7 @@ private fun AppsGrid(
     cellWidth: Dp,
     requestInitialFocus: Boolean,
     focusTokens: EngineFocusTokens,
+    haloWidthDp: Float = 6f,
     rememberedKey: String?,
     rememberedIndex: Int,
     onAppClick: (LauncherApp) -> Unit,
@@ -218,8 +237,11 @@ private fun AppsGrid(
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns),
         state = gridState,
-        // Marge interne : contour de focus des cartes de bord non rogné.
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+        // Marge interne : halo/contour des cartes de bord non rognés.
+        contentPadding = PaddingValues(
+            horizontal = appsGridContentPaddingDp(12, haloWidthDp).dp,
+            vertical = appsGridContentPaddingDp(12, haloWidthDp).dp,
+        ),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.fillMaxSize(),
