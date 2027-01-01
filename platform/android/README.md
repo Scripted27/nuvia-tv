@@ -42,10 +42,13 @@ OEM, aucune permission.
 - Amande (interface) : consomme `DiscoveredApp`, `CatalogSnapshot`,
   favoris/ordre et `packageChanges()` ; le focus et les composants restent
   au moteur via design:bridge.
-- Lumo (mises à jour) : l'installation passera par PackageInstaller et le
-  consentement système (voir docs/adr/updates.md) ; ce module ne télécharge
-  rien et ne demande aucune permission d'installation. Coordination à
-  confirmer avant tout ajout de service de mise à jour ici.
+- Lumo (mises à jour) : `InstalledAppInfoProvider` en lecture seule
+  (versionCode Long, versionName, empreintes SHA-256 des certificats de
+  signature installés, `canRequestPackageInstalls()` en simple requête).
+  Aucune permission ajoutée, aucune installation depuis ce module :
+  téléchargement, vérifications, PackageInstaller et consentement système
+  restent dans feature:updates ; `REQUEST_INSTALL_PACKAGES` est une
+  décision architecte/propriétaire seulement.
 - Intégrateur/architecte : câblage racine minimal ajouté pour compiler
   (settings, catalogue de versions, plugins racine) — voir PR, à ratifier
   ou reprendre dans le lot M0.

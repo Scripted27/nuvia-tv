@@ -51,5 +51,5 @@ fun Context.packageChanges(): Flow<PackageChange> = callbackFlow {
         @Suppress("UnspecifiedRegisterReceiverFlag")
         registerReceiver(receiver, filter)
     }
-    awaitClose { runCatching { unregisterReceiver(receiver) }; Unit }
+    awaitClose { val ignored = runCatching { unregisterReceiver(receiver) } }
 }

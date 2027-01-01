@@ -58,6 +58,18 @@ class PlatformLogicTest {
         assertEquals(apps, decodeCatalog(encoded))
     }
 
+    @Test fun sha256HexMatchesKnownVectors() {
+        // FIPS 180-4 examples.
+        assertEquals(
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            sha256Hex(ByteArray(0)),
+        )
+        assertEquals(
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            sha256Hex("abc".toByteArray(Charsets.UTF_8)),
+        )
+    }
+
     @Test fun packageChangeKinds() {
         assertEquals(PackageChangeKind.ADDED, packageChangeKind(Intent.ACTION_PACKAGE_ADDED, false))
         assertEquals(PackageChangeKind.REPLACED, packageChangeKind(Intent.ACTION_PACKAGE_ADDED, true))

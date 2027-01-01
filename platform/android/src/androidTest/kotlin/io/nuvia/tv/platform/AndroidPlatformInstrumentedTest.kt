@@ -49,6 +49,18 @@ class AndroidPlatformInstrumentedTest {
         if (!caps.homeRoleAvailable) assertTrue(!caps.homeRoleHeld)
     }
 
+    @Test fun installedAppInfoForOwnPackageAndMissingPackage() {
+        val provider = AndroidInstalledAppInfoProvider(context)
+        val own = provider.ownAppInfo()
+        assertTrue(own != null)
+        assertEquals(context.packageName, own!!.packageName)
+        assertTrue(own.versionCode >= 0)
+        assertTrue(own.signingCertificateSha256.all { it.length == 64 })
+        assertEquals(null, provider.installedAppInfo("io.nuvia.does.not.exist"))
+        // Query only: must answer without any permission declared.
+        provider.canRequestPackageInstalls()
+    }
+
     @Test fun preferencesSurviveRepositoryRecreation() = runBlocking {
         val id = AppId("io.nuvia.test", "io.nuvia.test.Main")
         LauncherPreferencesRepository(context).setFavourite(id, true)
