@@ -3,6 +3,9 @@ package io.nuvia.tv.platform.oem
 import java.util.concurrent.CancellationException
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * NUV-NOI-009 — dynamic capability orchestration.
@@ -64,6 +67,14 @@ data class CapabilityOrchestrationSnapshot(
     val changes: List<OemCapabilityChange>,
     /** Probe failure reason when [freshness] is not FRESH. */
     val probeError: String? = null,
+    /**
+     * Real TvInput ids currently marked disconnected (NUV-NOI-010),
+     * carried on every snapshot including stale ones so the host
+     * can downgrade exactly those inputs (HDMI1, not HDMI2) via
+     * applyDisconnectedSourceMarks. A probe failure never clears
+     * a mark; only an explicit reconnection of the same id does.
+     */
+    val disconnectedSourceIds: Set<String> = emptySet(),
 ) {
     /** Last authoritative states, for display even when stale. */
     val lastKnownStates: List<OemCapabilityState> get() = states
@@ -106,6 +117,18 @@ fun interface CapabilityProbe {
 }
 
 class CapabilityOrchestrator(private val probe: CapabilityProbe) {
+    private val _snapshots =
+        MutableStateFlow<CapabilityOrchestrationSnapshot?>(null)
+
+    /**
+     * Latest snapshot stream (NUV-NOI-010): every refresh —
+     * broadcast-driven, lifecycle, MANUAL or verifySensitive —
+     * publishes here, so a manual refresh from the host propagates
+     * to collectors instead of only returning to its caller.
+     */
+    val snapshots: StateFlow<CapabilityOrchestrationSnapshot?> =
+        _snapshots.asStateFlow()
+
     /** Serializes whole probe+apply cycles (no concurrent probes). */
     private val probeLock = ReentrantLock()
     private val lock = Any()
@@ -155,7 +178,7 @@ class CapabilityOrchestrator(private val probe: CapabilityProbe) {
             } catch (e: Exception) {
                 Result.failure(e)
             }
-            synchronized(lock) {
+            val snapshot = synchronized(lock) {
                 sequence += 1
                 probed.fold(
                     onSuccess = { raw ->
@@ -167,6 +190,7 @@ class CapabilityOrchestrator(private val probe: CapabilityProbe) {
                         CapabilityOrchestrationSnapshot(
                             sequence, trigger, SnapshotFreshness.FRESH,
                             applied, changes,
+                            disconnectedSourceIds = disconnectedSources.toSet(),
                         )
                     },
                     onFailure = { e ->
@@ -185,10 +209,13 @@ class CapabilityOrchestrator(private val probe: CapabilityProbe) {
                             applyDisconnectedGuard(authoritative),
                             emptyList(),
                             probeError = e.message ?: e.javaClass.simpleName,
+                            disconnectedSourceIds = disconnectedSources.toSet(),
                         )
                     },
                 )
             }
+            _snapshots.value = snapshot
+            snapshot
         }
 
     /**
@@ -207,7 +234,13 @@ class CapabilityOrchestrator(private val probe: CapabilityProbe) {
     ): List<OemCapabilityState> {
         if (disconnectedSources.isEmpty()) return states
         return states.map { state ->
-            if (state.capability.id in disconnectedSources &&
+            // Marks are real TvInput ids; they downgrade only the
+            // dynamic per-source row "source:<tvInputId>" for that
+            // exact input, never a generic capability and never a
+            // sibling input (HDMI1 mark leaves HDMI2 untouched).
+            val sourceId = state.capability.id.removePrefix("source:")
+            if (state.capability.id.startsWith("source:") &&
+                sourceId in disconnectedSources &&
                 state.state == OemGrantState.GRANTED
             ) {
                 state.copy(

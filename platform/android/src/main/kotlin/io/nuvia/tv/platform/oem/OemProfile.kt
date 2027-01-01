@@ -26,8 +26,12 @@ data class OemDeviceSignals(
     val device: String? = null,
     /** `PackageManager.hasSystemFeature` results keyed by feature name. */
     val systemFeatures: Set<String> = emptySet(),
+    /** Features whose probe failed: unknown, never absent (NOI-010). */
+    val unknownFeatures: Set<String> = emptySet(),
     /** Packages proven present by targeted resolution (never enumerated). */
     val resolvedPackages: Set<String> = emptySet(),
+    /** Packages whose probe failed: unknown, never absent (NOI-010). */
+    val unknownPackages: Set<String> = emptySet(),
     val hasTvInputService: Boolean? = null,
     val sdkInt: Int? = null,
     /** Exact build identity fields for verified-adapter matching. */
@@ -133,6 +137,8 @@ object AospTvRule : OemProfileRule {
         // evidence. Deliberately conservative: needs positive TIF evidence.
         if (signals.hasTvInputService != true) return null
         if ("android.software.leanback" in signals.systemFeatures) return null
+        // A failed leanback probe cannot prove "no leanback shell".
+        if ("android.software.leanback" in signals.unknownFeatures) return null
         return OemProfile(
             OemPlatformFamily.AOSP_TV,
             formFactorOf(signals),

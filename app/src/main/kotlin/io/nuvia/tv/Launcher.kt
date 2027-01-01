@@ -18,6 +18,8 @@ import androidx.compose.ui.unit.dp
 import io.nuvia.design.core.*
 import io.nuvia.design.ui.EngineButton
 import io.nuvia.design.ui.EngineTheme
+import io.nuvia.design.ui.EngineBackdrop
+import io.nuvia.design.ui.rememberEngineRenderCapabilities
 import io.nuvia.tv.feature.apps.AppsScreen
 import io.nuvia.tv.feature.apps.AppsUiState
 import io.nuvia.tv.feature.apps.resolveAppsState
@@ -94,7 +96,19 @@ internal fun Launcher(
     val back = { navigate(Page.HOME) }
     BackHandler { back() }
     val tokens = remember { DesignTokens() }
-    EngineTheme(tokens = tokens, appearance = appearance, typographyCustomization = typography,
+    val capabilitiesRender = rememberEngineRenderCapabilities()
+    val reduceMotion = foreground && android.os.Build.VERSION.SDK_INT >= 26 &&
+        !android.animation.ValueAnimator.areAnimatorsEnabled()
+    val profile = remember(appearance, capabilitiesRender, reduceMotion) {
+        EngineRenderProfileTokens(
+            profile = EngineRenderProfile.BALANCED,
+            reduceMotion = reduceMotion,
+            material = EngineMaterialTokens.fromAppearance(appearance),
+            backdrop = EngineBackdropTokens(kind = EngineBackdropKind.HOST_CONTENT, scrimAlpha = .25f),
+        ).resolve(capabilitiesRender)
+    }
+    val focus = profile.focus.toEngineFocusTokens()
+    EngineTheme(tokens = tokens, renderProfile = profile, appearance = appearance, typographyCustomization = typography,
         visualTokens = VisualTokens(darkColors = palette, lightColors = palette)) {
         when (page) {
             Page.HOME -> {
@@ -109,7 +123,7 @@ internal fun Launcher(
                         actions = listOf(HeroAction("open", if (favorite == null) "Explorer les applications" else "Ouvrir"))
                     )))
                 }
-                HomeScreen(state = catalog.home, heroState = hero, tokens = tokens,
+                HomeScreen(focusTokens = focus, state = catalog.home, heroState = hero, tokens = tokens,
                     rememberedFavoriteKey = homeKey,
                     onAppClick = { homeKey = it.stableKey(); launch(it) },
                     onOpenApps = { navigate(Page.APPS) }, onOpenSettings = { navigate(Page.SETTINGS) },
@@ -117,20 +131,24 @@ internal fun Launcher(
                     onRetry = refresh, capabilities = capabilities,
                     liveSection = { EngineButton(label = "Sources TV", onClick = { navigate(Page.LIVE) }) },
                     artworkContent = { _, modifier ->
-                        Box(modifier.background(Brush.linearGradient(listOf(
-                            Color(0xff111c39), Color(0xff343867), Color(0xff146969)
-                        ))), contentAlignment = Alignment.CenterEnd) {
+                        EngineBackdrop(modifier = modifier, tokens = profile.backdrop, hostContent = {
+                            Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(
+                                Color(0xff111c39), Color(0xff343867), Color(0xff146969)
+                            ))))
+                        }) {
+                          Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
                             favorite?.let { AppIcon(it, Modifier.fillMaxHeight().fillMaxWidth(.32f), revision) }
+                          }
                         }
                     },
                     appArtwork = { app, modifier -> AppIcon(app, modifier, revision) })
             }
-            Page.APPS -> AppsScreen(state = catalog.apps, tokens = tokens, rememberedKey = appKey,
+            Page.APPS -> AppsScreen(focusTokens = focus, state = catalog.apps, tokens = tokens, rememberedKey = appKey,
                 onAppClick = { appKey = it.stableKey(); launch(it) },
                 onToggleFavorite = { appKey = it.stableKey(); toggle(it) },
                 onRetry = refresh, onBack = back,
                 appArtwork = { app, modifier -> AppIcon(app, modifier, revision) })
-            Page.SETTINGS -> SettingsScreen(tokens = tokens, appearance = appearance,
+            Page.SETTINGS -> SettingsScreen(focusTokens = focus, tokens = tokens, appearance = appearance,
                 onAppearanceChange = { appearance = it }, palette = palette, onPaletteChange = { palette = it },
                 typography = typography, onTypographyChange = { typography = it },
                 tabs = tabs, onTabsChange = { tabs = it }, menu = menu, onMenuChange = { menu = it },

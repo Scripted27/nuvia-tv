@@ -124,3 +124,23 @@ class HostActivity : ComponentActivity() {
     }
 }
 ```
+
+## Fiabilisation NUV-NOI-010
+
+- **Propagation manuelle** : chaque `refresh()` — broadcast, cycle de
+  vie, `MANUAL`, `verifySensitive` — publie sur
+  `CapabilityOrchestrator.snapshots` (StateFlow) ; le flux Android
+  relaie ce flux, donc un rafraîchissement manuel de l'hôte atteint
+  les collecteurs sans attendre un broadcast.
+- **Marques de déconnexion** : l'id marqué est l'id TvInput réel
+  (ex. `com.oem.tv/.HdmiInputService/HW5`), porté par chaque
+  snapshot (`disconnectedSourceIds`, y compris périmé) ; l'hôte
+  dégrade exactement cette entrée via
+  `applyDisconnectedSourceMarks` (HDMI2 intact), et les lignes
+  dynamiques `source:<tvInputId>` sont dégradées de même.
+- **Erreurs de sonde** : manifeste illisible, permission illisible,
+  accès spécial illisible, réglage notifications inaccessible :
+  `UNKNOWN`, jamais `NOT_DECLARED`/`DENIED`. Rôle disponible ≠ rôle
+  détenu (`GRANTED` seulement si détenu). `canRequestPackageInstalls`
+  gardé API 26+ et déclaration `REQUEST_INSTALL_PACKAGES` :
+  API 24/25 `UNAVAILABLE`, non déclarée `NOT_DECLARED`.

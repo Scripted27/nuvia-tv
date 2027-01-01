@@ -51,17 +51,23 @@ class CapabilityOrchestratorTest {
 
     @Test
     fun disconnectedSourceNeverRestoredByProbeAlone() {
+        // Real-format TvInput id; the dynamic per-source row carries
+        // it as "source:<tvInputId>" (NUV-NOI-010).
+        val hdmi1 = "com.oem.tv/.HdmiInputService/HW5"
+        val row = "source:$hdmi1"
         val orchestrator = CapabilityOrchestrator {
-            listOf(state("tvinput.sources", OemGrantState.GRANTED))
+            listOf(state(row, OemGrantState.GRANTED))
         }
         orchestrator.refresh(CapabilityTrigger.STARTUP)
-        orchestrator.markSourceDisconnected("tvinput.sources")
+        orchestrator.markSourceDisconnected(hdmi1)
         val stale = orchestrator.refresh(CapabilityTrigger.HOME_RETURN)
-        assertFalse("tvinput.sources" in stale.effectiveIds)
+        assertFalse(row in stale.effectiveIds)
         assertEquals(OemGrantState.UNAVAILABLE, stale.states.single().state)
-        orchestrator.markSourceConnected("tvinput.sources")
+        assertEquals(setOf(hdmi1), stale.disconnectedSourceIds)
+        orchestrator.markSourceConnected(hdmi1)
         val back = orchestrator.refresh(CapabilityTrigger.SOURCE_CONNECTED)
-        assertTrue("tvinput.sources" in back.effectiveIds)
+        assertTrue(row in back.effectiveIds)
+        assertTrue(back.disconnectedSourceIds.isEmpty())
     }
 
     @Test
@@ -193,25 +199,33 @@ class CapabilityOrchestratorTest {
         val orchestrator = CapabilityOrchestrator {
             if (fail) error("tvinput binder died")
             listOf(
-                state("source.hdmi1", OemGrantState.GRANTED),
-                state("source.hdmi2", OemGrantState.GRANTED),
+                state("source:com.oem.tv/.HdmiInputService/HW5",
+                    OemGrantState.GRANTED),
+                state("source:com.oem.tv/.HdmiInputService/HW6",
+                    OemGrantState.GRANTED),
             )
         }
         orchestrator.refresh(CapabilityTrigger.STARTUP)
-        orchestrator.markSourceDisconnected("source.hdmi1")
+        orchestrator.markSourceDisconnected("com.oem.tv/.HdmiInputService/HW5")
         val snap = orchestrator.refresh(CapabilityTrigger.SOURCE_DISCONNECTED)
-        assertFalse("source.hdmi1" in snap.effectiveIds)
-        assertTrue("source.hdmi2" in snap.effectiveIds)
+        assertFalse("source:com.oem.tv/.HdmiInputService/HW5" in snap.effectiveIds)
+        assertTrue("source:com.oem.tv/.HdmiInputService/HW6" in snap.effectiveIds)
         fail = true
         val stale = orchestrator.refresh(CapabilityTrigger.HOME_RETURN)
         assertEquals(SnapshotFreshness.STALE_PROBE_ERROR, stale.freshness)
         // Mark survives probe failure; HDMI2 last-known kept,
         // but nothing stale is usable.
         assertEquals(OemGrantState.UNAVAILABLE,
-            stale.states.first { it.capability.id == "source.hdmi1" }.state)
-        assertTrue("source.hdmi2" in stale.lastKnownEffectiveIds)
+            stale.states.first {
+                it.capability.id == "source:com.oem.tv/.HdmiInputService/HW5"
+            }.state)
+        assertTrue("source:com.oem.tv/.HdmiInputService/HW6" in
+            stale.lastKnownEffectiveIds)
+        assertEquals(setOf("com.oem.tv/.HdmiInputService/HW5"),
+            stale.disconnectedSourceIds)
         assertTrue(stale.usableEffectiveIds.isEmpty())
-        assertEquals(setOf("source.hdmi1"), orchestrator.disconnectedSourceIds())
+        assertEquals(setOf("com.oem.tv/.HdmiInputService/HW5"),
+            orchestrator.disconnectedSourceIds())
     }
 
     @Test
