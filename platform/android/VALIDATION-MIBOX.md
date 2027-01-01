@@ -87,3 +87,58 @@ frais reussi.
 - Validation MiBox complete des scenarios 1 a 8 sur la tete assemblee.
 - Mesures fluidite/demarrage/memoire rapportees, sans seuil invente.
 - Role HOME effectif sur MiBox et retour arriere prouves.
+
+## Materiel exact et commandes (a confirmer par getprop a chaque passe)
+
+- Boitier : MiBox MiTV-AFMU0, Android 14 (API 34 attendu, a confirmer par
+  `ro.build.version.sdk` ci-dessous, jamais suppose dans le verdict).
+- Aucune performance n'est annoncee dans ce protocole : les temps et
+  compteurs releves sont rapportes tels quels, sans seuil.
+
+```sh
+# Identification exacte de l'appareil et de l'APK teste
+adb shell getprop ro.product.model            # attendu : MiTV-AFMU0
+adb shell getprop ro.build.version.release    # attendu : 14
+adb shell getprop ro.build.version.sdk        # API reelle relevee
+adb shell getprop ro.build.fingerprint
+adb shell wm size; adb shell wm density
+adb shell dumpsys package io.nuvia.tv | grep -E 'versionCode|versionName|firstInstallTime|lastUpdateTime'
+sha256sum Nuvia.apk                            # cote poste, avant installation
+
+# Role HOME actuel et retour arriere
+adb shell cmd role get-role-holders android.app.role.HOME
+adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME
+
+# Froid : processus tue puis relance HOME ; chaud : HOME depuis une app tierce
+adb shell am force-stop io.nuvia.tv
+adb shell monkey -p io.nuvia.tv -c android.intent.category.HOME 1
+adb shell input keyevent KEYCODE_HOME
+
+# Remplacement APK compatible (meme package, signature compatible,
+# versionCode non inferieur) : donnees conservees a prouver, pas supposees
+adb install -r Nuvia.apk
+adb shell dumpsys package io.nuvia.tv | grep -E 'versionCode|lastUpdateTime'
+
+# Journaux horodates de la passe (capture + logcat joints au verdict)
+adb logcat -c
+adb logcat -v threadtime --pid=$(adb shell pidof io.nuvia.tv) > logcat-mibox.txt
+adb exec-out screencap -p > capture-mibox.png
+```
+
+## Resultats a renseigner (une ligne par scenario, meme tete)
+
+| Scenario | SHA branche | SHA-256 APK | Modele/API releves | Commandes | Journal/capture | Resultat releve | Verdict |
+|---|---|---|---|---|---|---|---|
+| 1 Froid cache present | | | | | | | |
+| 1 Froid cache absent | | | | | | | |
+| 2 Chaud / reprise | | | | | | | |
+| 3 Retour HOME app tierce | | | | | | | |
+| 4 Desinstallation navigation | | | | | | | |
+| 5 Catalogue pendant MAJ | | | | | | | |
+| 6 Remplacement deux APK | | | | | | | |
+| 7 Rafale rafraichissements | | | | | | | |
+| 8 Inaccessible, aucun elagage | | | | | | | |
+| Retour HOME apres installation | | | | | | | |
+
+Verdict OK/KO/BLOQUE seulement avec preuve jointe sur la meme tete ;
+case vide = non execute, jamais coche sur preparation.

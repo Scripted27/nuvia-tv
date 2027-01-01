@@ -10,6 +10,7 @@ import android.widget.TextView
 import android.widget.Toast
 import io.nuvia.tv.model.LaunchResult
 import io.nuvia.tv.platform.AndroidAppLauncher
+import io.nuvia.tv.platform.CatalogueRefreshApplier
 import io.nuvia.tv.platform.LauncherCatalogEntry
 import io.nuvia.tv.platform.RefreshGate
 import io.nuvia.tv.platform.toCatalogEntries
@@ -128,35 +129,29 @@ class MainActivity : Activity() {
             // before display and inside the DataStore edits that store the
             // cache and prune favourites, so a slow stale query can never
             // overwrite a newer result.
-            app.catalog.discovered().fold(
-                onSuccess = { discovered ->
-                    if (!refreshGate.isCurrent(token)) return@fold
-                    app.catalogCache.storeIfCurrent(discovered) {
-                        refreshGate.isCurrent(token)
-                    }
-                    app.preferences.pruneFavouritesToCatalogueIfCurrent(
-                        discovered.map { it.id }.toSet(),
-                    ) { refreshGate.isCurrent(token) }
-                    if (!refreshGate.isCurrent(token)) return@fold
-                    val freshPrefs = app.preferences.preferences.first()
-                    if (refreshGate.isCurrent(token)) {
-                        show(discovered.toCatalogEntries(freshPrefs))
-                    }
-                },
-                onFailure = {
-                    // Inaccessible catalogue is never empty: keep whatever is
-                    // shown, fall back to the cache, else say unavailable.
-                    // No store and no pruning on this path.
-                    if (!refreshGate.isCurrent(token)) return@fold
-                    if (apps.isEmpty()) {
+            val result = app.catalog.discovered()
+            // Single decision point (CatalogueRefreshApplier): stale applies
+            // nothing, inaccessible never prunes, fresh success stores and
+            // prunes, all re-guarded inside the DataStore edits.
+            val applied = CatalogueRefreshApplier(app.catalogCache, app.preferences)
+                .apply(refreshGate, token, result)
+            if (applied != null) {
+                val freshPrefs = app.preferences.preferences.first()
+                if (refreshGate.isCurrent(token)) {
+                    show(applied.toCatalogEntries(freshPrefs))
+                }
+            } else if (result.isFailure && refreshGate.isCurrent(token)) {
+                // Inaccessible catalogue is never empty: keep whatever is
+                // shown, fall back to the cache, else say unavailable.
+                // No store and no pruning on this path.
+                if (apps.isEmpty()) {
                         if (cached.isEmpty()) {
                             showStatus(getString(R.string.catalog_unavailable))
                         } else {
                             show(cached.toCatalogEntries(prefs))
                         }
-                    }
-                },
-            )
+                }
+            }
             if (!refreshGate.isCurrent(token)) return@launch
             val capabilities = platformCapabilities()
             if (!capabilities.homeRoleHeld && capabilities.homeRoleAvailable) {
