@@ -2,7 +2,11 @@ package io.nuvia.tv.feature.provisioning
 
 import io.nuvia.tv.provisioning.BoundOperationDecision
 import io.nuvia.tv.provisioning.ConsentPolicy
+import io.nuvia.tv.provisioning.BoundOperationRejection
+import io.nuvia.tv.provisioning.ConsentLoadResult
+import io.nuvia.tv.provisioning.ConsentStore
 import io.nuvia.tv.provisioning.evaluateBound
+import io.nuvia.tv.provisioning.evaluateStored
 
 /** NUV-LUM-006: operational provisioning contracts. No concurrent mechanism
  *  to Noisette NUV-NOI-007: detection, capability and permission checks are
@@ -122,6 +126,103 @@ object ProvisioningFlow {
         return record
     }
 
+    /**
+     * Opération révocable en cours : le signal est vérifié avant,
+     * l'action reçoit [shouldContinue] à consulter pendant, et le
+     * résultat distingue interruption et achèvement. La révocation
+     * empêche les nouvelles opérations et interrompt celles encore
+     * révocables ; elle n'annule jamais rétroactivement une
+     * opération déjà terminée, et le journal le dit explicitement.
+     */
+    fun executeRevocable(
+        req: ConsentRequest, userAccepted: Boolean, nowMs: Long,
+        deviceId: String, operation: OperationKind, targetPackage: String,
+        signal: ConsentRevocationSignal,
+        validatedTargets: Set<String> = emptySet(),
+        journal: OperationJournal? = null,
+        action: (shouldContinue: () -> Boolean) -> OperationOutcome,
+    ): OperationRecord {
+        if (signal.isRevoked) {
+            val record = OperationRecord(
+                operation, targetPackage, OperationOutcome.REVOKED,
+                "Refus typé ${BoundOperationRejection.CONSENT_REVOKED}, " +
+                    "révocation déjà effective, mode classique conservé", nowMs)
+            journal?.add(record)
+            return record
+        }
+        var outcome: OperationOutcome? = null
+        val record = executeOnce(
+            req, userAccepted, nowMs, deviceId, operation, targetPackage,
+            validatedTargets, journal = null,
+            action = {
+                // Révocation contrôlée au plus près de l'exécution,
+                // immédiatement avant d'appeler l'action.
+                if (signal.isRevoked) {
+                    outcome = OperationOutcome.INTERRUPTED
+                    OperationOutcome.INTERRUPTED
+                } else {
+                    action { !signal.isRevoked }.also { outcome = it }
+                }
+            },
+        )
+        val final = when {
+            outcome == null -> record
+            signal.isRevoked && outcome != OperationOutcome.SUCCESS ->
+                record.copy(outcome = OperationOutcome.REVOKED,
+                    detail = "Opération interrompue par révocation pendant " +
+                        "l'exécution, retour au mode classique")
+            signal.isRevoked && outcome == OperationOutcome.SUCCESS ->
+                record.copy(detail = "Opération déjà terminée avant révocation " +
+                    "effective, non annulée rétroactivement, " +
+                    "aucune nouvelle opération ensuite")
+            else -> record
+        }
+        journal?.add(final)
+        return final
+    }
+
+    /**
+     * Appel produit depuis le stockage : absent, corrompu ou
+     * illisible refusés avec motif typé, action jamais appelée ;
+     * consentement relu valide seulement alors exécuté.
+     */
+    fun executeStoredOnce(
+        store: ConsentStore, nowMs: Long,
+        deviceId: String, operation: OperationKind, targetPackage: String,
+        deviceLabel: String,
+        validatedTargets: Set<String> = emptySet(),
+        journal: OperationJournal? = null,
+        action: () -> OperationOutcome,
+    ): OperationRecord {
+        val load = try {
+            store.load()
+        } catch (e: Exception) {
+            ConsentLoadResult.Unreadable
+        }
+        val decision = ConsentPolicy.evaluateStored(load, deviceId, operation.name, nowMs)
+        if (decision is BoundOperationDecision.Rejected ||
+            load !is ConsentLoadResult.Loaded
+        ) {
+            val reason = (decision as? BoundOperationDecision.Rejected)?.reason
+                ?: BoundOperationRejection.CONSENT_UNREADABLE
+            val record = OperationRecord(
+                operation, targetPackage, OperationOutcome.REFUSED_BY_USER,
+                "Refus typé $reason, mode classique conservé", nowMs)
+            journal?.add(record)
+            return record
+        }
+        val stored = load.consent
+        val req = ConsentRequest(
+            scope = stored.scope, deviceLabel = deviceLabel,
+            expiresAtMs = stored.expiresAtMillis, deviceId = stored.deviceId,
+            operation = operation, grantedAtMs = stored.grantedAtMillis,
+            revoked = stored.revoked,
+        )
+        return executeOnce(
+            req, stored.userAccepted, nowMs, deviceId, operation,
+            targetPackage, validatedTargets, journal, action)
+    }
+
     /** Révocation immédiate journalisée : plus aucune opération ensuite. */
     fun revoke(req: ConsentRequest, deviceLabel: String, atMs: Long,
                journal: OperationJournal? = null): Pair<ConsentRequest, OperationRecord> {
@@ -131,5 +232,22 @@ object ProvisioningFlow {
             "Révocation immédiate, retour au mode classique", atMs)
         journal?.add(record)
         return revoked to record
+    }
+}
+
+
+/**
+ * Signal de révocation partagé entre l'interface de gestion
+ * (Amande), le stockage (Noisette) et les opérations en cours :
+ * révocation idempotente, visible immédiatement par les autres
+ * fils, sans prétendre défaire une opération déjà terminée.
+ */
+class ConsentRevocationSignal {
+    @Volatile
+    var isRevoked: Boolean = false
+        private set
+
+    fun revoke() {
+        isRevoked = true
     }
 }
