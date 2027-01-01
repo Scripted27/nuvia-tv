@@ -24,10 +24,29 @@ class AndroidAppLauncher(private val context: Context) : AppLauncher {
             .addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-        // Distinguish "gone" from "refused" before starting anything.
-        val resolved = runCatching {
-            context.packageManager.getActivityInfo(component, 0)
-        }.getOrNull() ?: return LaunchResult.NotFound
+        // Distinguish "gone" from "refused" from "unreadable"
+        // before starting anything (NUV-NOI-011): a security
+        // refusal is Denied, a platform failure is Unavailable,
+        // only a genuinely missing component is NotFound.
+        val resolved = try {
+            val pm = context.packageManager
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                pm.getActivityInfo(
+                    component,
+                    android.content.pm.PackageManager
+                        .ComponentInfoFlags.of(0),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getActivityInfo(component, 0)
+            }
+        } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
+            return LaunchResult.NotFound
+        } catch (e: SecurityException) {
+            return LaunchResult.Denied
+        } catch (e: RuntimeException) {
+            return LaunchResult.Unavailable
+        }
         if (!resolved.enabled || !resolved.exported) return LaunchResult.Denied
 
         return try {

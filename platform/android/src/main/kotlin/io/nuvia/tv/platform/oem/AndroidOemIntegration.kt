@@ -74,8 +74,14 @@ class AndroidOemIntegration(
             unknownFeatures = unknownFeatures,
             resolvedPackages = resolvedPackages,
             unknownPackages = unknownPackages,
-            hasTvInputService =
-                context.getSystemService(Context.TV_INPUT_SERVICE) != null,
+            // A failed service lookup is unknown (null), never
+            // "absent" (NUV-NOI-011): classification must not claim
+            // a box without Live from a probe error.
+            hasTvInputService = try {
+                context.getSystemService(Context.TV_INPUT_SERVICE) != null
+            } catch (e: RuntimeException) {
+                null
+            },
             sdkInt = Build.VERSION.SDK_INT,
             product = Build.PRODUCT,
             fingerprint = Build.FINGERPRINT,
@@ -88,8 +94,19 @@ class AndroidOemIntegration(
     fun resolver(): OemIntentResolver = OemIntentResolver { candidate ->
         val pm = context.packageManager
         val intent = intentFor(candidate)
-        @Suppress("DEPRECATION")
-        pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        // A resolver failure propagates to the registry, which
+        // records UNKNOWN — never a silent "absent" (NOI-006/011).
+        val resolved = if (Build.VERSION.SDK_INT >= 33) {
+            pm.queryIntentActivities(
+                intent,
+                PackageManager.ResolveInfoFlags.of(
+                    PackageManager.MATCH_DEFAULT_ONLY.toLong()),
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        }
+        resolved
             .mapNotNull { it.activityInfo?.let { info -> "${info.packageName}/${info.name}" } }
             .distinct()
     }
@@ -150,6 +167,19 @@ class AndroidOemIntegration(
                 return@map OemCapabilityState(
                     capability, OemGrantState.DENIED,
                     "refused by launcher policy, never requested or effective")
+            }
+            // API gate first (NUV-NOI-011 lot A): a surface that
+            // does not exist on this Android version is UNAVAILABLE
+            // (or unrestricted, exact alarms before API 31), never
+            // DENIED/NOT_REQUESTED from a meaningless probe.
+            val gate = capabilityApiGateState(
+                Build.VERSION.SDK_INT, capability)
+            if (gate != null) {
+                return@map OemCapabilityState(
+                    capability, gate,
+                    "api gate: sdk=${Build.VERSION.SDK_INT}, " +
+                        "permission introduced in " +
+                        "${capability.permission?.let(::permissionIntroducedInApi) ?: "n/a"}")
             }
             when (capability.access) {
                 OemAccessClass.NONE -> noneState(capability)
@@ -315,9 +345,18 @@ class AndroidOemIntegration(
     /** Null when the manifest read itself failed: declaration is
      *  then unknown, never NOT_DECLARED (NUV-NOI-010). */
     private fun declaredPermissions(): Set<String>? = try {
-        @Suppress("DEPRECATION")
-        val info: PackageInfo = context.packageManager
-            .getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+        val pm = context.packageManager
+        val info: PackageInfo = if (Build.VERSION.SDK_INT >= 33) {
+            pm.getPackageInfo(
+                context.packageName,
+                PackageManager.PackageInfoFlags.of(
+                    PackageManager.GET_PERMISSIONS.toLong()),
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(
+                context.packageName, PackageManager.GET_PERMISSIONS)
+        }
         info.requestedPermissions?.toSet() ?: emptySet()
     } catch (e: RuntimeException) {
         null
@@ -367,7 +406,7 @@ class AndroidOemIntegration(
                         .getOrNull()),
                 "Settings.System.canWrite (read only)")
             "notifications.listener" -> notificationListenerState(capability)
-            "alarm.exact" -> exactAlarmState(capability)
+            "alarm.exact" -> exactAlarmState(capability, previous)
             "roles.other" -> otherRolesState(capability)
             else -> OemCapabilityState(
                 capability, OemGrantState.UNKNOWN,
@@ -455,27 +494,46 @@ class AndroidOemIntegration(
                 "own package listed=${state == OemGrantState.GRANTED}")
     }
 
-    private fun exactAlarmState(capability: OemCapability): OemCapabilityState {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            return OemCapabilityState(
-                capability, OemGrantState.GRANTED,
-                "exact alarms unrestricted before API 31")
+    private fun exactAlarmState(
+        capability: OemCapability,
+        previous: OemGrantState?,
+    ): OemCapabilityState {
+        // Before API 31 the API gate already answered GRANTED;
+        // from API 31 declaration and toggle both decide, and a
+        // previously granted toggle now refused is REVOKED.
+        val declared: Boolean? = capability.permission?.let { permission ->
+            declaredPermissions()?.let { permission in it }
         }
-        val alarm = context.getSystemService(AlarmManager::class.java)
-            ?: return OemCapabilityState(
+        val alarm = try {
+            context.getSystemService(AlarmManager::class.java)
+        } catch (e: RuntimeException) {
+            null
+        }
+        if (alarm == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            return OemCapabilityState(
                 capability, OemGrantState.UNAVAILABLE, "AlarmManager absent")
+        }
+        val systemAllows: Boolean? =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                declared == true && alarm != null) {
+                runCatching { alarm.canScheduleExactAlarms() }.getOrNull()
+            } else {
+                null
+            }
         return OemCapabilityState(
             capability,
-            booleanProbeState(
-                runCatching { alarm.canScheduleExactAlarms() }.getOrNull()),
-            "AlarmManager.canScheduleExactAlarms (read only)")
+            exactAlarmState(
+                Build.VERSION.SDK_INT, declared, systemAllows, previous),
+            "sdk=${Build.VERSION.SDK_INT}, declared=${declared ?: "unknown"}, " +
+                "canScheduleExactAlarms=${systemAllows ?: "not queried"} " +
+                "(read only)")
     }
 
     private fun otherRolesState(capability: OemCapability): OemCapabilityState {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             return OemCapabilityState(
-                capability, OemGrantState.UNKNOWN,
-                "RoleManager unavailable before API 29")
+                capability, OemGrantState.UNAVAILABLE,
+                "RoleManager does not exist before API 29")
         }
         val roleManager = context.getSystemService(RoleManager::class.java)
             ?: return OemCapabilityState(
@@ -507,8 +565,8 @@ class AndroidOemIntegration(
     private fun homeRoleState(capability: OemCapability): OemCapabilityState {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             return OemCapabilityState(
-                capability, OemGrantState.UNKNOWN,
-                "RoleManager unavailable before API 29")
+                capability, OemGrantState.UNAVAILABLE,
+                "RoleManager does not exist before API 29")
         }
         val roleManager =
             context.getSystemService(RoleManager::class.java)

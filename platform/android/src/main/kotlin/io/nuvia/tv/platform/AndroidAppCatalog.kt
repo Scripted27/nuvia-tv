@@ -97,12 +97,26 @@ class AndroidAppCatalog(
 
     /** Icon for one entry point, or null when the package vanished meanwhile. */
     suspend fun loadIcon(id: AppId): Drawable? = withContext(ioDispatcher) {
-        runCatching {
-            val info = packageManager.getActivityInfo(
-                android.content.ComponentName(id.packageName, id.activityName), 0,
-            )
+        try {
+            val component =
+                android.content.ComponentName(id.packageName, id.activityName)
+            val info = if (Build.VERSION.SDK_INT >= 33) {
+                packageManager.getActivityInfo(
+                    component,
+                    PackageManager.ComponentInfoFlags.of(0),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getActivityInfo(component, 0)
+            }
             info.loadIcon(packageManager)
-        }.getOrNull()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            // Icon vanished or unreadable: no icon, never a crash
+            // and never a fake catalogue failure.
+            null
+        }
     }
 
     private fun query(category: String, isTvApp: Boolean): List<DiscoveredApp> {
@@ -122,8 +136,11 @@ class AndroidAppCatalog(
             val activityName = activity.name ?: return@mapNotNull null
             // The launcher never lists itself.
             if (packageName == appContext.packageName) return@mapNotNull null
-            val label = info.loadLabel(packageManager).toString().takeIf { it.isNotBlank() }
-                ?: packageName
+            // One broken label must not fail the whole catalogue
+            // (NUV-NOI-011): fall back to the package name.
+            val label = runCatching {
+                info.loadLabel(packageManager).toString()
+            }.getOrNull()?.takeIf { it.isNotBlank() } ?: packageName
             DiscoveredApp(
                 id = AppId(packageName = packageName, activityName = activityName),
                 label = label,

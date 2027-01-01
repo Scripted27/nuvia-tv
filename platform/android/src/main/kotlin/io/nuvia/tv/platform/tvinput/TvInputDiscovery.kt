@@ -17,11 +17,22 @@ import kotlinx.coroutines.flow.callbackFlow
  */
 class AndroidTvInputDiscovery(context: Context) {
     private val appContext = context.applicationContext
-    private val manager: TvInputManager? =
+
+    /**
+     * Re-queried on every use, never cached (NUV-NOI-011 lot B):
+     * a TIF service absent at construction (early boot, OEM
+     * restart) can appear later, and a vanished service must
+     * surface as Unavailable/Unsupported on the next snapshot
+     * instead of a stale manager failing forever.
+     */
+    private fun manager(): TvInputManager? = try {
         appContext.getSystemService(TvInputManager::class.java)
+    } catch (e: RuntimeException) {
+        null
+    }
 
     fun snapshot(): TvDiscoveryResult {
-        val mgr = manager ?: return TvDiscoveryResult.Unsupported
+        val mgr = manager() ?: return TvDiscoveryResult.Unsupported
         return try {
             val infos = mgr.tvInputList
                 ?: return TvDiscoveryResult.Unavailable("null input list")
@@ -40,8 +51,10 @@ class AndroidTvInputDiscovery(context: Context) {
      * the host is started.
      */
     fun changes(): Flow<TvDiscoveryResult> = callbackFlow {
-        val mgr = manager
+        val mgr = manager()
         if (mgr == null) {
+            // Unsupported now; recollecting after the service
+            // appears recovers (manager is never cached).
             trySend(TvDiscoveryResult.Unsupported)
             awaitClose { }
             return@callbackFlow
@@ -54,8 +67,26 @@ class AndroidTvInputDiscovery(context: Context) {
             override fun onTvInputInfoUpdated(info: TvInputInfo) { trySend(snapshot()) }
         }
         trySend(snapshot())
-        mgr.registerCallback(callback, android.os.Handler(android.os.Looper.getMainLooper()))
-        awaitClose { mgr.unregisterCallback(callback) }
+        val registered = try {
+            mgr.registerCallback(
+                callback,
+                android.os.Handler(android.os.Looper.getMainLooper()))
+            true
+        } catch (e: RuntimeException) {
+            // Registration refused: report Unavailable, keep the
+            // flow alive for the initial snapshot already sent,
+            // never crash the collector.
+            trySend(TvDiscoveryResult.Unavailable(
+                "callback registration failed: ${e.javaClass.simpleName}"))
+            false
+        }
+        awaitClose {
+            if (registered) {
+                try {
+                    mgr.unregisterCallback(callback)
+                } catch (e: RuntimeException) { /* already gone */ }
+            }
+        }
     }
 
     private fun TvInputInfo.toRawTvInput(mgr: TvInputManager): RawTvInput {
@@ -83,13 +114,21 @@ class AndroidTvInputDiscovery(context: Context) {
             label = label,
             rawType = type,
             parentId = parentId,
-            servicePackage = serviceInfo?.packageName,
+            servicePackage = try {
+                serviceInfo?.packageName
+            } catch (e: RuntimeException) {
+                null
+            },
             isPassthrough = isPassthroughInput,
             isHidden = hidden,
             isHiddenKnown = hiddenKnown,
             rawConnectionState = rawState,
             tunerCount = tunerCount,
-            extraText = extras?.keySet()?.joinToString(" "),
+            extraText = try {
+                extras?.keySet()?.joinToString(" ")
+            } catch (e: RuntimeException) {
+                null
+            },
         )
     }
 }

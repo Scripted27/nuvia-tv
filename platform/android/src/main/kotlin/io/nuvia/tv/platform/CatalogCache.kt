@@ -49,11 +49,18 @@ class CatalogCache(private val dataStore: DataStore<Preferences>) {
     }
 
     suspend fun load(): List<DiscoveredApp> {
-        val raw = runCatching {
+        // Cancellation propagates (NUV-NOI-011): a superseded
+        // refresh must not read a swallowed cancellation as an
+        // empty cache and prune against it.
+        val raw = try {
             dataStore.data
                 .catch { error -> if (error is IOException) emit(androidx.datastore.preferences.core.emptyPreferences()) else throw error }
                 .first()[KEY_CATALOG]
-        }.getOrNull() ?: return emptyList()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            null
+        } ?: return emptyList()
         return decodeCatalog(raw)
     }
 
