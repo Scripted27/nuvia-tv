@@ -32,9 +32,9 @@ dependencies {
     implementation(project(":core:model"))
     implementation(project(":platform:android"))
     implementation(libs.kotlinx.coroutines.android)
-    testImplementation(kotlin("test"))
+    testImplementation("org.jetbrains.kotlin:kotlin-test-junit:${libs.versions.kotlin.get()}")
+    testImplementation("junit:junit:4.13.2")
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)
 }
 
-tasks.withType<Test> { useJUnitPlatform() }
