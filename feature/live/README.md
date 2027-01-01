@@ -11,9 +11,9 @@ Accueil adaptatif et expérience multimédia, sur les contrats
   PR #9 est une réserve comparative, sans fusion.
 - Diagnostics/provisionnement : contrats Lumo PR #5 et PR #6,
   alignés dans `feature/settings`.
-- Moteur épinglé PR #6 `2bede668` : `EngineDialog` et
-  `EngineMediaFrame` absents. Aucun cadre vidéo concurrent ;
-  `EngineMediaFrame` seulement dans son API réelle stabilisée.
+- Moteur épinglé `f1311d8` (NUV-AMA-004 lot B) :
+  `EngineMediaFrame` consommé en variante slot Compose autour du
+  `videoSlot` hôte.
 
 ## Règles appliquées
 
@@ -36,8 +36,18 @@ Accueil adaptatif et expérience multimédia, sur les contrats
   booléen `requestFocus()` respecté, Visible -> Hidden émet la
   restauration vers le voisin accueil. Jamais de focus perdu,
   jamais d'image figée présentée comme directe.
-- Fenêtre : slot hôte `videoSlot`, libellé/état sous la fenêtre,
-  pas en surimpression non garantie au-dessus de la surface.
+- Fenêtre : slot hôte `videoSlot` dans `EngineMediaFrame` 16:9
+  non focalisable (`focusable=false`, `onActivate=null`,
+  `requestInitialFocus=false`), libellé sous la fenêtre. Mapping
+  pur `liveMediaFramePresentation()` : chargement syntonisation ->
+  `LOADING`, tampon -> `BUFFERING` (spinner + message localisé),
+  lecture -> `PRESENTING` (aucun overlay), pause sur entrée nommée
+  -> `PAUSED` (badge, fenêtre conservée). Bloqué/déconnecté/
+  erreur/indisponible/repos : fenêtre absente, jamais d'overlay
+  opaque `ERROR`/`UNAVAILABLE`/`IDLE`, message unique hors fenêtre
+  (raison fermée localisée conservée, aucun double message).
+  `videoSurfaceKind` (défaut `COMPOSE`, ce que voit la feature)
+  laisse l'hôte déclarer la surface réelle du slot.
 - Aucun appel plateforme direct, TIF, ADB, réseau, persistance.
 
 ## Intégration requise (architecte)
@@ -45,5 +55,15 @@ Accueil adaptatif et expérience multimédia, sur les contrats
 - Inclure `:feature:live` dans `settings.gradle.kts` et la CI
   Compose complète ; composer `LiveSection` via le slot
   `liveSection`, projeter sources/session/slot depuis l'hôte.
-- Épingler `EngineDialog`/`EngineMediaFrame` quand stabilisés.
+- Épingler `EngineDialog` quand stabilisé ; `design:bridge` doit
+  exposer la référence `f1311d8` (`EngineMediaFrame`,
+  `EngineMediaState`, `EngineMediaSurfaceKind`,
+  `EngineAspectRatio`).
+- Hôte actuel (`app/LiveHost.kt`, hors périmètre) : il enveloppe
+  déjà sa TvView dans un `EngineMediaFrame` variante AndroidView
+  (`PRESENTING`/`LOADING`), désormais imbriqué dans le cadre
+  feature. Pendant le chargement, deux spinners peuvent se
+  superposer : à l'architecte/hôte de simplifier le cadre interne
+  en surface seule (état porté par le cadre feature) et de déclarer
+  `videoSurfaceKind` réel. Cycle de vie TvView inchangé côté hôte.
 - Preuve MiBox négative et HDMI/DVB réelle après APK assemblé.

@@ -36,3 +36,18 @@ fun settingsColumnsForWidthDp(widthDp: Int): Int = when {
     widthDp < 1600 -> 2
     else -> 2
 }
+
+/**
+ * Anti-répétition télécommande : Back maintenu ne déclenche qu'une
+ * fois jusqu'au relâchement. Équivalent pur de `repeatCount == 0`,
+ * sans type Android (NUV-AMA-004).
+ */
+class RemoteKeyRepeatGuard {
+    private val pressed = mutableSetOf<String>()
+
+    fun onKeyDown(key: String): Boolean = pressed.add(key)
+
+    fun onKeyUp(key: String) {
+        pressed.remove(key)
+    }
+}

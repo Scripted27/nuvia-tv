@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import io.nuvia.design.core.DesignTokens
 import io.nuvia.design.ui.EngineText
@@ -115,6 +114,52 @@ private fun LiveBlockedPreview() {
                 simulatedCapabilities(),
                 session = LiveSessionState.Blocked("sim-hdmi"),
             ),
+        )
+    }
+}
+
+@Preview(name = "Live tampon 1080p — données simulées", widthDp = 1920, heightDp = 900)
+@Composable
+private fun LiveBufferingPreview() {
+    EngineTheme(tokens = DesignTokens()) {
+        // Cadre moteur BUFFERING : spinner + message, slot simulé.
+        LiveSection(
+            state = resolveLiveUiState(
+                simulatedCapabilities(),
+                session = LiveSessionState.Loading(
+                    "sim-hdmi", LiveLoadingPhase.BUFFERING,
+                ),
+            ),
+            videoSlot = { _, modifier ->
+                Box(modifier = modifier.fillMaxSize()) {
+                    EngineText(
+                        text = "Slot vidéo hôte — aperçu simulé",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+            },
+        )
+    }
+}
+
+@Preview(name = "Live pause 1080p — données simulées", widthDp = 1920, heightDp = 900)
+@Composable
+private fun LivePausedPreview() {
+    EngineTheme(tokens = DesignTokens()) {
+        // Cadre moteur PAUSED : badge pause, fenêtre conservée, slot simulé.
+        LiveSection(
+            state = resolveLiveUiState(
+                simulatedCapabilities(),
+                session = LiveSessionState.Paused("sim-hdmi"),
+            ),
+            videoSlot = { _, modifier ->
+                Box(modifier = modifier.fillMaxSize()) {
+                    EngineText(
+                        text = "Slot vidéo hôte — aperçu simulé",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+            },
         )
     }
 }

@@ -7,6 +7,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.tooling.preview.Preview
 import io.nuvia.design.core.DesignTokens
+import io.nuvia.design.core.EngineRenderProfile
+import io.nuvia.design.core.EngineRenderProfileTokens
+import io.nuvia.design.core.EngineTransitionTokens
 import io.nuvia.design.core.MenuPresentationTokens
 import io.nuvia.design.core.TabPresentationTokens
 import io.nuvia.design.core.ThemeAppearanceTokens
@@ -27,7 +30,15 @@ private fun SettingsPreview() {
     var typography by remember { mutableStateOf(TypographyCustomizationTokens()) }
     var tabs by remember { mutableStateOf(TabPresentationTokens()) }
     var menu by remember { mutableStateOf(MenuPresentationTokens()) }
-    EngineTheme(tokens = DesignTokens()) {
+    // Profil premium simulé, preview uniquement : état local, aucune
+    // persistance, capacités mesurées par le moteur à l'exécution.
+    var renderProfile by remember {
+        mutableStateOf(
+            EngineRenderProfileTokens(profile = EngineRenderProfile.ENRICHED),
+        )
+    }
+    var transitionTokens by remember { mutableStateOf(EngineTransitionTokens()) }
+    EngineTheme(tokens = DesignTokens(), renderProfile = renderProfile) {
         SettingsScreen(
             appearance = appearance,
             onAppearanceChange = { appearance = it },
@@ -37,6 +48,10 @@ private fun SettingsPreview() {
             onTabsChange = { tabs = it },
             menu = menu,
             onMenuChange = { menu = it },
+            renderProfile = renderProfile,
+            onRenderProfileChange = { renderProfile = it },
+            transitionTokens = transitionTokens,
+            onTransitionTokensChange = { transitionTokens = it },
             // Capacités simulées, preview uniquement.
             capabilities = DeviceCapabilities(
                 discovery = InputDiscovery.Ready(
@@ -80,6 +95,36 @@ private fun SettingsPreview() {
                 versionLabel = "aperçu",
                 notes = "Notes simulées, preview uniquement.",
             ),
+        )
+    }
+}
+
+@Preview(name = "Réglages profil réduit — simulé", widthDp = 1280, heightDp = 720)
+@Composable
+private fun SettingsPreviewReducedProfile() {
+    var appearance by remember { mutableStateOf(ThemeAppearanceTokens()) }
+    var typography by remember { mutableStateOf(TypographyCustomizationTokens()) }
+    var tabs by remember { mutableStateOf(TabPresentationTokens()) }
+    var menu by remember { mutableStateOf(MenuPresentationTokens()) }
+    // REDUCED simulé : la résolution doit retirer flou et profondeur
+    // même si le profil brut les demande.
+    var renderProfile by remember {
+        mutableStateOf(
+            EngineRenderProfileTokens(profile = EngineRenderProfile.REDUCED),
+        )
+    }
+    EngineTheme(tokens = DesignTokens(), renderProfile = renderProfile) {
+        SettingsScreen(
+            appearance = appearance,
+            onAppearanceChange = { appearance = it },
+            typography = typography,
+            onTypographyChange = { typography = it },
+            tabs = tabs,
+            onTabsChange = { tabs = it },
+            menu = menu,
+            onMenuChange = { menu = it },
+            renderProfile = renderProfile,
+            onRenderProfileChange = { renderProfile = it },
         )
     }
 }

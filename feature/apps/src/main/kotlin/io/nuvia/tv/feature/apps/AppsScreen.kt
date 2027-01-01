@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.nuvia.design.core.DesignTokens
 import io.nuvia.design.core.EngineFocusTokens
+import io.nuvia.design.core.EngineRenderProfileTokens
+import io.nuvia.design.core.RenderCapabilities
 import io.nuvia.design.ui.EngineButton
 import io.nuvia.design.ui.EngineCard
 import io.nuvia.design.ui.EngineEmptyState
@@ -40,6 +42,7 @@ import io.nuvia.design.ui.EngineErrorState
 import io.nuvia.design.ui.EngineLoadingState
 import io.nuvia.design.ui.EngineText
 import io.nuvia.design.ui.EngineUnavailableState
+import io.nuvia.design.ui.rememberEngineRenderCapabilities
 import io.nuvia.tv.model.CatalogFailure
 import io.nuvia.tv.model.LauncherApp
 
@@ -68,19 +71,46 @@ fun AppsScreen(
     onToggleFavorite: (LauncherApp) -> Unit = {},
     onRetry: (() -> Unit)? = null,
     onBack: () -> Unit = {},
+    /** Arbitrage hôte : un seul demandeur de focus initial. */
+    requestInitialFocus: Boolean = true,
     appArtwork: @Composable (LauncherApp, Modifier) -> Unit = { _, _ -> },
+    /**
+     * Profil premium explicite (lot C) : résolu puis ponté vers le
+     * focus des cartes. `null` = [focusTokens] inchangés.
+     */
+    renderProfile: EngineRenderProfileTokens? = null,
+    renderCapabilities: RenderCapabilities? = null,
     modifier: Modifier = Modifier,
 ) {
+    val initialFocusTarget = appsInitialFocusTarget(state, requestInitialFocus)
+    val measuredCaps = rememberEngineRenderCapabilities()
+    val renderCaps = renderCapabilities ?: measuredCaps
+    val effectiveFocusTokens = appsPremiumFocusTokens(
+        renderProfile,
+        renderCaps,
+        focusTokens,
+    )
+    val haloWidthDp = appsPremiumHaloWidthDp(renderProfile, renderCaps)
+    val backGuard = remember { RemoteKeyRepeatGuard() }
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown &&
-                    (event.key == Key.Back || event.key == Key.Escape)
-                ) {
-                    onBack()
-                    true
+                if (event.key == Key.Back || event.key == Key.Escape) {
+                    when (event.type) {
+                        KeyEventType.KeyDown -> {
+                            if (backGuard.onKeyDown(event.key.toString())) {
+                                onBack()
+                            }
+                            true
+                        }
+                        KeyEventType.KeyUp -> {
+                            backGuard.onKeyUp(event.key.toString())
+                            true
+                        }
+                        else -> false
+                    }
                 } else {
                     false
                 }
@@ -103,12 +133,17 @@ fun AppsScreen(
             Spacer(Modifier.height(16.dp))
             when (state) {
                 // Un catalogue inaccessible n'est jamais présenté comme vide.
-                AppsUiState.Loading -> EngineLoadingState(
-                    title = "Chargement des applications…",
-                )
+                // Chargement/erreur : cible D-pad réelle (Retour)
+                // portant le focus initial, pas un écran mort.
+                AppsUiState.Loading -> {
+                    EngineLoadingState(
+                        title = "Chargement des applications…",
+                    )
+                    BackButton(effectiveFocusTokens, initialFocusTarget, onBack)
+                }
                 AppsUiState.Empty -> {
                     EngineEmptyState(title = "Aucune application installée à afficher.")
-                    BackButton(focusTokens, onBack)
+                    BackButton(effectiveFocusTokens, initialFocusTarget, onBack)
                 }
                 is AppsUiState.Unavailable -> {
                     EngineUnavailableState(
@@ -118,18 +153,24 @@ fun AppsScreen(
                                 "Catalogue indisponible sur cet appareil."
                         },
                     )
-                    BackButton(focusTokens, onBack)
+                    BackButton(effectiveFocusTokens, initialFocusTarget, onBack)
                 }
-                is AppsUiState.Error -> EngineErrorState(
-                    title = "Applications momentanément indisponibles.",
-                    message = state.message,
-                    onRetry = onRetry,
-                )
+                is AppsUiState.Error -> {
+                    EngineErrorState(
+                        title = "Applications momentanément indisponibles.",
+                        message = state.message,
+                        onRetry = onRetry,
+                    )
+                    BackButton(effectiveFocusTokens, initialFocusTarget, onBack)
+                }
                 is AppsUiState.Ready -> AppsGrid(
                     state = state,
                     columns = columns,
                     cellWidth = cellWidth,
-                    focusTokens = focusTokens,
+                    requestInitialFocus = initialFocusTarget ==
+                        AppsInitialFocusTarget.GRID,
+                    focusTokens = effectiveFocusTokens,
+                    haloWidthDp = haloWidthDp,
                     rememberedKey = rememberedKey,
                     rememberedIndex = rememberedIndex,
                     onAppClick = onAppClick,
@@ -143,7 +184,11 @@ fun AppsScreen(
 
 /** Cible D-pad réelle quand la grille n'a aucun élément focalisable. */
 @Composable
-private fun BackButton(focusTokens: EngineFocusTokens, onBack: () -> Unit) {
+private fun BackButton(
+    focusTokens: EngineFocusTokens,
+    initialFocusTarget: AppsInitialFocusTarget,
+    onBack: () -> Unit,
+) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -151,7 +196,10 @@ private fun BackButton(focusTokens: EngineFocusTokens, onBack: () -> Unit) {
         EngineButton(
             label = "Retour",
             onClick = onBack,
-            focusTokens = focusTokens.copy(requestInitialFocus = true),
+            focusTokens = focusTokens.copy(
+                requestInitialFocus =
+                    initialFocusTarget == AppsInitialFocusTarget.STATE_ACTION,
+            ),
         )
     }
 }
@@ -161,7 +209,9 @@ private fun AppsGrid(
     state: AppsUiState.Ready,
     columns: Int,
     cellWidth: Dp,
+    requestInitialFocus: Boolean,
     focusTokens: EngineFocusTokens,
+    haloWidthDp: Float = 6f,
     rememberedKey: String?,
     rememberedIndex: Int,
     onAppClick: (LauncherApp) -> Unit,
@@ -169,23 +219,29 @@ private fun AppsGrid(
     appArtwork: @Composable (LauncherApp, Modifier) -> Unit,
 ) {
     val gridState = rememberLazyGridState()
-    val keys = remember(state.apps) { state.apps.map { it.stableKey() } }
-    val initialIndex = remember(keys, rememberedKey, rememberedIndex) {
-        restoreAppsFocusIndex(keys, rememberedKey, rememberedIndex) ?: 0
-    }
-    // Désarme la demande de focus initial du moteur dès le premier focus
-    // reçu : sinon une carte sortie puis revenue dans la grille volerait
-    // le focus à l'élément en cours de navigation.
-    var initialFocusDone by remember(keys, initialIndex) { mutableStateOf(false) }
-    LaunchedEffect(keys, initialIndex) {
+    val menuGuard = remember { RemoteKeyRepeatGuard() }
+    // Patron Live (NUV-AMA-004) : index initial calculé une seule
+    // fois, désarmement au premier focus reçu sur n'importe quelle
+    // carte ; un changement de liste ne réarme rien pendant la
+    // navigation.
+    var initialIndex by remember { mutableStateOf<Int?>(null) }
+    var initialFocusDone by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val keys = state.apps.map { it.stableKey() }
+        val index = restoreAppsFocusIndex(keys, rememberedKey, rememberedIndex) ?: 0
+        initialIndex = index
         // Défiler d'abord : l'élément restauré peut être hors écran
         // (retour HOME, désinstallation de l'entrée focalisée).
-        gridState.scrollToItem(initialIndex)
+        if (state.apps.isNotEmpty()) gridState.scrollToItem(index)
     }
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns),
         state = gridState,
-        contentPadding = PaddingValues(vertical = 8.dp),
+        // Marge interne : halo/contour des cartes de bord non rognés.
+        contentPadding = PaddingValues(
+            horizontal = appsGridContentPaddingDp(12, haloWidthDp).dp,
+            vertical = appsGridContentPaddingDp(12, haloWidthDp).dp,
+        ),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.fillMaxSize(),
@@ -206,20 +262,31 @@ private fun AppsGrid(
                 width = cellWidth,
                 artworkHeight = (cellWidth * (9f / 16f) - 40.dp).coerceAtLeast(72.dp),
                 focusTokens = focusTokens.copy(
-                    requestInitialFocus = index == initialIndex && !initialFocusDone,
+                    requestInitialFocus = requestInitialFocus &&
+                        index == initialIndex && !initialFocusDone,
                 ),
                 modifier = Modifier
                     .onFocusChanged { focusState ->
-                        if (index == initialIndex && focusState.isFocused) {
-                            initialFocusDone = true
-                        }
+                        if (focusState.isFocused) initialFocusDone = true
                     }
                     .onPreviewKeyEvent { event ->
-                        // Touche Menu de la télécommande : bascule favori
-                        // sans quitter la grille ni perdre le focus.
-                        if (event.type == KeyEventType.KeyDown && event.key == Key.Menu) {
-                            onToggleFavorite(app)
-                            true
+                        // Touche Menu : bascule favori sans quitter la
+                        // grille ; appui maintenu = une seule bascule
+                        // jusqu'au relâchement (anti-répétition).
+                        if (event.key == Key.Menu) {
+                            when (event.type) {
+                                KeyEventType.KeyDown -> {
+                                    if (menuGuard.onKeyDown("menu")) {
+                                        onToggleFavorite(app)
+                                    }
+                                    true
+                                }
+                                KeyEventType.KeyUp -> {
+                                    menuGuard.onKeyUp("menu")
+                                    true
+                                }
+                                else -> false
+                            }
                         } else {
                             false
                         }
