@@ -48,9 +48,16 @@ data class ProvisioningConsent(
     val grantedAtMillis: Long? = null,
     val expiresAtMillis: Long? = null,
 ) {
-    fun isActiveAt(nowMillis: Long): Boolean =
-        state == ConsentState.CONSENTED &&
-            (expiresAtMillis == null || nowMillis < expiresAtMillis)
+    /** Actif seulement borné : accord et expiration présents,
+     *  durée dans 1..30 jours, jamais d'expiration absente valant
+     *  consentement indéfini. */
+    fun isActiveAt(nowMillis: Long): Boolean {
+        val granted = grantedAtMillis ?: return false
+        val expires = expiresAtMillis ?: return false
+        return state == ConsentState.CONSENTED &&
+            granted <= nowMillis && nowMillis < expires &&
+            expires - granted in 1L..ConsentPolicy.MAX_CONSENT_MILLIS
+    }
 
     /** Le mode effectif retombe toujours en classique hors consentement actif. */
     fun effectiveModeAt(nowMillis: Long): ProvisioningMode =
@@ -304,6 +311,9 @@ data class ProvisioningSessionPolicy(
 
 /** Refus typés de l'appel produit unique de provisionnement. */
 enum class BoundOperationRejection {
+    CONSENT_ABSENT,
+    CONSENT_CORRUPT,
+    CONSENT_UNREADABLE,
     CONSENT_ABSENT_OR_NOT_ACCEPTED,
     CONSENT_REVOKED,
     WRONG_DEVICE,
@@ -351,4 +361,71 @@ fun ConsentPolicy.evaluateBound(
     ) -> BoundOperationDecision.Allowed
     else ->
         BoundOperationDecision.Rejected(BoundOperationRejection.SCOPE_INSUFFICIENT)
+}
+
+
+/**
+ * Contrat de stockage du consentement, propriété Lumo. Noisette
+ * fournit l'implémentation Android/DataStore derrière ce contrat,
+ * Amande l'interface de gestion et de révocation, ChatGPT la
+ * composition. Aucun secret dans l'enregistrement stocké.
+ */
+data class StoredConsent(
+    val deviceId: String,
+    val operationName: String,
+    val scope: List<String>,
+    val grantedAtMillis: Long,
+    val expiresAtMillis: Long,
+    val revoked: Boolean = false,
+    val userAccepted: Boolean = false,
+)
+
+/** Résultat de lecture typé : absent, corrompu ou illisible
+ *  conduisent tous au refus, jamais à un consentement supposé.
+ *  Aucun détail sensible n'est transporté par ces résultats. */
+sealed interface ConsentLoadResult {
+    data object Absent : ConsentLoadResult
+    data object Corrupt : ConsentLoadResult
+    data object Unreadable : ConsentLoadResult
+    data class Loaded(val consent: StoredConsent) : ConsentLoadResult
+}
+
+/** Stockage du consentement lié. L'implémentation plateforme
+ *  adapte DataStore ; ce contrat reste pur et synchrone. */
+interface ConsentStore {
+    fun load(): ConsentLoadResult
+    fun save(consent: StoredConsent)
+    fun clear()
+}
+
+/**
+ * Validation d'un consentement relu depuis le stockage : absent,
+ * corrompu, illisible, expiré, révoqué, autre appareil, autre
+ * opération, périmètre insuffisant ou durée supérieure à 30 jours
+ * sont refusés avec un motif typé.
+ */
+fun ConsentPolicy.evaluateStored(
+    loadResult: ConsentLoadResult,
+    expectedDeviceId: String,
+    requestedOperationName: String,
+    nowMillis: Long,
+): BoundOperationDecision = when (loadResult) {
+    ConsentLoadResult.Absent ->
+        BoundOperationDecision.Rejected(BoundOperationRejection.CONSENT_ABSENT)
+    ConsentLoadResult.Corrupt ->
+        BoundOperationDecision.Rejected(BoundOperationRejection.CONSENT_CORRUPT)
+    ConsentLoadResult.Unreadable ->
+        BoundOperationDecision.Rejected(BoundOperationRejection.CONSENT_UNREADABLE)
+    is ConsentLoadResult.Loaded -> evaluateBound(
+        consentDeviceId = loadResult.consent.deviceId,
+        expectedDeviceId = expectedDeviceId,
+        consentOperationName = loadResult.consent.operationName,
+        requestedOperationName = requestedOperationName,
+        scope = loadResult.consent.scope,
+        grantedAtMillis = loadResult.consent.grantedAtMillis,
+        expiresAtMillis = loadResult.consent.expiresAtMillis,
+        revoked = loadResult.consent.revoked,
+        userAccepted = loadResult.consent.userAccepted,
+        nowMillis = nowMillis,
+    )
 }
