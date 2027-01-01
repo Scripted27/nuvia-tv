@@ -1,7 +1,7 @@
 pluginManagement { repositories { google(); gradlePluginPortal(); mavenCentral() } }
 dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
 rootProject.name = "nuvia-tv"
-include(":core:model", ":feature:updates")
+include(":core:model", ":feature:updates", ":feature:diagnostics", ":feature:provisioning")
 if (providers.gradleProperty("androidBuild").orNull == "true") {
     include(":platform:android", ":app")
     if (providers.gradleProperty("engineBuild").orNull == "true") {
