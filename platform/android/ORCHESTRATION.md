@@ -21,8 +21,8 @@ comment appliquer ; il n'invente ni capacité, ni octroi, ni absence.
 | MANUAL | appel explicite (diagnostic Lumo) | à la demande |
 
 Pas de polling dans l'orchestrateur : re-sonde uniquement sur
-événement. Les rafales sont conflées côté flux Android ; la garde de
-génération écarte tout résultat de sonde périmé (concurrence testée).
+événement. Les rafales sont conflées côté flux Android ; les sondes sont
+sérialisées, jamais concurrentes (concurrence testée).
 
 ## Règles d'application
 
@@ -41,7 +41,8 @@ génération écarte tout résultat de sonde périmé (concurrence testée).
   séquence monotone, `uiRows` dans le même ordre.
 - **Lumo** : `authorizationChanges` = changements hors lignes NONE
   (octroi/refus/révocation) pour le provisionnement.
-- **Pistache** : consomme `effectiveIds` du snapshot, ne re-sonde
+- **Pistache** : consomme `usableEffectiveIds`/`effectiveIds` (frais
+  seulement) du snapshot, ne re-sonde
   jamais depuis le rendu ; surface vidéo inchangée (NOI-005/006).
 
 ## Limites
@@ -53,3 +54,73 @@ génération écarte tout résultat de sonde périmé (concurrence testée).
 - USB : broadcasts système, aucun accès périphérique demandé.
 - Preuve boîtier (rafale réelle, veille/réveil MiBox) : sous
   NUV-NOI-004 après assemblage, rien annoncé sans mesure.
+
+## Correctifs de robustesse
+
+- **Dernier état connu ≠ autorisation utilisable** : un snapshot
+  `STALE_PROBE_ERROR` expose `lastKnownStates` /
+  `lastKnownEffectiveIds` pour l'affichage seulement ;
+  `usableEffectiveIds` (et son alias `effectiveIds`) est vide hors
+  snapshot `FRESH`. Aucune action sensible depuis un état périmé :
+  revérifier à l'usage avec `verifySensitive(id)`, qui re-sonde
+  (sérialisé) et n'autorise que sur octroi frais d'une ligne non-NONE.
+- **Déconnexions par identifiant stable de source** : la marque porte
+  l'id exact de la source (ex. id TvInput HDMI1, distinct de HDMI2) ;
+  seule cette source est dégradée, la marque survit à un échec de
+  sonde et n'est levée que par `markSourceConnected(même id)`.
+- **Sondes sérialisées** : un seul cycle sonde+application à la fois
+  (`ReentrantLock`), les déclencheurs concurrents font la queue,
+  aucune boucle de sondes concurrentes.
+- **Libération receivers/listeners** : chaque enregistrement est
+  suivi séparément ; si un enregistrement échoue partiellement,
+  ce qui a réussi est libéré puis l'échec se propage ; `awaitClose`
+  libère chacun indépendamment.
+- **Annulations** : `CancellationException` de sonde ou du collecteur
+  se propage, jamais convertie en snapshot périmé.
+- **Thread graphique** : les sondes coûteuses tournent sur
+  `Dispatchers.Default` dans `observeOrchestratedCapabilities`,
+  jamais sur le thread principal/graphique.
+
+## Exemple de raccordement au cycle de vie de l'hôte
+
+```kotlin
+class HostActivity : ComponentActivity() {
+    private val orchestrator = CapabilityOrchestrator { previous ->
+        AndroidOemIntegration(this).capabilityStates(previous)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                // STARTUP + broadcasts/périphériques, sondes hors
+                // thread graphique, receivers libérés à l'arrêt.
+                observeOrchestratedCapabilities(
+                    AndroidOemIntegration(this@HostActivity), orchestrator,
+                ).collect { snapshot ->
+                    render(snapshot.uiRows, snapshot.lastKnownEffectiveIds)
+                    // Ne jamais agir depuis un snapshot périmé :
+                    // snapshot.usableEffectiveIds est vide hors FRESH.
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // HOME/réglages/rôle : vérité = cycle de vie hôte.
+        lifecycleScope.launch(Dispatchers.Default) {
+            orchestrator.refresh(CapabilityTrigger.HOME_RETURN)
+        }
+    }
+
+    // Avant toute action sensible, revérifier à l'usage :
+    fun onSensitiveAction() {
+        lifecycleScope.launch(Dispatchers.Default) {
+            if (orchestrator.verifySensitive("usage.stats")) {
+                // octroi frais confirmé, action autorisée
+            }
+        }
+    }
+}
+```

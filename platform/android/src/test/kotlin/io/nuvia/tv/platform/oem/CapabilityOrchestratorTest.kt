@@ -76,7 +76,11 @@ class CapabilityOrchestratorTest {
         val snap = orchestrator.refresh(CapabilityTrigger.DEVICE_WAKE)
         assertEquals(SnapshotFreshness.STALE_PROBE_ERROR, snap.freshness)
         assertEquals(1, snap.states.size)
-        assertTrue("catalogue.discover" in snap.effectiveIds)
+        // Last-known is display only; stale ids are not usable.
+        assertTrue("catalogue.discover" in snap.lastKnownEffectiveIds)
+        assertFalse("catalogue.discover" in snap.effectiveIds)
+        assertTrue(snap.usableEffectiveIds.isEmpty())
+        assertFalse(snap.isUsableForSensitiveAction("catalogue.discover"))
         assertTrue(snap.changes.isEmpty())
         assertEquals("binder died", snap.probeError)
     }
@@ -138,17 +142,25 @@ class CapabilityOrchestratorTest {
     }
 
     @Test
-    fun concurrentRefreshesStaleProbeNeverApplies() {
+    fun concurrentRefreshesProbesAreSerialized() {
         val calls = AtomicInteger(0)
+        val inProbe = AtomicInteger(0)
+        val maxConcurrent = AtomicInteger(0)
         val firstProbeStarted = CountDownLatch(1)
         val releaseFirst = CountDownLatch(1)
         val orchestrator = CapabilityOrchestrator {
-            if (calls.incrementAndGet() == 1) {
-                firstProbeStarted.countDown()
-                releaseFirst.await(5, TimeUnit.SECONDS)
-                listOf(state("stale.only", OemGrantState.GRANTED))
-            } else {
-                listOf(state("fresh.only", OemGrantState.GRANTED))
+            val now = inProbe.incrementAndGet()
+            maxConcurrent.accumulateAndGet(now) { a, b -> maxOf(a, b) }
+            try {
+                if (calls.incrementAndGet() == 1) {
+                    firstProbeStarted.countDown()
+                    releaseFirst.await(5, TimeUnit.SECONDS)
+                    listOf(state("first.only", OemGrantState.GRANTED))
+                } else {
+                    listOf(state("fresh.only", OemGrantState.GRANTED))
+                }
+            } finally {
+                inProbe.decrementAndGet()
             }
         }
         val pool = Executors.newFixedThreadPool(2)
@@ -160,16 +172,83 @@ class CapabilityOrchestratorTest {
             val fast = pool.submit<CapabilityOrchestrationSnapshot> {
                 orchestrator.refresh(CapabilityTrigger.DEVICE_WAKE)
             }
-            val fastSnap = fast.get(5, TimeUnit.SECONDS)
+            Thread.sleep(150)
+            // Second probe must be queued, not running concurrently.
+            assertEquals(1, calls.get())
             releaseFirst.countDown()
-            val slowSnap = slow.get(5, TimeUnit.SECONDS)
-            // Neither snapshot may contain the stale probe result.
-            assertFalse(fastSnap.states.any { it.capability.id == "stale.only" })
-            assertFalse(slowSnap.states.any { it.capability.id == "stale.only" })
+            slow.get(5, TimeUnit.SECONDS)
+            val fastSnap = fast.get(5, TimeUnit.SECONDS)
+            assertEquals(1, maxConcurrent.get())
+            assertTrue(fastSnap.states.any { it.capability.id == "fresh.only" })
             assertTrue(orchestrator.currentStates()
                 .any { it.capability.id == "fresh.only" })
         } finally {
             pool.shutdownNow()
         }
+    }
+
+    @Test
+    fun hdmi1DisconnectedHdmi2UntouchedAndKeptOnProbeFailure() {
+        var fail = false
+        val orchestrator = CapabilityOrchestrator {
+            if (fail) error("tvinput binder died")
+            listOf(
+                state("source.hdmi1", OemGrantState.GRANTED),
+                state("source.hdmi2", OemGrantState.GRANTED),
+            )
+        }
+        orchestrator.refresh(CapabilityTrigger.STARTUP)
+        orchestrator.markSourceDisconnected("source.hdmi1")
+        val snap = orchestrator.refresh(CapabilityTrigger.SOURCE_DISCONNECTED)
+        assertFalse("source.hdmi1" in snap.effectiveIds)
+        assertTrue("source.hdmi2" in snap.effectiveIds)
+        fail = true
+        val stale = orchestrator.refresh(CapabilityTrigger.HOME_RETURN)
+        assertEquals(SnapshotFreshness.STALE_PROBE_ERROR, stale.freshness)
+        // Mark survives probe failure; HDMI2 last-known kept,
+        // but nothing stale is usable.
+        assertEquals(OemGrantState.UNAVAILABLE,
+            stale.states.first { it.capability.id == "source.hdmi1" }.state)
+        assertTrue("source.hdmi2" in stale.lastKnownEffectiveIds)
+        assertTrue(stale.usableEffectiveIds.isEmpty())
+        assertEquals(setOf("source.hdmi1"), orchestrator.disconnectedSourceIds())
+    }
+
+    @Test
+    fun verifySensitiveReprobesAtUseTime() {
+        var granted = true
+        var probes = 0
+        val orchestrator = CapabilityOrchestrator {
+            probes += 1
+            listOf(OemCapabilityState(
+                cap("usage.stats", OemAccessClass.SPECIAL_ACCESS),
+                if (granted) OemGrantState.GRANTED
+                else OemGrantState.REVOKED, "probe"))
+        }
+        val snap = orchestrator.refresh(CapabilityTrigger.STARTUP)
+        assertTrue(snap.isUsableForSensitiveAction("usage.stats"))
+        granted = false
+        // Stale snapshot alone must not authorize; re-verify sees it.
+        assertFalse(orchestrator.verifySensitive("usage.stats"))
+        assertEquals(2, probes)
+        granted = true
+        assertTrue(orchestrator.verifySensitive("usage.stats"))
+        // NONE rows are never sensitive authorizations.
+        assertFalse(orchestrator.verifySensitive("catalogue.discover"))
+    }
+
+    @Test
+    fun cancellationPropagatesNeverStaleSnapshot() {
+        val orchestrator = CapabilityOrchestrator {
+            throw java.util.concurrent.CancellationException("cancelled")
+        }
+        var propagated = false
+        try {
+            orchestrator.refresh(CapabilityTrigger.MANUAL)
+        } catch (e: java.util.concurrent.CancellationException) {
+            propagated = true
+        }
+        assertTrue(propagated)
+        assertTrue(orchestrator.currentStates().isEmpty())
     }
 }

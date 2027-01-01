@@ -7,7 +7,12 @@ import android.content.IntentFilter
 import android.hardware.input.InputManager
 import android.os.Build
 import android.view.InputDevice
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
@@ -27,12 +32,14 @@ import kotlinx.coroutines.flow.map
  * for those events — documented in ORCHESTRATION.md.
  *
  * Receivers/listeners live only while collected and are always
- * unregistered on cancellation. Triggers are conflated: a burst
- * (install + change + wake) collapses to the latest refresh,
- * the orchestrator's generation gate discards stale probes.
+ * unregistered on cancellation — including when registration
+ * itself partially fails (whatever succeeded is released, then
+ * the failure propagates). Triggers are conflated: a burst
+ * (install + change + wake) collapses to the latest refresh and
+ * probes are serialized inside the orchestrator.
  */
 fun Context.capabilityTriggers(): Flow<CapabilityTrigger> = callbackFlow {
-    val receiver = object : BroadcastReceiver() {
+    fun makeReceiver() = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val trigger = when (intent?.action) {
                 Intent.ACTION_PACKAGE_ADDED ->
@@ -75,16 +82,8 @@ fun Context.capabilityTriggers(): Flow<CapabilityTrigger> = callbackFlow {
         addAction("android.hardware.usb.action.USB_DEVICE_ATTACHED")
         addAction("android.hardware.usb.action.USB_DEVICE_DETACHED")
     }
-    if (Build.VERSION.SDK_INT >= 33) {
-        registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        registerReceiver(receiver, systemFilter, Context.RECEIVER_EXPORTED)
-    } else {
-        @Suppress("UnspecifiedRegisterReceiverFlag")
-        registerReceiver(receiver, filter)
-        @Suppress("UnspecifiedRegisterReceiverFlag")
-        registerReceiver(receiver, systemFilter)
-    }
-
+    val packageReceiver = makeReceiver()
+    val systemReceiver = makeReceiver()
     val inputManager = getSystemService(InputManager::class.java)
     val listener = object : InputManager.InputDeviceListener {
         override fun onInputDeviceAdded(deviceId: Int) {
@@ -101,21 +100,69 @@ fun Context.capabilityTriggers(): Flow<CapabilityTrigger> = callbackFlow {
             trySend(CapabilityTrigger.PERIPHERAL_CONNECTED)
         }
     }
-    inputManager?.registerInputDeviceListener(listener, null)
-
-    awaitClose {
-        val ignored = runCatching { unregisterReceiver(receiver) }
-        val ignored2 = runCatching {
-            inputManager?.unregisterInputDeviceListener(listener)
+    var packageRegistered = false
+    var systemRegistered = false
+    var listenerRegistered = false
+    fun releaseAll() {
+        // Each release is independent: one failure never leaks
+        // the others, and unregistered parts are never touched.
+        if (listenerRegistered) {
+            listenerRegistered = false
+            runCatching {
+                inputManager?.unregisterInputDeviceListener(listener)
+            }
+        }
+        if (systemRegistered) {
+            systemRegistered = false
+            runCatching { unregisterReceiver(systemReceiver) }
+        }
+        if (packageRegistered) {
+            packageRegistered = false
+            runCatching { unregisterReceiver(packageReceiver) }
         }
     }
+    try {
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(
+                packageReceiver, filter, Context.RECEIVER_NOT_EXPORTED,
+            )
+            packageRegistered = true
+            registerReceiver(
+                systemReceiver, systemFilter, Context.RECEIVER_EXPORTED,
+            )
+            systemRegistered = true
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(packageReceiver, filter)
+            packageRegistered = true
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(systemReceiver, systemFilter)
+            systemRegistered = true
+        }
+        if (inputManager != null) {
+            inputManager.registerInputDeviceListener(listener, null)
+            listenerRegistered = true
+        }
+    } catch (e: CancellationException) {
+        releaseAll()
+        throw e
+    } catch (e: Exception) {
+        // Partial registration: release what succeeded, propagate.
+        releaseAll()
+        throw e
+    }
+
+    awaitClose { releaseAll() }
 }.conflate()
 
 /**
  * Orchestrated snapshot stream: initial STARTUP probe, then one
- * refresh per (conflated) trigger. Probe failures surface as
- * STALE_PROBE_ERROR snapshots keeping the last authoritative
- * states — collectors never see a false empty inventory.
+ * refresh per (conflated) trigger. Expensive probes run on
+ * [Dispatchers.Default], never on the graphics/main thread.
+ * Probe failures surface as STALE_PROBE_ERROR snapshots keeping
+ * the last-known states (usable ids empty) — collectors never
+ * see a false empty inventory. Collector cancellation
+ * propagates: no snapshot is emitted after cancellation.
  */
 fun Context.observeOrchestratedCapabilities(
     integration: AndroidOemIntegration,
@@ -123,8 +170,18 @@ fun Context.observeOrchestratedCapabilities(
         integration.capabilityStates(previous)
     },
 ): Flow<CapabilityOrchestrationSnapshot> = kotlinx.coroutines.flow.flow {
-    emit(orchestrator.refresh(CapabilityTrigger.STARTUP))
+    suspend fun refreshOffGraphics(
+        trigger: CapabilityTrigger,
+    ): CapabilityOrchestrationSnapshot {
+        currentCoroutineContext().ensureActive()
+        val snapshot = withContext(Dispatchers.Default) {
+            orchestrator.refresh(trigger)
+        }
+        currentCoroutineContext().ensureActive()
+        return snapshot
+    }
+    emit(refreshOffGraphics(CapabilityTrigger.STARTUP))
     capabilityTriggers()
-        .map { trigger -> orchestrator.refresh(trigger) }
+        .map { trigger -> refreshOffGraphics(trigger) }
         .collect { emit(it) }
 }

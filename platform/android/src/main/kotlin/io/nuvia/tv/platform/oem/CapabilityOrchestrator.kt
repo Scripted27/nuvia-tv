@@ -1,6 +1,8 @@
 package io.nuvia.tv.platform.oem
 
-import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.CancellationException
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /**
  * NUV-NOI-009 — dynamic capability orchestration.
@@ -20,8 +22,13 @@ import java.util.concurrent.atomic.AtomicLong
  * - a transient probe failure keeps the last authoritative states
  *   and flags the snapshot stale — an error is never a false
  *   absence and never an empty inventory;
- * - concurrent refreshes are generation-gated: only the latest
- *   trigger's probe may apply, stale results apply nothing.
+ * - probes are serialized: at most one probe runs at a time, so
+ *   concurrent triggers can never race or loop against each other;
+ * - last-known state is not a usable authorization: a stale
+ *   snapshot exposes [CapabilityOrchestrationSnapshot.lastKnownEffectiveIds]
+ *   for display only, while usable/effective ids are empty unless
+ *   the snapshot is FRESH. Sensitive actions must re-verify at
+ *   use time via [CapabilityOrchestrator.verifySensitive].
  *
  * Snapshots are stable for Amande: states sorted by id, immutable
  * copies, monotonic sequence. Authorization changes (everything
@@ -58,7 +65,28 @@ data class CapabilityOrchestrationSnapshot(
     /** Probe failure reason when [freshness] is not FRESH. */
     val probeError: String? = null,
 ) {
-    val effectiveIds: Set<String> get() = effectiveCapabilityIds(states)
+    /** Last authoritative states, for display even when stale. */
+    val lastKnownStates: List<OemCapabilityState> get() = states
+    /** Display only when stale: never authorize an action from this. */
+    val lastKnownEffectiveIds: Set<String>
+        get() = effectiveCapabilityIds(states)
+    /**
+     * Authorizations usable right now. Empty unless FRESH: a stale
+     * effective id must never drive a sensitive action.
+     */
+    val usableEffectiveIds: Set<String>
+        get() = if (freshness == SnapshotFreshness.FRESH) {
+            lastKnownEffectiveIds
+        } else {
+            emptySet()
+        }
+    /** Alias of [usableEffectiveIds] (fresh-only semantics). */
+    val effectiveIds: Set<String> get() = usableEffectiveIds
+    fun isUsableForSensitiveAction(capabilityId: String): Boolean =
+        freshness == SnapshotFreshness.FRESH &&
+            capabilityId in usableEffectiveIds &&
+            states.firstOrNull { it.capability.id == capabilityId }
+                ?.capability?.access != OemAccessClass.NONE
     /** Stable presentation rows for Amande (sorted, no Android types). */
     val uiRows: List<OemCapabilityUiRow> get() = capabilityUiRows(states)
     /** Grant/refusal/revocation changes for Lumo provisioning. */
@@ -78,21 +106,31 @@ fun interface CapabilityProbe {
 }
 
 class CapabilityOrchestrator(private val probe: CapabilityProbe) {
-    private val generation = AtomicLong(0)
+    /** Serializes whole probe+apply cycles (no concurrent probes). */
+    private val probeLock = ReentrantLock()
     private val lock = Any()
     private var sequence = 0L
     private var authoritative: List<OemCapabilityState> = emptyList()
     private var hasAuthoritative = false
     private val disconnectedSources = mutableSetOf<String>()
 
-    /** Mark a physical source disconnected; probes cannot restore it. */
-    fun markSourceDisconnected(capabilityId: String) {
-        synchronized(lock) { disconnectedSources += capabilityId }
+    /**
+     * Mark a physical source disconnected by its stable source id
+     * (e.g. a TvInput id for HDMI1, distinct from HDMI2); probes
+     * cannot restore it, and a later probe failure keeps the mark.
+     * Only that exact id is affected. The last-known state is
+     * downgraded immediately so display never shows it granted.
+     */
+    fun markSourceDisconnected(sourceId: String) {
+        synchronized(lock) {
+            disconnectedSources += sourceId
+            authoritative = applyDisconnectedGuard(authoritative)
+        }
     }
 
     /** Explicit reconnection event: the only way back for a source. */
-    fun markSourceConnected(capabilityId: String) {
-        synchronized(lock) { disconnectedSources -= capabilityId }
+    fun markSourceConnected(sourceId: String) {
+        synchronized(lock) { disconnectedSources -= sourceId }
     }
 
     fun disconnectedSourceIds(): Set<String> =
@@ -102,28 +140,24 @@ class CapabilityOrchestrator(private val probe: CapabilityProbe) {
         synchronized(lock) { authoritative }
 
     /**
-     * Re-probe and apply. Concurrent callers race on a generation
-     * token: a probe that finishes after a newer trigger arrived is
-     * discarded and re-run against the newest previous states, so
-     * the returned snapshot always reflects the latest trigger and
-     * no stale result overwrites a fresher one.
+     * Re-probe and apply, serialized by [probeLock]: concurrent
+     * callers queue instead of probing in parallel, so no probe
+     * loop can overwrite another. [CancellationException] from the
+     * probe propagates untouched (never a stale snapshot).
      */
-    fun refresh(trigger: CapabilityTrigger): CapabilityOrchestrationSnapshot {
-        while (true) {
-            val token = generation.incrementAndGet()
+    fun refresh(trigger: CapabilityTrigger): CapabilityOrchestrationSnapshot =
+        probeLock.withLock {
             val previous = synchronized(lock) { authoritative }
             val probed = try {
                 Result.success(probe.probe(previous))
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Result.failure(e)
             }
             synchronized(lock) {
-                if (token != generation.get()) {
-                    // A newer trigger arrived while probing: discard.
-                    return@synchronized null
-                }
                 sequence += 1
-                return probed.fold(
+                probed.fold(
                     onSuccess = { raw ->
                         val applied = applyDisconnectedGuard(raw)
                             .sortedBy { it.capability.id }
@@ -137,8 +171,10 @@ class CapabilityOrchestrator(private val probe: CapabilityProbe) {
                     },
                     onFailure = { e ->
                         // Transient error: keep last authoritative
-                        // states, flag stale, report no change —
-                        // never a false absence, never empty.
+                        // states (disconnection marks still applied),
+                        // flag stale, report no change — never a
+                        // false absence, never empty, and usable
+                        // ids stay empty until a fresh probe.
                         CapabilityOrchestrationSnapshot(
                             sequence, trigger,
                             if (hasAuthoritative) {
@@ -146,14 +182,25 @@ class CapabilityOrchestrator(private val probe: CapabilityProbe) {
                             } else {
                                 SnapshotFreshness.NO_AUTHORITATIVE_SNAPSHOT
                             },
-                            authoritative, emptyList(),
+                            applyDisconnectedGuard(authoritative),
+                            emptyList(),
                             probeError = e.message ?: e.javaClass.simpleName,
                         )
                     },
                 )
-            } ?: continue
+            }
         }
-    }
+
+    /**
+     * Re-verify a sensitive authorization at use time with a fresh
+     * serialized probe. Returns true only on a FRESH snapshot
+     * where the capability is effectively granted; a stale
+     * last-known grant is never enough.
+     */
+    fun verifySensitive(
+        capabilityId: String,
+        trigger: CapabilityTrigger = CapabilityTrigger.MANUAL,
+    ): Boolean = refresh(trigger).isUsableForSensitiveAction(capabilityId)
 
     private fun applyDisconnectedGuard(
         states: List<OemCapabilityState>,
