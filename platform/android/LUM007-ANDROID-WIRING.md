@@ -1,14 +1,14 @@
 # NUV-LUM-007 — Raccordement Android (INT-V34 étape 03)
 
-Muse : Noisette. Base : `integration/android-foundation`
+Base : `integration/android-foundation`
 `850a323eac567c91c1e6d11e3cfbb2a984bdb823`. Branche :
-`feat/noisette-lum007-android-wiring`. Périmètre : `platform/android/**`
+la branche de plateforme correspondante. Périmètre : `platform/android/**`
 uniquement. Aucune fusion, aucune modification de `main`, aucun nouveau
 module, aucun Gradle racine touché.
 
 ## Prérequis d'intégration (étape 02 avant 03)
 
-Les contrats consommés ici sont ceux de Lumo, têtes exactes vérifiées :
+Les contrats consommés ici sont ceux de contrats qualité, têtes exactes vérifiées :
 
 - PR n°5 diagnostics `23f2c4f3dbb3b4c686fe489171f8925b4343a5af`
   (`LogcatPlanner.planForCollect` / `collectLogcat`, erreurs typées
@@ -27,7 +27,7 @@ tests JVM exécutés (voir rapport de livraison). La CI de PR
 (`Core model`) ne compile pas le module Android ; la preuve complète
 reste la CI `Android integration` sur la tête assemblée par l'architecte.
 
-## Fourni par Noisette
+## Fourni par couche plateforme
 
 - `diagnostics/AndroidLogcatProvider.kt` : fournisseur réel derrière
   `LogcatPlanner`. `READ_LOGS` vérifié effectivement par
@@ -46,7 +46,7 @@ reste la CI `Android integration` sur la tête assemblée par l'architecte.
   DataStore et décodage strict = `Corrupt`, autre échec d'E/S =
   `Unreadable`), aucun consentement inventé, aucun contenu sensible
   journalisé. La validité (appareil, opération, périmètre, 30 jours,
-  révocation) reste entièrement dans le contrat de Lumo.
+  révocation) reste entièrement dans le contrat de contrats qualité.
 - Dépendances `platform/android/build.gradle.kts` vers
   `:feature:diagnostics` et `:feature:provisioning` (Kotlin pur, déjà
   inclus dans `settings.gradle.kts`, aucun cycle).
@@ -67,7 +67,7 @@ rend toujours refusé sur un appareil ordinaire et la collecte reste en
 privilégié légitime accorde un jour le droit, le même code bascule en
 collecte complète sans modification, avec revérification après dump.
 
-## Composition restant à l'architecte (étape 05) et à Amande (étape 04)
+## Composition restant à l'architecte (étape 05) et à couche interface (étape 04)
 
 ```kotlin
 val logcat = AndroidLogcatProvider(context)
@@ -82,10 +82,10 @@ val record = ProvisioningFlow.executeStoredOnce(
 ) { /* action seulement si consentement relu valide */ }
 ```
 
-Interface de gestion et de révocation du consentement : Amande
-(`feature:settings`). Injection dans `app` : ChatGPT. Validation
+Interface de gestion et de révocation du consentement : couche interface
+(`feature:settings`). Injection dans `app` : intégration hôte. Validation
 physique A2/B2 et 13 scénarios MiBox : en attente des métadonnées APK
-vérifiées de Lumo, plan B déjà autorisé par le propriétaire.
+vérifiées de contrats qualité, plan B déjà autorisé par le propriétaire.
 
 ## Révocation et raccordement hôte (revue croisée AMA-006, 23 h 13)
 
@@ -100,8 +100,8 @@ action. La révocation n'annule jamais rétroactivement une opération
 déjà terminée ; le contrat de provisionnement le journalise.
 
 Points hôte/interface hors périmètre plateforme, à prouver par
-l'architecte et Amande : `ConfirmedPreview` est interne au module
+l'architecte et couche interface : `ConfirmedPreview` est interne au module
 diagnostics et non fabricable depuis l'interface, l'hôte détient les
 objets réels `confirm` / `exportSnapshot` ; écart d'empreinte ancien
-algorithme contre `canonicalBytes` à fermer côté Amande. La plateforme
+algorithme contre `canonicalBytes` à fermer côté couche interface. La plateforme
 ne produit ni ne vérifie d'empreinte d'aperçu.

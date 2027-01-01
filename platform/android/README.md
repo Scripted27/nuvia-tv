@@ -1,6 +1,6 @@
 # platform:android — fondations Android TV (NUV-NOI-001)
 
-Périmètre Noisette : `platform/android/**`, `app/**`, persistance Android.
+Périmètre couche plateforme : `platform/android/**`, `app/**`, persistance Android.
 Aucune logique graphique, aucun root, aucune API cachée, aucun contournement
 OEM, aucune permission.
 
@@ -39,17 +39,17 @@ OEM, aucune permission.
   exploitable prouvée sur l'appareil.
 
 ## Points d'intégration
-- Amande (interface) : consomme `DiscoveredApp`, `CatalogSnapshot`,
+- couche interface (interface) : consomme `DiscoveredApp`, `CatalogSnapshot`,
   favoris/ordre et `packageChanges()` ; le focus et les composants restent
   au moteur via design:bridge.
-- Lumo (mises à jour) : `InstalledAppInfoProvider` en lecture seule
+- contrats qualité (mises à jour) : `InstalledAppInfoProvider` en lecture seule
   (versionCode Long, versionName, empreintes SHA-256 des certificats de
   signature installés, `canRequestPackageInstalls()` en simple requête).
   Aucune permission ajoutée, aucune installation depuis ce module :
   téléchargement, vérifications, PackageInstaller et consentement système
   restent dans feature:updates ; `REQUEST_INSTALL_PACKAGES` est une
   décision architecte/propriétaire seulement.
-- Intégrateur/architecte (ChatGPT) : câblage Gradle racine et design:bridge
+- Intégrateur/architecte (intégration hôte) : câblage Gradle racine et design:bridge
   sous sa coordination. Le câblage racine essayé dans cette PR a été retiré :
   il cassait la CI core:model (runner sans setup Android dédié, run
   53160668032 en échec contre base 223cc65 verte). À brancher par
@@ -62,9 +62,9 @@ OEM, aucune permission.
 
 ## Intégration (mode intégration, après NUV-NOI-001)
 
-### Adaptateur sans perte DiscoveredApp -> LauncherApp (Amande)
+### Adaptateur sans perte DiscoveredApp -> LauncherApp (couche interface)
 `LauncherApp` (core:model) ne porte que identité + label : un
-`map { it.toLauncherApp() }` perdrait `isTvApp`. L'adaptateur Noisette
+`map { it.toLauncherApp() }` perdrait `isTvApp`. L'adaptateur couche plateforme
 `LauncherCatalogEntry` (platform:android, aucun changement core:model)
 porte le contrat commun **et** `isTvApp`, l'état favori et son rang :
 `discovered.toCatalogEntries(preferences)`, retour exact par
@@ -73,7 +73,7 @@ reste en ordre de découverte. Identité stable = package + activité :
 label/icône/version peuvent changer sans perdre le favori ; une activité
 renommée est une autre identité, jamais fusionnée en silence.
 
-### InstalledAppInfoProvider — usage par Lumo (feature:updates)
+### InstalledAppInfoProvider — usage par contrats qualité (feature:updates)
 Lecture seule, aucune permission, aucune installation depuis ce module :
 ```kotlin
 val provider: InstalledAppInfoProvider = AndroidInstalledAppInfoProvider(context)

@@ -7,7 +7,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
-/** NUV-LUM-007, arbitrage ChatGPT du 2027-01-01 à 23 h 02 CET :
+/** NUV-LUM-007, contrat de sécurité :
  *  instantané immuable, empreinte sur octets définitifs, erreurs
  *  typées et repli sécurisé, aucun contournement. */
 class DiagnosticArbitrationTest {
@@ -88,5 +88,15 @@ class DiagnosticArbitrationTest {
         )
         assertEquals(LogcatAccess.FULL_WITH_PERMISSION, ok.access)
         assertTrue(ok.lines.none { it.contains("10.0.0.9") })
+    }
+    @Test fun ownCollectionFailureIsNotReportedAsEmptySuccess() {
+        val result = LogcatPlanner.collectLogcat(
+            { false }, isSystemApp = false,
+            collectFull = { error("Full access must not be used") },
+            collectOwn = { throw IllegalStateException("private detail") },
+        )
+        assertEquals(LogcatAccess.UNAVAILABLE, result.access)
+        assertEquals(LogcatCollectionError.COLLECTION_FAILED, result.error)
+        assertTrue(result.lines.isEmpty())
     }
 }

@@ -1,13 +1,9 @@
-# Engine baseline (provisional)
+# Référence du moteur
 
-Reference: https://github.com/Scripted27/nuvia-design/pull/3
+Dépôt : [Scripted27/nuvia-design](https://github.com/Scripted27/nuvia-design). Révision épinglée : `3b3a5d87fec397689c902cd1f315e4ba438fda53`.
 
-Observed SHA: `6658ddc4e9749450b86eff78d5a60b2d19d5e6a8`.
+- CI moteur : [53205987287](https://github.com/Scripted27/nuvia-design/actions/runs/53205987287).
+- CI hôte à l'étape moteur : [53210286572](https://github.com/Scripted27/nuvia-tv/actions/runs/53210286572) sur 390ba64.
+- JDK 17, Gradle 9.9.4, SDK 37.1 ; vérifier la configuration exacte dans le workflow.
 
-CI https://github.com/Scripted27/nuvia-design/actions/runs/53145981197 failed at the build/test step; exact cause not established. Standalone CI correction: https://github.com/Scripted27/nuvia-design/pull/4 (merge not assumed).
-
-Declared toolchain: Kotlin 2.5.0, AGP 9.4.1, Gradle 9.9.4, JDK 17, SDK 37.1, minSdk 24. Compatibility remains unverified.
-
-First TV build includes only core:model. With JDK 17 and a verified Gradle installation, run `gradle :core:model:test`. No wrapper has been generated or verified yet.
-
-Before adding the Android host, verify engine build and dependency resolution, pin an approved engine SHA and configure explicit composite dependency substitution. Never resolve a moving branch silently or copy engine source into TV.
+Le build composite substitue les modules du moteur via la frontière design:bridge. Ne jamais substituer une branche mouvante ni copier les sources moteur. Une qualification physique et la distribution restent distinctes de la CI.

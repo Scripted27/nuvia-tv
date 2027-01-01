@@ -1,7 +1,7 @@
-# NUV-NOI-006 — Intégration système / constructeur (Noisette)
+# NUV-NOI-006 — Intégration système / constructeur (couche plateforme)
 
 Base : `f3d7aed` (PR7, NUV-NOI-005), branche empilée
-`feat/noisette-oem-integration`, PR brouillon. Périmètre :
+la branche de plateforme correspondante, PR brouillon. Périmètre :
 `platform/android/**` uniquement. Aucun Gradle racine, aucun contrat
 `core:model`, aucune fusion, aucune dépense, aucune publication, aucun
 contournement. Le module ne déclare **aucune permission**.
@@ -48,8 +48,8 @@ implémentation Android par API publiques uniquement.
    immédiatement, aucun accord n'est mis en cache. Disparition
    dynamique d'un réglage : diff d'inventaire + re-résolution au
    lancement (`Vanished` / `NotOfferable` / `Denied` distincts).
-6. **Inventaire pour Amande** (`OemSettingsInventory`) : données pures,
-   aucun Compose, aucun type Android. Amande affiche les lignes
+6. **Inventaire pour couche interface** (`OemSettingsInventory`) : données pures,
+   aucun Compose, aucun type Android. couche interface affiche les lignes
    `offerable`, renvoie l'`id` opaque, la plateforme lance. Les lignes
    indisponibles/non vérifiées restent dans l'inventaire complet pour
    diagnostic mais sont marquées non offerables : l'UI les omet au lieu
@@ -58,17 +58,17 @@ implémentation Android par API publiques uniquement.
 
 ## Coordination
 
-- **Lumo (ADB, NUV-LUM-004)** : la ligne `diagnostics.extended`
+- **contrats qualité (ADB, NUV-LUM-004)** : la ligne `diagnostics.extended`
   (`ADB_OPTIONAL_EXTERNAL`) est la seule surface ADB de la matrice.
   Ce module ne sonde pas ADB et n'ouvre aucun shell : état `UNKNOWN`
-  ici, Lumo possède la sonde des accords réels, le consentement et la
+  ici, contrats qualité possède la sonde des accords réels, le consentement et la
   révocation. L'absence d'ADB ne bloque jamais l'APK standard.
   `updates.install-request` reste en lecture seule
   (`canRequestPackageInstalls`) ; l'autorisation de déclarer
   `REQUEST_INSTALL_PACKAGES` reste une décision architecte/propriétaire.
-- **Amande** : consomme `OemSettingsInventory` + `diffInventory`,
+- **couche interface** : consomme `OemSettingsInventory` + `diffInventory`,
   aucun appel plateforme direct, aucun Compose dans ce module.
-- **Pistache** : surface vidéo générique inchangée ; ce module ne
+- **moteur UI** : surface vidéo générique inchangée ; ce module ne
   contient aucune logique graphique.
 
 ## Preuves exécutées
@@ -151,7 +151,7 @@ concurrente) : 20 → 43 lignes, domaines applications, matériel,
 stockage, affichage, audio, énergie, périphériques, accessibilité,
 rôles, réglages, notifications, confidentialité. Chaque ligne porte un
 canal distinct de sa classe d'accès : `STANDARD` (APK standard),
-`ADB_ASSISTED` (une seule ligne, `diagnostics.extended`, Lumo) ou
+`ADB_ASSISTED` (une seule ligne, `diagnostics.extended`, contrats qualité) ou
 `OEM_PRIVILEGED` (refusé). Micro, caméra, localisation et accès total
 au stockage sont `policyRefused` : jamais demandables par l'APK
 standard, jamais effectifs.
@@ -181,7 +181,7 @@ RoleManager — lectures seules, rien n'est demandé ni écrit.
 Distinction des états avec historique explicite
 (`classifyPermissionState`) : non déclarée au manifeste =
 `NOT_DECLARED` (cas actuel de `network.state`/`updates.download`,
-zéro permission déclarée par l'app — déclaration = architecte/Lumo),
+zéro permission déclarée par l'app — déclaration = architecte/contrats qualité),
 jamais demandée = `NOT_REQUESTED`, accordée puis retirée =
 `REVOKED`, refusée = `DENIED`. Android seul ne distingue pas
 « jamais demandée » de « révoquée » après coup : l'état précédent
@@ -190,8 +190,8 @@ observé est une entrée explicite, jamais devinée.
 Flux dynamique `observeCapabilityStates()` : relecture périodique,
 émission seulement sur changement réel (octroi, refus, révocation,
 perte), aucun accord mis en cache. Interfaces : `OemCapabilitySnapshot`
-+ diff typé pour Lumo (provisionnement), `capabilityUiRows` données
-pures pour Amande (aucun Compose ici).
++ diff typé pour contrats qualité (provisionnement), `capabilityUiRows` données
+pures pour couche interface (aucun Compose ici).
 
 Plateformes : Android TV / Google TV / AOSP TV / Fire OS restent
 classifiées sur signaux observés (NUV-NOI-006) ; aucune compatibilité

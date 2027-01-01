@@ -1,5 +1,5 @@
 # Plan maître Nuvia TV
-Statut au 2027-01-01 : socle intégré 850a323eac567c91c1e6d11e3cfbb2a984bdb823, CI 53194803684 réussie sur émulateur, validation physique incomplète. Package io.nuvia.tv. Moteur intégré f1311d816b17f75cf6076834f74ef8c013d83534 (PIS-005). Candidat PIS-007 a00b4c9d648988e0e1fa29cc46951eebcbbbcd2e, CI 53201624576 réussie, non intégré. Voir la section de coordination ci-dessous.
+Statut : intégration alpha INT-V34 sur branche dédiée, aucune distribution officielle. Package `io.nuvia.tv`. Le moteur est épinglé à `3b3a5d87fec397689c902cd1f315e4ba438fda53`. Voir [l'état d'assemblage](integration/assembly.md).
 ## Architecture
 Kotlin, Compose, JDK 17 à vérifier contre la toolchain du moteur, Gradle Kotlin DSL, catalogue de versions, StateFlow, DataStore, injection manuelle. Modules : app (composition), core:model (Kotlin pur), platform:android (API système), design:bridge (seul accès engine-core/engine-ui), feature:home, feature:apps, feature:settings. Ne créer des modules supplémentaires que si justifiés. Dépendances orientées vers core:model; aucune dépendance inverse du moteur. SDK min 24 proposé en cohérence avec les démos, à valider. Ne pas figer des versions Gradle/AGP non résolues.
 ## Lots et propriétaires (rôles à attribuer)
@@ -28,9 +28,11 @@ Chaque PR indique SHA base et moteur, fichiers, contrats, commandes exécutées,
 ## Définition de terminé
 Build reproductible, tests verts réellement exécutés, parcours TV prouvés, aucune dépendance historique, revue de frontière, aucune régression connue non documentée. Pas de fusion automatique.
 
-## Coordination V3.4 — décisions et portes de validation
-- Pistache : PIS-007 PR design #11 corrige le scope Compose et teste l'annulation partagée. Qualification moteur candidate ; pas de refcount sans arbitrage. Intégrateur : épingler le SHA et vérifier le build hôte.
-- Amande : AMA-005 PR TV #18 non intégrée, branche divergente (4 commits devant, 1 derrière). AMA-006 : traiter restauration de focus hors rangée et KeyUp perdu dans RenderProfileTile, puis preuves instrumentées. Revue 6586107257.
-- Noisette : NOI-012 intégré au socle ; 13 scénarios physiques en attente. Lumo : LUM-007 déclaré en cours, unification LogcatPolicy, ExportPreview, ConsentPolicy ; refus package inconnu, taille UTF-8 filtrée, consentement couvrant opération, permission effective. Vérifier les appels réels et tests négatifs.
-- Imad autorise A2/B2 si clé A irrécupérable ; Noisette/Lumo déclarent cette condition satisfaite. Relever données A avant remplacement, documenter pertes, signer A2/B2 avec même clé de validation distincte de production, B2 versionCode supérieur, vérifier SHA256 APK et certificat complet, taille, source et CI. A2 vers B2 ne prouve pas A vers B. Pas de reset MiBox, de clé privée dans Git/chat/logs, ni de publication officielle.
-- Intégrateur : branche integration/architect-v34, revue et qualification moteur puis intégration AMA après corrections, CI et preuves. Aucun merge final ni modification main. Les mesures SwiftShader ne prouvent pas les performances physiques.
+## Intégration et portes de validation
+
+- Étapes moteur, politiques diagnostics/provisionnement, raccordement Android et interface : sources candidates reprises sur la branche INT-V34. Vérification CI sur la tête courante requise.
+- Composition hôte : raccordement opérationnel des diagnostics, stockage du consentement, export sur geste et preuve de révocation restent à qualifier. Les mises à jour restent indisponibles sans canal vérifié.
+- CI Android complète, tests par module et instrumentation TV exigés. Les mesures d'émulateur SwiftShader ne constituent pas une preuve de performance physique.
+- Un seul produit intégré signé avec une clé durable de validation distincte de production. Aucun APK intermédiaire à installer. Vérifier SHA source, CI, artefact, SHA-256 APK final, certificat, taille, package, versions et permissions.
+- Qualifier les 13 scénarios physiques seulement après levée explicite de la porte technique. La continuité de mise à jour sera testée sur une version suivante de même certificat et versionCode supérieur. L'ancienne signature incompatible ne peut pas être présentée comme une continuité historique.
+- Aucune réinitialisation de matériel, aucune clé privée dans Git ou les journaux, aucune publication ni fusion finale sans décision du propriétaire.

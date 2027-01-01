@@ -1,6 +1,6 @@
 # NUV-LUM-004 — Étude et préparation du provisionnement ADB
 
-Muse : Lumo. Base proposée : foundation/muses-bootstrap 223cc65.
+Base proposée : socle initial 223cc65.
 Branche proposée : feature/adb-provisioning-study. Périmètre :
 docs/evidence/**, feature/provisioning/** en contrats seulement.
 Aucune fusion, aucune dépense, aucun root, aucun shell distant
@@ -15,7 +15,7 @@ mesure inventée.
   et réversible, qu'il faut vérifier les droits réels et non le seul
   réglage ADB_ENABLED, sans root, API cachée ni shell permanent, et
   qu'aucune permission privilégiée nouvelle n'est approuvée par
-  l'ADR. Le handoff attribue ce lot à Lumo, en conception seulement,
+  l'ADR. Le handoff attribue ce lot à contrats qualité, en conception seulement,
   dépôt provisionneur séparé différé.
 
 ## Principe
@@ -79,7 +79,7 @@ pour chaque ligne.
   lanceur. Repli : API publiques et focus D-pad.
 - QUERY_ALL_PACKAGES : seulement si la visibilité ciblée est
   prouvée insuffisante sur un appareil donné ; par défaut écartée.
-  Repli : visibilité ciblée du catalogue Noisette.
+  Repli : visibilité ciblée du catalogue couche plateforme.
 
 Aucune de ces permissions n'est requise par le cœur : le contrat
 l'interdit par construction, et un test le vérifie.
@@ -110,9 +110,9 @@ tranchera après câblage du module par l'architecte.
 
 ## Coordination
 
-- Noisette, plateforme : vérifications réelles de droits et AppOps,
+- couche plateforme, plateforme : vérifications réelles de droits et AppOps,
   écrans système résolus par intent, preuves par appareil.
-- Amande, interface : parcours de consentement D-pad, refus aussi
+- couche interface, interface : parcours de consentement D-pad, refus aussi
   visible que l'accord, état du mode et révocation dans les
   réglages.
 - Architecte : include(":feature:provisioning") au Gradle racine,

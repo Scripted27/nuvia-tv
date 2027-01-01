@@ -115,17 +115,17 @@ désinstallation de contournement, aucune modification du HOME.
 
 ## Lot D — coordination
 
-- Lumo (diagnostics/autorisations) : `capabilitySnapshot` et
+- contrats qualité (diagnostics/autorisations) : `capabilitySnapshot` et
   `authorizationChanges` portent les transitions refus/révocation/
   perte distinguées ; `verifySensitive` re-sonde à l'usage ; états
   API-gatés `UNAVAILABLE` à ne pas confondre avec un refus dans les
   diagnostics ; APK B et continuité de signature restent sa porte.
-- Amande (interface) : `uiRows` et snapshots orchestrateur inchangés
+- couche interface (interface) : `uiRows` et snapshots orchestrateur inchangés
   de forme ; disparition de source = marque par id TvInput réel
   (`disconnectedSourceIds`, `applyDisconnectedSourceMarks`),
   restauration du focus sur l'identité stable ; `onSourceReconnected`
   pour relancer la prévisualisation du même id seulement.
-- Pistache (moteur premium) : `effectiveIds` frais seulement, aucun
+- moteur UI (moteur premium) : `effectiveIds` frais seulement, aucun
   re-sondage au rendu ; profils matériels de la matrice de
   compatibilité (NOI-008) inchangés ; mesures moteur à prendre avec
   les protocoles du lot C sur l'APK graphique assemblé.

@@ -1,10 +1,10 @@
 # NUV-AMA-001 — inventaire moteur et API manquantes
 
-Base : `foundation/muses-bootstrap`
+Base : `socle initial`
 `223cc65b8a88034df186dcdcb8e0f970b7bccc58` (PR #1, non fusionnée).
 Référence moteur provisoire (arbitrage architecte du 2027-01-01,
 PIS-001/002 acceptées, non fusionnées) : `Scripted27/nuvia-design`
-PR #6 `pistache/nuv-pis-002-tv-components`, tête
+PR #6 du moteur, tête
 `2bede668141ec60b204be9ec3e0e7319e6576ea2`, base PR #5
 `b92ed7b961b46907e0c8f366682044d6b9783900`. CI tête exacte : run
 `53162009079` (`engine-core`) `completed success` — ce workflow compile
@@ -65,27 +65,27 @@ réelles du moteur ; aucun contrat de bridge n'a été inventé ici.
    `EngineSelectionSetting` non branchés : aucun réglage curseur/booléen/
    choix propre au client n'existe encore dans settings (la
    personnalisation est le panneau moteur, la mise à jour est l'état de
-   Lumo). En inventer un créerait une capacité fictive. À brancher dès
+   contrats qualité). En inventer un créerait une capacité fictive. À brancher dès
    qu'un vrai réglage client existe. Noté au passage :
    `EngineSelectionSetting` transmet les mêmes `focusTokens` à toutes
    ses options, donc `requestInitialFocus` y demanderait le focus pour
    chaque option.
 5. Dialogue générique moteur : non livré (PIS-003 en cours). Aucun
    dialogue local créé en attendant ; les confirmations éventuelles
-   (installation mise à jour) restent au système/Lumo.
+   (installation mise à jour) restent au système/contrats qualité.
 6. Barre d'onglets `EngineTabBar` disponible mais non branchée ici :
    la composition des onglets appartient à l'hôte (`app/**`, hors
    périmètre), mémoire de position via `TabViewportMemory` côté hôte.
 7. Icônes/bannières d'applications : fournies par la plateforme via
    `appArtwork`, aucun chargeur inventé.
-8. Persistance favoris/thème : contrats métier Noisette, écrans sans
-   état durable. Écran de mise à jour Lumo : seul l'état visuel
+8. Persistance favoris/thème : contrats métier couche plateforme, écrans sans
+   état durable. Écran de mise à jour contrats qualité : seul l'état visuel
    `UpdateUiState` est intégré, aucune logique réseau/téléchargement/
    installation dans settings.
 
-## Écart de dépendance plateforme (à arbitrer architecte/Noisette)
+## Écart de dépendance plateforme (à arbitrer architecte/couche plateforme)
 
-L'adaptateur Noisette `LauncherCatalogEntry(app, isTvApp, isFavourite,
+L'adaptateur couche plateforme `LauncherCatalogEntry(app, isTvApp, isFavourite,
 favouriteRank)` et `List<DiscoveredApp>.toCatalogEntries(preferences)`
 vivent dans `platform:android` (PR #4). Les modules `feature:*` ne
 doivent pas dépendre de `platform:android` (dépendances orientées vers
@@ -110,8 +110,8 @@ dans `core:model` (son périmètre), pas dans `platform:android`.
   `settings.gradle.kts`.
 - Fournir `:design:bridge` épinglant la référence provisoire PR #6
   `2bede668141ec60b204be9ec3e0e7319e6576ea2` (ou son successeur arbitré).
-- Brancher catalogue/lancement/favoris (Noisette) via la projection
-  ci-dessus, hôte `app/**`, état mise à jour (Lumo).
+- Brancher catalogue/lancement/favoris (couche plateforme) via la projection
+  ci-dessus, hôte `app/**`, état mise à jour (contrats qualité).
 - Ajouter un job CI compilant les trois modules : le workflow actuel ne
   compile que `:core:model`, la CI de cette PR ne prouve donc pas Compose.
 
@@ -158,19 +158,19 @@ dans `core:model` (son périmètre), pas dans `platform:android`.
 
 ## Alignement NUV-AMA-003 (arbitrages 2027-01-01 19:30 CET)
 
-- Référence plateforme canonique Noisette PR #7, prolongée PR #10
+- Référence plateforme canonique couche plateforme PR #7, prolongée PR #10
   `f5706418120ded3a1db3d4e62c52275ebaf99a30` ; PR #9 réserve
   comparative sans fusion. Session Live alignée par projection hôte
   (événements/restrictions/refus typés, raisons fermées), sélecteur
   `LiveSourceUi` libellé/type fin, sélection intention seule.
-- Diagnostics/provisionnement alignés contrats Lumo PR #5/#6 :
+- Diagnostics/provisionnement alignés contrats contrats qualité PR #5/#6 :
   aperçu exact confirmé avant export explicite, consentement borné
   et révocable, retour au classique. Réglages OEM projetés avec
   qualité spécifique/repli générique et libellés honnêtes.
 - Focus Live corrigé : requesters stables par id, initial jamais
   réarmé par la liste, booléen `requestFocus()` respecté,
   Visible -> Hidden émet la restauration, id/index focalisés remontés.
-- `EngineMediaFrame` : API réelle Pistache seulement quand
+- `EngineMediaFrame` : API réelle moteur UI seulement quand
   stabilisée/épinglée ; slot hôte conservé, aucun cadre concurrent.
   CI intégrée 53176600784 : Home/Apps/Settings seulement, ni ces
   modifications ni Live.
@@ -198,16 +198,16 @@ dans `core:model` (son périmètre), pas dans `platform:android`.
 
 - Base intégration `cc29412d58612d690f061dae666b95aa470adabf`
   (AMA-004 intégré, 339/339, APK 14,69 Mo selon l'architecte).
-- Pistache (moteur) : aucun composant dupliqué ; focus/surfaces/
+- moteur UI (moteur) : aucun composant dupliqué ; focus/surfaces/
   matériaux consommés tels quels. Demandes restantes côté moteur :
   `FocusRequester` externe et callback Menu/appui long sur
   `EngineCard`, restauration intégrée d'`EngineAnimatedVisibility`,
   profil résolu par `EngineTheme`.
-- Noisette (plateforme) : focus remonté à l'hôte sans clic ni
+- couche plateforme (plateforme) : focus remonté à l'hôte sans clic ni
   lancement (id/index favoris et Live), restauration après
   suppression/réorganisation/retour d'application portée côté
   feature, session et catalogue inchangés côté plateforme.
-- Lumo (qualité) : états indisponibles/erreurs et descriptions
+- contrats qualité (qualité) : états indisponibles/erreurs et descriptions
   TalkBack uniques vérifiables en instrumenté ; diagnostics et
   provisionnement inchangés, aucun envoi automatique.
 - Architecte : câblage Gradle, CI complète et assemblage final.

@@ -5,7 +5,7 @@ package io.nuvia.tv.diagnostics
  * Kotlin pur, aucune dépendance Android : la couche plateforme
  * (collecte réelle, SAF, FileProvider, Logcat) consomme ces contrats,
  * jamais l'inverse. Voir docs/adr/adaptive-devices.md et
- * docs/integration/adaptive-muse-handoff.md sur la branche
+ * docs/integration/adaptive-integration.md sur la branche
  * architecture/adaptive-device-capabilities.
  *
  * Invariants de confidentialité, non négociables :

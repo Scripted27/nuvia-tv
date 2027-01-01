@@ -121,7 +121,10 @@ object LogcatPlanner {
         collectFull: () -> List<String>, collectOwn: () -> List<String>,
     ): LogcatCollection {
         fun own(error: LogcatCollectionError?): LogcatCollection {
-            val lines = try { collectOwn() } catch (e: Exception) { emptyList() }
+            val lines = try { collectOwn() } catch (e: Exception) {
+                return LogcatCollection(emptyList(), LogcatAccess.UNAVAILABLE,
+                    LogcatCollectionError.COLLECTION_FAILED)
+            }
             val (kept, _) = LogcatPolicy(maxLines = 1000).truncate(
                 lines.map(DiagnosticRedactor::redactText))
             return LogcatCollection(kept, LogcatAccess.OWN_PROCESS, error)

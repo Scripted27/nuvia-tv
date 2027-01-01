@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * NUV-LUM-007, INT-V34 step 03: real Android logcat provider behind the
- * diagnostics contract owned by Lumo ([LogcatPlanner]).
+ * diagnostics contract defined by the diagnostics module ([LogcatPlanner]).
  *
  * READ_LOGS is verified effectively with [Context.checkSelfPermission] on
  * every collection, before and after a full collection. The result is never
