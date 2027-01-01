@@ -282,7 +282,7 @@ object PermissionInventory {
             justification = "Catalogue complet seulement si la visibilité ciblée s'avère insuffisante sur un appareil donné, à prouver.",
             risk = "Inventaire complet des applications : justification Play et vie privée, par défaut écartée au profit de la visibilité ciblée.",
             revocation = "Retrait du manifeste, pas un accord runtime.",
-            classicFallback = "Visibilité ciblée MAIN et LEANBACK_LAUNCHER, catalogue Noisette.",
+            classicFallback = "Visibilité ciblée MAIN et LEANBACK_LAUNCHER, catalogue Android.",
         ),
     )
 
@@ -365,9 +365,9 @@ fun ConsentPolicy.evaluateBound(
 
 
 /**
- * Contrat de stockage du consentement, propriété Lumo. Noisette
+ * Contrat de stockage du consentement, propriété Diagnostics. Android
  * fournit l'implémentation Android/DataStore derrière ce contrat,
- * Amande l'interface de gestion et de révocation, ChatGPT la
+ * UI l'interface de gestion et de révocation, intégration la
  * composition. Aucun secret dans l'enregistrement stocké.
  */
 data class StoredConsent(

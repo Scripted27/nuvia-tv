@@ -6,6 +6,19 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class DiagnosticContractsTest {
+    @Test fun compressedAddressesAreRemovedFromFreeText() {
+        for (address in listOf("2001:db8::1", "::1", "fe80::a%wlan0", "2001:db8:0:1::42")) {
+            assertEquals("peer " + DiagnosticRedactor.MASK, DiagnosticRedactor.redactText("peer " + address))
+        }
+    }
+
+    @Test fun sensitiveFieldsWithSpacesAreRemovedBeforePreview() {
+        val value = DiagnosticRedactor.redactText("wifi SSID=Private Network\nserial: X-123")
+        assertFalse(value.contains("Private"))
+        assertFalse(value.contains("Network"))
+        assertFalse(value.contains("X-123"))
+    }
+
 
     private fun event(message: String, attributes: Map<String, String> = emptyMap()) =
         DiagnosticEvent(1_000L, DiagnosticLevel.WARN, DiagnosticCategory.CATALOG, "catalog.test", message, attributes)

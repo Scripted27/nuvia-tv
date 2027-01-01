@@ -98,6 +98,10 @@ object DiagnosticRedactor {
 
     private val EMAIL = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}""")
     private val IPV4 = Regex("""\b(?:\d{1,3}\.){3}\d{1,3}\b""")
+    private val COMPRESSED_IPV6 = Regex("""(?i)(?<![0-9a-f:])(?:[0-9a-f]{1,4}:)*[0-9a-f]{0,4}::(?:[0-9a-f]{1,4}:)*[0-9a-f]{0,4}(?:%[\w.-]+)?""")
+    private val SENSITIVE_FIELD = Regex(
+        """(?i)\b(""" + SENSITIVE_KEYS.joinToString("|") + """)\b["']?\s*[:=][^\r\n]*"""
+    )
     private val IPV6 = Regex("""\b(?:[0-9A-Fa-f]{1,4}:){2,7}[0-9A-Fa-f]{1,4}\b""")
     private val MAC = Regex("""\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b""")
     private val LONG_HEX = Regex("""\b[0-9a-fA-F]{32,}\b""")
@@ -106,12 +110,13 @@ object DiagnosticRedactor {
     private val URL_QUERY = Regex("""(https?://[^\s?]+)\?[^\s]*""")
 
     fun redactText(text: String): String {
-        var out = text
+        var out = SENSITIVE_FIELD.replace(text) { it.groupValues[1] + "=" + MASK }
         out = BEARER.replace(out) { "${it.groupValues[1]} $MASK" }
         out = EMAIL.replace(out, MASK)
+        out = IPV4.replace(out, MASK)
+        out = COMPRESSED_IPV6.replace(out, MASK)
         out = MAC.replace(out, MASK)
         out = IPV6.replace(out, MASK)
-        out = IPV4.replace(out, MASK)
         out = PERSONAL_PATH.replace(out, MASK)
         out = URL_QUERY.replace(out) { it.groupValues[1] }
         out = LONG_HEX.replace(out, MASK)

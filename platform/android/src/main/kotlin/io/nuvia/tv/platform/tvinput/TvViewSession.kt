@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 /**
  * Passthrough TvView prototype (NUV-NOI-005, completed NUV-NOI-006,
  * hardened NUV-NOI-011 lot B).
- * The host (Amande UI in the generic Pistache video slot) attaches
+ * The host (UI UI in the generic Design video slot) attaches
  * [view]; this class owns only the TIF session lifecycle. Typed refusals
  * and the lifecycle [StateFlow] live in the pure [TvViewStateMachine].
  * No HDCP/DRM/CAS bypass: protected reasons surface as

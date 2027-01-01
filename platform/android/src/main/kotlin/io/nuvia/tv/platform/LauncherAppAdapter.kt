@@ -22,8 +22,8 @@ data class LauncherPreferences(
  * by a bare `map { it.toLauncherApp() }`, so consumers that need it use
  * this entry: [app] is the common contract, [isTvApp] is preserved beside
  * it, and [toDiscoveredApp] round-trips exactly. Favourite state is joined
- * here too, keyed by the stable package+activity identity, so Amande's UI
- * never re-derives it and Noisette never duplicates UI logic.
+ * here too, keyed by the stable package+activity identity, so UI's UI
+ * never re-derives it and Android never duplicates UI logic.
  */
 data class LauncherCatalogEntry(
     val app: LauncherApp,

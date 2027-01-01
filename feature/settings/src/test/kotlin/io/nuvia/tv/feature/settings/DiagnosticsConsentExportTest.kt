@@ -25,7 +25,7 @@ class DiagnosticsConsentExportTest {
             includedSections = listOf("appareil anonymisé"),
             previewLines = lines,
             previewGenerationId = generation,
-            // Projection hôte simulée : empreinte canonique Lumo,
+            // Projection hôte simulée : empreinte canonique Diagnostics,
             // jamais recalculée par l'interface.
             totalBytes = lines.sumOf {
                 it.toByteArray(Charsets.UTF_8).size + 1
@@ -367,7 +367,7 @@ class DiagnosticsConsentExportTest {
                 nowMillis,
             ),
         )
-        // Rejets Lumo projetés tels quels, noms exacts du contrat.
+        // Rejets Diagnostics projetés tels quels, noms exacts du contrat.
         assertEquals(
             DiagnosticsExportRejection.PREVIEW_CHANGED_AFTER_CONSENT,
             diagnosticsExportRejectionFromContractName(
@@ -380,7 +380,7 @@ class DiagnosticsConsentExportTest {
                 "EXPORT_DIFFERS_FROM_PREVIEW",
             ),
         )
-        // Requête hôte : champs ConfirmedPreview Lumo + nom demandé.
+        // Requête hôte : champs ConfirmedPreview Diagnostics + nom demandé.
         val confirmed = confirmDiagnosticsPreview(ready())
         val request = confirmArmedDiagnosticsExport(
             confirmed,
@@ -399,7 +399,7 @@ class DiagnosticsConsentExportTest {
     }
 
     @Test fun collectionErrorsProjectedWithExactContractNames() {
-        // Erreurs typées Noisette PR21, noms exacts, libellés fermés.
+        // Erreurs typées Android PR21, noms exacts, libellés fermés.
         DiagnosticsCollectionError.entries.forEach { error ->
             assertEquals(
                 error,

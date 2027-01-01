@@ -17,7 +17,7 @@ import kotlinx.coroutines.runBlocking
 
 /**
  * NUV-LUM-007, INT-V34 step 03: Android/DataStore implementation of the
- * consent storage contract owned by Lumo ([ConsentStore]). Validity rules
+ * consent storage contract owned by Diagnostics ([ConsentStore]). Validity rules
  * (device, operation, scope, 30-day bound, revocation) stay in the
  * provisioning contract; this class only persists and reloads faithfully.
  *

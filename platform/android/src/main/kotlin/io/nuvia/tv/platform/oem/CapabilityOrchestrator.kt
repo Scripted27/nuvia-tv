@@ -33,10 +33,10 @@ import kotlinx.coroutines.flow.asStateFlow
  *   the snapshot is FRESH. Sensitive actions must re-verify at
  *   use time via [CapabilityOrchestrator.verifySensitive].
  *
- * Snapshots are stable for Amande: states sorted by id, immutable
+ * Snapshots are stable for UI: states sorted by id, immutable
  * copies, monotonic sequence. Authorization changes (everything
- * that is not a NONE row) are exposed separately for Lumo.
- * Pistache consumes [CapabilityOrchestrationSnapshot.effectiveIds]
+ * that is not a NONE row) are exposed separately for Diagnostics.
+ * Design consumes [CapabilityOrchestrationSnapshot.effectiveIds]
  * only; rendering never re-probes.
  */
 enum class CapabilityTrigger {
@@ -98,9 +98,9 @@ data class CapabilityOrchestrationSnapshot(
             capabilityId in usableEffectiveIds &&
             states.firstOrNull { it.capability.id == capabilityId }
                 ?.capability?.access != OemAccessClass.NONE
-    /** Stable presentation rows for Amande (sorted, no Android types). */
+    /** Stable presentation rows for UI (sorted, no Android types). */
     val uiRows: List<OemCapabilityUiRow> get() = capabilityUiRows(states)
-    /** Grant/refusal/revocation changes for Lumo provisioning. */
+    /** Grant/refusal/revocation changes for Diagnostics provisioning. */
     val authorizationChanges: List<OemCapabilityChange>
         get() {
             val byId = states.associateBy { it.capability.id }

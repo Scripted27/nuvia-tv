@@ -158,7 +158,7 @@ class OemIntegrationTest {
             reg.bestOfferable(exact)[SettingsKind.SOUND]?.candidate?.id)
     }
 
-    // --- Inventory for Amande + dynamic disappearance ---
+    // --- Inventory for UI + dynamic disappearance ---
 
     @Test fun inventoryOfferableKindsAndDiff() {
         val reg = registry()
@@ -218,10 +218,10 @@ class OemIntegrationTest {
             .filter { it.access == OemAccessClass.PRIVILEGED_REFUSED }
             .forEach { assertFalse(it.requestableByStandardApk, it.id) }
         oemCapabilityMatrix.forEach { assertTrue(it.fallback.isNotBlank(), it.id) }
-        // ADB row exists and is owned by Lumo coordination.
+        // ADB row exists and is owned by Diagnostics coordination.
         val adb = oemCapabilityMatrix.first {
             it.access == OemAccessClass.ADB_OPTIONAL_EXTERNAL }
-        assertTrue(adb.owner.contains("Lumo"))
+        assertTrue(adb.owner.contains("Provisioning"))
         assertFalse(adb.requestableByStandardApk)
     }
 

@@ -9,7 +9,7 @@ import io.nuvia.tv.provisioning.evaluateBound
 import io.nuvia.tv.provisioning.evaluateStored
 
 /** NUV-LUM-006: operational provisioning contracts. No concurrent mechanism
- *  to Noisette NUV-NOI-007: detection, capability and permission checks are
+ *  to Android NUV-NOI-007: detection, capability and permission checks are
  *  consumed from the platform layer; this file only models consent,
  *  operations, refusals, interruptions, revocations and the report.
  *  Nuvia works fully without ADB. */
@@ -238,7 +238,7 @@ object ProvisioningFlow {
 
 /**
  * Signal de révocation partagé entre l'interface de gestion
- * (Amande), le stockage (Noisette) et les opérations en cours :
+ * (UI), le stockage (Android) et les opérations en cours :
  * révocation idempotente, visible immédiatement par les autres
  * fils, sans prétendre défaire une opération déjà terminée.
  */

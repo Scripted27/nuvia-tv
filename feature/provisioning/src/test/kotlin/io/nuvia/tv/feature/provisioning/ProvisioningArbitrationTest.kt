@@ -15,7 +15,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** NUV-LUM-007, arbitrage ChatGPT du 2027-01-01 à 23 h 02 CET :
+/** NUV-LUM-007, contrat de sécurité :
  *  stockage du consentement, refus absent corrompu illisible,
  *  révocation en cours sans annulation rétroactive. */
 class ProvisioningArbitrationTest {

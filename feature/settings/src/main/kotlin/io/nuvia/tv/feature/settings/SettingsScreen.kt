@@ -78,7 +78,7 @@ import kotlinx.coroutines.launch
  * slider/switch/sélection du moteur ne sont pas branchés ici : aucun
  * réglage booléen/choix/curseur propre au client n'existe encore dans
  * cet écran, et en inventer un créerait une capacité fictive. La section
- * mise à jour est l'intégration visuelle de l'état fourni par Lumo,
+ * mise à jour est l'intégration visuelle de l'état fourni par Diagnostics,
  * sans logique réseau.
  *
  * NUV-AMA-003 : rubriques Live et constructeur seulement si les
@@ -117,11 +117,11 @@ fun SettingsScreen(
     onConfirmDiagnosticsPreview: () -> Unit = {},
     /**
      * Révocation : point unique hôte `revokeAndClear(signal)`
-     * (Noisette PR21) — `onRevokeAdb` et
+     * (Android PR21) — `onRevokeAdb` et
      * `onDiagnosticsConsentScopeChange` signalent avant effacement,
      * l'interface n'efface rien elle-même.
      * Périmètres de consentement projetés par l'hôte (politique
-     * métier Lumo non intégrée au socle) et requête d'export liée
+     * métier Diagnostics non intégrée au socle) et requête d'export liée
      * à l'aperçu validé (NUV-AMA-006, arbitrage LUM-007).
      * Vides/null = consentement absent ou exporteur lié absent :
      * export refusé, aucun repli permissif, aucun périmètre
@@ -559,7 +559,7 @@ private fun SettingsEntries(
     }
 }
 
-/** Intégration visuelle de l'écran de mise à jour (état fourni par Lumo). */
+/** Intégration visuelle de l'écran de mise à jour (état fourni par Diagnostics). */
 @Composable
 fun UpdateSection(
     tokens: DesignTokens,
@@ -717,7 +717,7 @@ fun UpdateSection(
 }
 
 /**
- * Préparation et partage des diagnostics (NUV-AMA-003, états Lumo).
+ * Préparation et partage des diagnostics (NUV-AMA-003, états Diagnostics).
  * Aperçu expurgé avant partage, partage seulement sur action
  * explicite, aucun envoi automatique, aucun secret affiché.
  */

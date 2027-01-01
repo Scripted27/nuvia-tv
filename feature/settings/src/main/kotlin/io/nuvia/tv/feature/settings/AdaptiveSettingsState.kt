@@ -5,12 +5,12 @@ import io.nuvia.tv.model.DeviceCapabilities
 import io.nuvia.tv.model.SettingsKind
 
 /**
- * Réglages adaptatifs (NUV-AMA-003, alignés PR #7/#10 Noisette et
- * contrats Lumo PR #5 diagnostics / PR #6 provisionnement) :
+ * Réglages adaptatifs (NUV-AMA-003, alignés PR #7/#10 Android et
+ * contrats Diagnostics PR #5 diagnostics / PR #6 provisionnement) :
  * rubriques constructeur, Live, diagnostics et intégration avancée
  * uniquement si les capacités réelles les déclarent. Absence totale
  * sinon, aucune capacité inventée, aucun type plateforme importé :
- * l'hôte projette inventaire OEM et contrats Lumo vers ces états.
+ * l'hôte projette inventaire OEM et contrats Diagnostics vers ces états.
  */
 
 /** Qualité d'une entrée réglages projetée par l'hôte (sélection OEM). */
@@ -243,7 +243,7 @@ fun restoreAdaptiveSettingsFocusIndex(
 }
 
 /**
- * Aperçu diagnostics projeté par l'hôte depuis le contrat Lumo
+ * Aperçu diagnostics projeté par l'hôte depuis le contrat Diagnostics
  * (ExportPreview, PR #5) : contenu exact déjà anonymisé, sections
  * incluses et exclues par conception toujours explicites.
  */
@@ -264,10 +264,10 @@ class DiagnosticsPreviewUi(
     /** Lignes d'aperçu déjà expurgées par le fournisseur. */
     previewLines: List<String> = emptyList(),
     val previewGenerationId: Long = 0,
-    /** `ExportPreview.totalBytes` Lumo, projeté par l'hôte. */
+    /** `ExportPreview.totalBytes` Diagnostics, projeté par l'hôte. */
     val totalBytes: Int = 0,
     /**
-     * Empreinte canonique `ExportPreview.fingerprint()` Lumo
+     * Empreinte canonique `ExportPreview.fingerprint()` Diagnostics
      * (référence diagnostics 23f2c4f), projetée par l'hôte.
      * L'interface ne la recalcule jamais : absente ou mal formée =
      * refus. Elle ne constitue jamais une autorisation autonome.
@@ -340,7 +340,7 @@ class DiagnosticsPreviewUi(
     }
 }
 
-/** Méthode d'export explicite (contrat Lumo) : destination choisie par l'utilisateur. */
+/** Méthode d'export explicite (contrat Diagnostics) : destination choisie par l'utilisateur. */
 enum class DiagnosticsExportMethod {
     SAF_CREATE_DOCUMENT,
     FILE_PROVIDER_SHARE,
@@ -354,7 +354,7 @@ enum class DiagnosticsErrorReason {
 }
 
 /**
- * Erreurs typées de collecte projetées par l'hôte (Noisette PR21
+ * Erreurs typées de collecte projetées par l'hôte (Android PR21
  * d197cea) : noms exacts du contrat plateforme, libellés fermés,
  * aucune information sensible. La vérification de permission et
  * le repli sécurisé restent à la plateforme.
@@ -446,7 +446,7 @@ fun diagnosticsErrorLabel(reason: DiagnosticsErrorReason): String = when (reason
 }
 
 /**
- * Interface diagnostics alignée sur le contrat Lumo PR #5 :
+ * Interface diagnostics alignée sur le contrat Diagnostics PR #5 :
  * préparation locale, aperçu exact anonymisé, confirmation de
  * l'aperçu, puis export seulement sur geste explicite. Aucun envoi
  * automatique, aucun identifiant/secret affiché ni journalisé ici.
@@ -586,7 +586,7 @@ fun adbUnavailableLabel(reason: AdbUnavailableReason): String = when (reason) {
 
 /**
  * Interface d'intégration avancée alignée sur le contrat de
- * provisionnement Lumo PR #6 : mode classique par défaut complet,
+ * provisionnement Diagnostics PR #6 : mode classique par défaut complet,
  * provisionnement externe facultatif, consenti, borné en périmètre
  * et en durée, révocable, retour au classique toujours possible.
  * Aucun code d'appairage ni secret affiché, aucun ADB direct ici ;
@@ -761,12 +761,12 @@ fun resolveInstallConfirmation(
 
 /**
  * Identité immuable de l'aperçu confirmé, projetée par l'hôte
- * depuis le contrat métier Lumo (diagnostics 23f2c4f,
+ * depuis le contrat métier Diagnostics (diagnostics 23f2c4f,
  * provisionnement d87d713) : génération, empreinte canonique,
  * `totalBytes` et nombre de lignes. L'instantané canonique, son
  * empreinte, la confirmation métier et l'autorisation appartiennent
- * à Lumo ; l'hôte conserve les objets métier et projette cette
- * identité ; Amande affiche, arme et recueille la confirmation
+ * à Diagnostics ; l'hôte conserve les objets métier et projette cette
+ * identité ; UI affiche, arme et recueille la confirmation
  * explicite. Aucun calcul d'empreinte, aucune reconstruction de
  * `ConfirmedPreview`, aucun contenu conservé ni journalisé ici.
  */
@@ -816,7 +816,7 @@ fun DiagnosticsPreviewUi.snapshot(): DiagnosticsExportSnapshot? =
  * État fermé d'un consentement projeté par l'hôte (arbitrage
  * LUM-007) : absent, corrompu, expiré, révoqué ou illisible
  * conduisent tous au refus côté présentation. La validité métier
- * reste à Lumo, le stockage à Noisette ; l'interface présente,
+ * reste à Diagnostics, le stockage à Android ; l'interface présente,
  * recueille le geste et refuse tout état non explicitement consenti.
  */
 enum class DiagnosticsConsentStatus {
@@ -845,7 +845,7 @@ const val CONSENT_MAX_DURATION_MILLIS: Long =
 
 /**
  * Périmètre de consentement projeté par l'hôte depuis la politique
- * métier (ConsentPolicy Lumo) : l'interface présente et recueille
+ * métier (ConsentPolicy Diagnostics) : l'interface présente et recueille
  * le geste, elle ne décide ni des périmètres ni de leur effet.
  * [status] fait foi ; [granted] n'est qu'un raccourci de projection
  * et ne suffit jamais si le statut ou les bornes disent le contraire.
@@ -875,7 +875,7 @@ data class DiagnosticsConsentScopeUi(
  * explicitement consenti, bornes présentes et cohérentes, durée
  * au plus 30 jours, pas encore expiré. Toute incohérence
  * (corrompu/illisible projeté, bornes absentes ou inversées,
- * durée excessive) = refus, sans dupliquer la politique Lumo.
+ * durée excessive) = refus, sans dupliquer la politique Diagnostics.
  */
 fun DiagnosticsConsentScopeUi.isValidAt(nowMillis: Long): Boolean {
     if (status != DiagnosticsConsentStatus.GRANTED || !granted) return false
@@ -918,12 +918,12 @@ fun diagnosticsConsentComplete(
 data class DiagnosticsExportRequest(
     val method: DiagnosticsExportMethod,
     val snapshot: DiagnosticsExportSnapshot,
-    /** Nom demandé, assaini et décidé par `ExportPolicy` Lumo. */
+    /** Nom demandé, assaini et décidé par `ExportPolicy` Diagnostics. */
     val requestedFileName: String = "nuvia-diagnostics",
 ) {
     val previewGenerationId: Long get() = snapshot.previewGenerationId
     val previewFingerprint: String get() = snapshot.fingerprint
-    /** Champs exacts de `ConfirmedPreview` Lumo, pour l'hôte. */
+    /** Champs exacts de `ConfirmedPreview` Diagnostics, pour l'hôte. */
     val confirmedTotalBytes: Int get() = snapshot.totalBytes
     val confirmedLineCount: Int get() = snapshot.lineCount
 }

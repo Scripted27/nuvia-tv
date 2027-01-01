@@ -3,9 +3,9 @@ package io.nuvia.tv.platform.oem
 import io.nuvia.tv.model.SettingsKind
 
 /**
- * NUV-NOI-006 — settings inventory handed to Amande (interface).
+ * NUV-NOI-006 — settings inventory handed to UI (interface).
  *
- * Pure data, no Compose, no Android types: Amande renders rows from this
+ * Pure data, no Compose, no Android types: UI renders rows from this
  * inventory and reports back an opaque [OemSettingsInventoryItem.id];
  * launching stays in the platform layer. Unavailable/unverified entries
  * are present in the full inventory (for diagnostics) but flagged
@@ -60,7 +60,7 @@ fun inventoryOf(
 
 /**
  * Dynamic disappearance: entries present before and gone/unavailable now.
- * The UI must drop focus from vanished rows (Amande) — this diff is the
+ * The UI must drop focus from vanished rows (UI) — this diff is the
  * signal, computed from two live discoveries, never from a cache.
  */
 data class OemInventoryChange(

@@ -47,7 +47,7 @@ import io.nuvia.design.ui.rememberEngineRenderCapabilities
 import io.nuvia.tv.model.LiveInput
 
 /**
- * Section Live TV adaptative (NUV-AMA-003, alignée PR #7/#10 Noisette).
+ * Section Live TV adaptative (NUV-AMA-003, alignée PR #7/#10 Android).
  *
  * - [LiveUiState.Hidden] ne compose aucune rubrique : absence totale
  *   (cas MiBox), aucun arrêt D-pad fantôme. L'état de restauration est

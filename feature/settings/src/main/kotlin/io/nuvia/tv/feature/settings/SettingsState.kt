@@ -9,7 +9,7 @@ enum class SettingsEntry(val id: String, val label: String) {
 }
 
 /**
- * État visuel de mise à jour, prêt à raccorder à l'écran développé par Lumo.
+ * État visuel de mise à jour, prêt à raccorder à l'écran développé par Diagnostics.
  * Aucune vérification réseau, aucun téléchargement et aucune installation ici.
  */
 sealed interface UpdateUiState {

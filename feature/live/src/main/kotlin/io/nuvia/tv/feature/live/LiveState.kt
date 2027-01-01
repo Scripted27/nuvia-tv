@@ -14,7 +14,7 @@ import io.nuvia.tv.model.InputKind
 import io.nuvia.tv.model.LiveInput
 
 /**
- * Alignement NUV-AMA-003 sur la référence canonique Noisette PR #7,
+ * Alignement NUV-AMA-003 sur la référence canonique Android PR #7,
  * prolongée par PR #10 (capacités OEM). PR #9 reste une réserve
  * comparative, sans fusion.
  *

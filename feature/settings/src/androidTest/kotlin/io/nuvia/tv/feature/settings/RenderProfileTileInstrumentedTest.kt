@@ -10,8 +10,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.keyDown
-import androidx.compose.ui.test.keyUp
 import androidx.compose.ui.test.pressKey
 import io.nuvia.design.core.DesignTokens
 import io.nuvia.design.core.EngineRenderProfile
@@ -68,20 +66,28 @@ class RenderProfileTileInstrumentedTest {
         composeRule.runOnIdle { firstTile.requestFocus() }
         val firstLabel = renderProfileLabel(EngineRenderProfile.entries.first())
         composeRule.onNodeWithContentDescription(
-            premiumTileContentDescription(firstLabel, selected = true),
+            premiumTileContentDescription(firstLabel, selected = false),
         ).assertIsFocused()
 
         // Appui long : KeyDown répétés, une seule sélection.
         composeRule.onRoot().performKeyInput {
             keyDown(Key.DirectionCenter)
-            keyDown(Key.DirectionCenter)
-            keyDown(Key.DirectionCenter)
+            advanceEventTime(750L)
         }
         composeRule.runOnIdle { assertEquals(1, selections) }
 
+        composeRule.onNodeWithContentDescription(
+            premiumTileContentDescription(firstLabel, selected = true),
+        ).assertIsFocused()
         // KeyUp perdu : focus parti touche maintenue, puis retour.
-        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
-        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
+        composeRule.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+        composeRule.onNodeWithContentDescription(
+            premiumTileContentDescription(renderProfileLabel(EngineRenderProfile.BALANCED), selected = false),
+        ).assertIsFocused()
+        composeRule.onRoot().performKeyInput {
+            keyUp(Key.DirectionCenter)
+            pressKey(Key.DirectionLeft)
+        }
         composeRule.onNodeWithContentDescription(
             premiumTileContentDescription(firstLabel, selected = true),
         ).assertIsFocused()
@@ -89,7 +95,7 @@ class RenderProfileTileInstrumentedTest {
         // Retour : appui effectif, toujours unique en appui long.
         composeRule.onRoot().performKeyInput {
             keyDown(Key.DirectionCenter)
-            keyDown(Key.DirectionCenter)
+            advanceEventTime(750L)
             keyUp(Key.DirectionCenter)
         }
         composeRule.runOnIdle { assertEquals(2, selections) }
