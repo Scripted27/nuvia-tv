@@ -143,3 +143,59 @@ sous-ensemble pur et de la couche Android modifiée contre android.jar
 API 36 OK ; tests JVM exécutés 46/46 (8 core + 8 RawTvInput/cycle de vie
 + 20 OEM existants + 6 registre/sélection + 4 provider). CI tête exacte
 et SHA final : voir description PR10 mise à jour après push.
+
+## NUV-NOI-007 — Capacités Android avancées (base PR10 `f570641`)
+
+Extension de la **matrice unique** `oemCapabilityMatrix` (aucune matrice
+concurrente) : 20 → 43 lignes, domaines applications, matériel,
+stockage, affichage, audio, énergie, périphériques, accessibilité,
+rôles, réglages, notifications, confidentialité. Chaque ligne porte un
+canal distinct de sa classe d'accès : `STANDARD` (APK standard),
+`ADB_ASSISTED` (une seule ligne, `diagnostics.extended`, Lumo) ou
+`OEM_PRIVILEGED` (refusé). Micro, caméra, localisation et accès total
+au stockage sont `policyRefused` : jamais demandables par l'APK
+standard, jamais effectifs.
+
+Observateur réel (`AndroidOemIntegration`) : les lignes `NONE` sont
+sondées, jamais supposées. **Présence d'un service Android ≠ capacité
+fonctionnelle réelle** (correction NOI-007) : `TvInputManager` ne
+prouve aucune entrée vidéo (`sources.preview` exige au moins une
+entrée passthrough observée, la vidéo restant confirmée seulement par
+`onVideoAvailable` ; `sources.discover` prouve seulement un inventaire
+lisible), `DisplayManager` ne prouve aucun HDR (`display.hdr` exige
+des `supportedHdrTypes` non vides, `display.modes` des
+`supportedModes` non vides), `AudioManager` ne prouve aucun format
+(`audio.formats` exige des encodings de sortie observés,
+`audio.output` des périphériques de sortie observés). Sans
+information lisible : `UNKNOWN` ; ensemble fonctionnel observé vide
+ou service absent : `UNAVAILABLE` (`functionalProbeState`, testé en
+JVM). De même, une ligne `policyRefused` reste `effective=false`
+même si un accord artificiel est rapporté, et l'observateur la rend
+`DENIED` avant toute sonde ;
+`usage.stats` est sondée via AppOps `OPSTR_GET_USAGE_STATS` ;
+`settings.write` via `Settings.System.canWrite`, écoute notifications
+via `enabled_notification_listeners`, alarme exacte via
+`AlarmManager.canScheduleExactAlarms` (API 31+), rôles non-HOME via
+RoleManager — lectures seules, rien n'est demandé ni écrit.
+
+Distinction des états avec historique explicite
+(`classifyPermissionState`) : non déclarée au manifeste =
+`NOT_DECLARED` (cas actuel de `network.state`/`updates.download`,
+zéro permission déclarée par l'app — déclaration = architecte/Lumo),
+jamais demandée = `NOT_REQUESTED`, accordée puis retirée =
+`REVOKED`, refusée = `DENIED`. Android seul ne distingue pas
+« jamais demandée » de « révoquée » après coup : l'état précédent
+observé est une entrée explicite, jamais devinée.
+
+Flux dynamique `observeCapabilityStates()` : relecture périodique,
+émission seulement sur changement réel (octroi, refus, révocation,
+perte), aucun accord mis en cache. Interfaces : `OemCapabilitySnapshot`
++ diff typé pour Lumo (provisionnement), `capabilityUiRows` données
+pures pour Amande (aucun Compose ici).
+
+Plateformes : Android TV / Google TV / AOSP TV / Fire OS restent
+classifiées sur signaux observés (NUV-NOI-006) ; aucune compatibilité
+n'est annoncée sans mesure sur la classe d'appareil. Matrice
+matérielle restante inchangée : TV HDMI Google TV, TV DVB/TNT, AOSP
+TV, projecteur, Fire TV, box non-Google — non prouvées. Preuve MiBox
+des nouvelles sondes : sous NUV-NOI-004 après APK, annonce et accusés.
