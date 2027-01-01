@@ -55,7 +55,8 @@ data class ProvisioningConsent(
         val granted = grantedAtMillis ?: return false
         val expires = expiresAtMillis ?: return false
         return state == ConsentState.CONSENTED &&
-            granted <= nowMillis && nowMillis < expires &&
+            consentedPermissions.isNotEmpty() && consentedPermissions.none { it.isBlank() } &&
+            granted >= 0 && granted <= nowMillis && nowMillis < expires &&
             expires - granted in 1L..ConsentPolicy.MAX_CONSENT_MILLIS
     }
 
@@ -105,15 +106,16 @@ object ConsentPolicy {
         if (!pairingConfirmedByUser) {
             return ConsentDecision.Rejected(ConsentRejection.PAIRING_NOT_CONFIRMED)
         }
-        if (permissions.isEmpty()) return ConsentDecision.Rejected(ConsentRejection.EMPTY_SCOPE)
-        if (requestedDurationMillis !in 1L..MAX_CONSENT_MILLIS) {
+        if (permissions.isEmpty() || permissions.any { it.isBlank() }) return ConsentDecision.Rejected(ConsentRejection.EMPTY_SCOPE)
+        if (requestedDurationMillis !in 1L..MAX_CONSENT_MILLIS ||
+            nowMillis < 0 || nowMillis > Long.MAX_VALUE - requestedDurationMillis) {
             return ConsentDecision.Rejected(ConsentRejection.DURATION_TOO_LONG)
         }
         val duration = requestedDurationMillis
         return ConsentDecision.Accepted(
             ProvisioningConsent(
                 state = ConsentState.CONSENTED,
-                consentedPermissions = permissions,
+                consentedPermissions = java.util.Collections.unmodifiableSet(LinkedHashSet(permissions)),
                 grantedAtMillis = nowMillis,
                 expiresAtMillis = nowMillis + duration,
             ),
@@ -130,6 +132,7 @@ object ConsentPolicy {
 
     /** Le périmètre doit couvrir explicitement l'opération demandée. */
     fun scopeCoversOperation(scope: Collection<String>, operationName: String): Boolean {
+        if (operationName.isBlank() || scope.any { it.isBlank() }) return false
         val accepted = operationAliases[operationName.uppercase()] ?: emptySet()
         return scope.any { it == operationName || it.lowercase() in accepted }
     }
@@ -149,7 +152,7 @@ object ConsentPolicy {
             consentDeviceId.isNotBlank() && consentDeviceId == expectedDeviceId &&
             consentOperationName == requestedOperationName &&
             scopeCoversOperation(scope, requestedOperationName) &&
-            grantedAtMillis <= nowMillis && nowMillis < expiresAtMillis &&
+            grantedAtMillis >= 0 && grantedAtMillis <= nowMillis && nowMillis < expiresAtMillis &&
             expiresAtMillis - grantedAtMillis in 1L..MAX_CONSENT_MILLIS
 
     /** Révocation immédiate, toujours disponible, sans condition. */

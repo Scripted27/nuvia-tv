@@ -121,6 +121,10 @@ fun HomeScreen(
     // Un seul demandeur de focus initial, arbitré en logique pure :
     // jamais d'écran sans cible D-pad, jamais deux demandes rivales.
     val initialFocusTarget = homeInitialFocusTarget(state, requestInitialFocus)
+    // Entering an empty row after removal must not restart initial focus.
+    val headerOnEntry = remember(state is HomeUiState.Ready, requestInitialFocus) {
+        initialFocusTarget == HomeInitialFocusTarget.HEADER
+    }
     val backGuard = remember { RemoteKeyRepeatGuard() }
     // Cibles explicites de la remontée D-pad depuis les favoris.
     val applicationsFocusRequester = remember { FocusRequester() }
@@ -236,8 +240,7 @@ fun HomeScreen(
                             }
                         },
                     focusTokens = focusTokens.copy(
-                        requestInitialFocus =
-                            initialFocusTarget == HomeInitialFocusTarget.HEADER,
+                        requestInitialFocus = headerOnEntry,
                     ),
                 )
                 Spacer(Modifier.width(12.dp))
@@ -319,7 +322,7 @@ fun HomeScreen(
                         EngineEmptyState(
                             title = "Aucun favori pour le moment.",
                             message = "${state.appCount} application(s) dans Applications.",
-                            actionLabel = "Applications",
+                            actionLabel = "Explorer les applications",
                             onAction = onOpenApps,
                         )
                     } else {
@@ -395,18 +398,18 @@ private fun FavoritesRow(
     // Suppression du favori focalisé (dernier compris) : restaurer
     // chez le voisin, ou à l'en-tête s'il n'en reste aucun. Sans
     // cela le focus tombe dans le vide et la télécommande est morte.
-    LaunchedEffect(favorites) {
-        val keys = favorites.map { it.stableKey() }
-        // focusedKey est oubliée dès que le focus quitte la rangée à
-        // liste stable : une suppression pendant une navigation
-        // ailleurs ne vole jamais le focus (NUV-AMA-006).
-        when (val action = favoriteRemovalFocusAction(
-            previousKeys,
-            focusedKey,
-            keys,
-        )) {
+    val keys = favorites.map { it.stableKey() }
+    // Snapshot the target before disposal of the focused card sends blur.
+    val removal = remember(keys) {
+        favoriteRemovalFocusAction(previousKeys, focusedKey, keys)
+    }
+    LaunchedEffect(keys) {
+        cardFocusRequesters.keys.retainAll(keys.toSet())
+        when (val action = removal) {
             is FavoriteRemovalFocusAction.Neighbor -> {
                 listState.scrollToItem(action.index)
+                // Wait for the lazy row to attach the replacement after scrolling.
+                androidx.compose.runtime.withFrameNanos { }
                 cardFocusRequesters[keys[action.index]]?.requestFocus()
             }
             FavoriteRemovalFocusAction.Header -> {

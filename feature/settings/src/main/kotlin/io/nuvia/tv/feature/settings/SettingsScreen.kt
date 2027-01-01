@@ -890,6 +890,7 @@ fun DiagnosticsSection(
                 var armedExport by remember(
                     state.preview.previewGenerationId,
                     previewFingerprint,
+                    consentScopes,
                 ) { mutableStateOf<ArmedDiagnosticsExport?>(null) }
                 var exportRefused by remember(
                     state.preview.previewGenerationId,
@@ -949,7 +950,7 @@ fun DiagnosticsSection(
                                     state,
                                     armed,
                                     consentScopes,
-                                    consentNowMillis,
+                                    System.currentTimeMillis(),
                                 )
                                 armedExport = null
                                 // Aucun repli permissif (LUM-007) :
@@ -987,7 +988,7 @@ fun DiagnosticsSection(
                                         DiagnosticsExportMethod
                                             .SAF_CREATE_DOCUMENT,
                                         consentScopes,
-                                        consentNowMillis,
+                                        System.currentTimeMillis(),
                                     )
                                     exportRefused = armedExport == null
                                 },
@@ -1002,7 +1003,7 @@ fun DiagnosticsSection(
                                         DiagnosticsExportMethod
                                             .FILE_PROVIDER_SHARE,
                                         consentScopes,
-                                        consentNowMillis,
+                                        System.currentTimeMillis(),
                                     )
                                     exportRefused = armedExport == null
                                 },
