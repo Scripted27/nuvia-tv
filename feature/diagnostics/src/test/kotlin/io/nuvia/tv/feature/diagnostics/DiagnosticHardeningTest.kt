@@ -1,5 +1,7 @@
 package io.nuvia.tv.feature.diagnostics
 
+import io.nuvia.tv.diagnostics.ExportPreview
+
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
