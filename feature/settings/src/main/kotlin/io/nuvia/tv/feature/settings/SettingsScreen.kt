@@ -1127,7 +1127,8 @@ fun DiagnosticsSection(
                     }
                     EngineButton(
                         label = "Préparer à nouveau",
-                        onClick = onPrepare,
+                        onClick = { onPrepare?.invoke() },
+                        enabled = onPrepare != null,
                         focusTokens = focusTokens,
                     )
                 }
