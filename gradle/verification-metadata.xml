@@ -7,19 +7,15 @@
       <key-servers enabled="false"/>
       <ignored-keys>
       <ignored-key id="7ECBD740FF06AEB5" reason="NUV-SEC-001 keyserver-only provenance fingerprint 04543577D6A9CC626239C50C7ECBD740FF06AEB5, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
-      <ignored-key id="5F69AD087600B22C" reason="NUV-SEC-001 keyserver-only provenance fingerprint A5BD02B93E7A40482EB1D66A5F69AD087600B22C, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
-      <ignored-key id="D364ABAA39A47320" reason="NUV-SEC-001 keyserver-only provenance fingerprint EE0CA873074092F806F59B65D364ABAA39A47320, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
       <ignored-key id="F6D4A1D411E9D1AE" reason="NUV-SEC-001 keyserver-only provenance fingerprint BDB5FA4FE719D787FB3D3197F6D4A1D411E9D1AE, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
       <ignored-key id="B0F3710FA64900E7" reason="NUV-SEC-001 keyserver-only provenance fingerprint C7BE5BCC9FEC15518CFDA882B0F3710FA64900E7, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
       <ignored-key id="7905DE25C78AD456" reason="NUV-SEC-001 keyserver-only provenance fingerprint 1A55F091AD28C07F831FA44D7905DE25C78AD456, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
       <ignored-key id="A6ADFC93EF34893E" reason="NUV-SEC-001 keyserver-only provenance fingerprint 4DB1A49729B053CAF015CEE9A6ADFC93EF34893E, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
       <ignored-key id="ABE9F3126BB741C1" reason="NUV-SEC-001 keyserver-only provenance fingerprint 694621A7227D8D5289699830ABE9F3126BB741C1, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
       <ignored-key id="15C71C0A4E0B8EDD" reason="NUV-SEC-001 keyserver-only provenance fingerprint FA7929F83AD44C4590F6CC6815C71C0A4E0B8EDD, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
-      <ignored-key id="66B50994442D2D40" reason="NUV-SEC-001 keyserver-only provenance fingerprint DBD744ACE7ADE6AA50DD591F66B50994442D2D40, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
       <ignored-key id="B16698A4ADF4D638" reason="NUV-SEC-001 keyserver-only provenance fingerprint 19BEAB2D799C020F17C69126B16698A4ADF4D638, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
       <ignored-key id="D908A43FB7EC07AC" reason="NUV-SEC-001 keyserver-only provenance fingerprint 6DD3B8C64EF75253BEB2C53AD908A43FB7EC07AC, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
       <ignored-key id="8118B3BCDB1A5000" reason="NUV-SEC-001 keyserver-only provenance fingerprint FC411CD3CB7DCB0ABC9801058118B3BCDB1A5000, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
-      <ignored-key id="2C7B12F2A511E325" reason="NUV-SEC-001 keyserver-only provenance fingerprint 475F3B8E59E6E63AA78067482C7B12F2A511E325, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
       <ignored-key id="BAC30622339994C4" reason="NUV-SEC-001 keyserver-only provenance fingerprint 41CD49B4EF5876F9E9F691DABAC30622339994C4, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
       <ignored-key id="59A252FB1199D873" reason="NUV-SEC-001 keyserver-only provenance fingerprint 7616EB882DAF57A11477AAF559A252FB1199D873, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
       <ignored-key id="296CD27F60EED12C" reason="NUV-SEC-001 keyserver-only provenance fingerprint 4BF79B8259007B566D2FCE82296CD27F60EED12C, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
@@ -34,10 +30,8 @@
       <ignored-key id="153E7A3C2B4E5118" reason="NUV-SEC-001 keyserver-only provenance fingerprint AA70C7C433D501636392EC02153E7A3C2B4E5118, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
       <ignored-key id="E93671C7272B7B3F" reason="NUV-SEC-001 keyserver-only provenance fingerprint 5897253BEA3046AEEA95A067E93671C7272B7B3F, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
       <ignored-key id="BCF4173966770193" reason="NUV-SEC-001 keyserver-only provenance fingerprint 2E3A1AFFE42B5F53AF19F780BCF4173966770193, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
-      <ignored-key id="C2148900BCD3C2AF" reason="NUV-SEC-001 keyserver-only provenance fingerprint 33FD4BFD33554634053D73C0C2148900BCD3C2AF, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
       <ignored-key id="EB095DA7D2F6AC0E" reason="NUV-SEC-001 keyserver-only provenance fingerprint 7440F1F7D27BAC115F953D55EB095DA7D2F6AC0E, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
       <ignored-key id="5E1F79A7C298661E" reason="NUV-SEC-001 keyserver-only provenance fingerprint 6F7E5ACBCD02DB60DFD232E45E1F79A7C298661E, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
-      <ignored-key id="EE92349AD86DE446" reason="NUV-SEC-001 keyserver-only provenance fingerprint EB1B3DE71713C9EC2E87CC26EE92349AD86DE446, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
       <ignored-key id="379CE192D401AB61" reason="NUV-SEC-001 keyserver-only provenance fingerprint 8756C4F765C9AC3CB6B85D62379CE192D401AB61, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
       <ignored-key id="991EFB94DB91127D" reason="NUV-SEC-001 keyserver-only provenance fingerprint 10F3C7A02ECA55E502BADCF3991EFB94DB91127D, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
       <ignored-key id="586654072EAD6677" reason="NUV-SEC-001 keyserver-only provenance fingerprint 44FBDBBC1A00FE414F1C1873586654072EAD6677, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
@@ -149,6 +143,24 @@
     </trusted-key>
     <trusted-key id="D6F1BC78607808EC8E9F69437A8860944FAD5F62" reason="Sebastian Bazley (ASF CODE SIGNING KEY) &lt;sebb@apache.org&gt; | primary D6F1BC78607808EC8E9F69437A8860944FAD5F62 | official: downloads.apache.org commons KEYS | audited 2027-01-02, 1 artifacts">
       <trusting group="org.apache.commons"/>
+    </trusted-key>
+    <trusted-key id="A5BD02B93E7A40482EB1D66A5F69AD087600B22C" reason="Eric Bruneton | primary A5BD02B93E7A40482EB1D66A5F69AD087600B22C | official: https://asm.ow2.io/KEY.txt | qualified 2027-01-02, 14 artifacts">
+      <trusting group="org.ow2.asm"/>
+    </trusted-key>
+    <trusted-key id="EE0CA873074092F806F59B65D364ABAA39A47320" reason="Liam Miller-Cushon (Error Prone releases) | primary EE0CA873074092F806F59B65D364ABAA39A47320 | official: https://github.com/google/error-prone/blob/master/KEYS.txt | qualified 2027-01-02, 11 artifacts">
+      <trusting group="com.google.errorprone"/>
+    </trusted-key>
+    <trusted-key id="DBD744ACE7ADE6AA50DD591F66B50994442D2D40" reason="Square Clippy | primary DBD744ACE7ADE6AA50DD591F66B50994442D2D40 | official: https://lysine.dev/okhttp/security/security/ | qualified 2027-01-02, 3 artifacts">
+      <trusting group="com.squareup.okio"/>
+    </trusted-key>
+    <trusted-key id="475F3B8E59E6E63AA78067482C7B12F2A511E325" reason="Ceki Gulcu | primary 475F3B8E59E6E63AA78067482C7B12F2A511E325 | official: https://github.com/qos-ch/reload4j/security | qualified 2027-01-02, 3 artifacts">
+      <trusting group="org.slf4j"/>
+    </trusted-key>
+    <trusted-key id="33FD4BFD33554634053D73C0C2148900BCD3C2AF" reason="Download (JetBrains) | primary B46DC71E03FEEB7F89D1F2491F7A8F87B9D8F501 | official: https://www.jetbrains.com/help/space/run-steps-in-external-workers.html | qualified 2027-01-02, 2 artifacts">
+      <trusting group="org.jetbrains"/>
+    </trusted-key>
+    <trusted-key id="EB1B3DE71713C9EC2E87CC26EE92349AD86DE446" reason="Thomas Ball | primary EB1B3DE71713C9EC2E87CC26EE92349AD86DE446 | official: https://github.com/google/j2objc/ | qualified 2027-01-02, 1 artifacts">
+      <trusting group="com.google.j2objc"/>
     </trusted-key>
       </trusted-keys>
    </configuration>
