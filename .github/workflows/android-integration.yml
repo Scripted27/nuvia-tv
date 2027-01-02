@@ -90,13 +90,6 @@ jobs:
           print("APK permission allowlist passed:", sorted(actual))
           PY
           "$AAPT" dump badging "$APK" | sed -n '1p'
-      - name: Upload graphical host APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: nuvia-tv-graphical-host
-          path: nuvia-tv/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-
       - name: Start Android TV API 36 emulator and validate launcher
         run: |
           set -Eeuo pipefail
@@ -205,6 +198,13 @@ jobs:
           if grep -Fq 'Process: io.nuvia.tv,' artifacts/crashes.txt; then exit 1; fi
           cd nuvia-tv
           gradle --no-daemon -PandroidBuild=true :app:connectedDebugAndroidTest :platform:android:connectedDebugAndroidTest :feature:home:connectedDebugAndroidTest :feature:settings:connectedDebugAndroidTest --continue
+      - name: Upload tested debug APK (not a release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuvia-tv-graphical-host
+          path: nuvia-tv/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
       - name: Save emulator evidence
         if: always()
         uses: actions/upload-artifact@v4
