@@ -111,10 +111,14 @@ enum class AppsInitialFocusTarget { NONE, GRID, STATE_ACTION }
 fun appsInitialFocusTarget(
     state: AppsUiState,
     requestInitialFocus: Boolean = true,
+    hasStateAction: Boolean = true,
 ): AppsInitialFocusTarget = when {
     !requestInitialFocus -> AppsInitialFocusTarget.NONE
     state is AppsUiState.Ready && state.apps.isNotEmpty() ->
         AppsInitialFocusTarget.GRID
+    // Sans action d'état réelle (onBack absent), aucun demandeur :
+    // jamais de focus initial sur un bouton mort (NUV-AMA-008).
+    !hasStateAction -> AppsInitialFocusTarget.NONE
     else -> AppsInitialFocusTarget.STATE_ACTION
 }
 
