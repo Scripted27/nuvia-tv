@@ -52,6 +52,7 @@ object DiagnosticCollector {
 data class PerfSample(val label: String, val durationMs: Long, val atMs: Long)
 
 class PerfRecorder(private val capacity: Int = 200) {
+    init { require(capacity > 0) { "capacité invalide" } }
     private val samples = ArrayDeque<PerfSample>()
     var dropped: Long = 0; private set
     fun record(label: String, durationMs: Long, atMs: Long) {
