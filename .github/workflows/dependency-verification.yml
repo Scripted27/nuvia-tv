@@ -14,12 +14,12 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838278e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Verify 827 pinned SHA-256 fingerprints against official repositories
+      - name: Verify 807 pinned SHA-256 fingerprints against official repositories
         run: >-
           python3 scripts/verify-dependency-fingerprints.py
           --metadata gradle/verification-metadata.xml
           --report dependency-qualification-report.json
-          --expected-count 827
+          --expected-count 807
       - name: Upload dependency qualification report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -41,7 +41,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838278e36cf38b85af677262 # v4
         with:
           repository: Scripted27/nuvia-design
-          ref: f78037eabee2b3111798c424fce91a8cd59665d6
+          ref: 73a40c9b6c88f11b815cf8b5804c491ed1ff9ac2
           path: nuvia-design
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
@@ -53,7 +53,7 @@ jobs:
 
       - name: Verify engine pin and committed metadata
         run: |
-          test "$(git -C nuvia-design rev-parse HEAD)" = f78037eabee2b3111798c424fce91a8cd59665d6
+          test "$(git -C nuvia-design rev-parse HEAD)" = 73a40c9b6c88f11b815cf8b5804c491ed1ff9ac2
           test -s nuvia-tv/gradle/verification-metadata.xml
           git -C nuvia-tv ls-files --error-unmatch gradle/verification-metadata.xml
           test -z "$(git -C nuvia-tv status --porcelain -- gradle/verification-metadata.xml)"
