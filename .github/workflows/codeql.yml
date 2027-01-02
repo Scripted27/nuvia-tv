@@ -58,7 +58,7 @@ jobs:
         working-directory: nuvia-tv
         run: |
           set -o pipefail
-          ./gradlew --no-daemon --dependency-verification strict -PandroidBuild=true :app:assembleDebug 2>&1 | tee "$RUNNER_TEMP/codeql-build.log"
+          ./gradlew --no-daemon --dependency-verification strict -PandroidBuild=true :app:clean :app:assembleDebug 2>&1 | tee "$RUNNER_TEMP/codeql-build.log"
       - name: Perform CodeQL analysis (SARIF artifact, no upload)
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
