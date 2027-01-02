@@ -1,5 +1,5 @@
 plugins {
-    id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
+    alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.android.application)
 }
 
