@@ -105,3 +105,23 @@ jobs:
             ${{ runner.temp }}/metadata.diff
           if-no-files-found: warn
           retention-days: 14
+  diag-probes:
+    name: probe ${{ matrix.pattern }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        pattern: ['checker', 'jsr305|findbugs', 'listenablefuture|failureaccess', 'annotations', 'slf4j|commons-logging', 'kotlin', 'com.android', 'org.jetbrains', 'gson', 'protobuf', 'grpc|netty', 'asm|ow2', 'trove|fastutil', 'javax|jakarta', 'junit|hamcrest', 'dependency verification', 'failed verification', 'bouncycastle|guava|httpclient|jose4j|jdom|commons-lang']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: strict core then grep pattern
+        run: |
+          ./gradlew --no-daemon --dependency-verification strict :core:model:test > "$RUNNER_TEMP/strict.txt" 2>&1 || true
+          grep -qiE '${{ matrix.pattern }}' "$RUNNER_TEMP/strict.txt"
