@@ -6,21 +6,22 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class DiagnosticCollectorTest {
-    @Test fun ipAndMacMasked() {
+    @Test fun ipAndMacExcluded() {
         val s = DiagnosticCollector.snapshot(RawDeviceInfo(null,null,null,null,null,
             null,null,null,null,null,null,null,null,null,null,"192.168.1.75","aa:bb:cc:dd:ee:ff",null,null))
-        assertEquals("192.168.x.x", s["ip"]); assertEquals("aa:bb:xx:xx:xx:xx", s["mac"])
+        assertTrue(s.isEmpty())
     }
-    @Test fun fingerprintTruncated() {
+    @Test fun fingerprintExcluded() {
         val s = DiagnosticCollector.snapshot(RawDeviceInfo(null,null,null,null,
             "Xiaomi/brand/device:14/UKQ1/1234567:user/release-keys",
             null,null,null,null,null,null,null,null,null,null,null,null,null,null))
-        assertTrue(s["fingerprint"]!!.length <= 25)
+        assertTrue(s.isEmpty())
     }
     @Test fun nullsOmitted() {
         val s = DiagnosticCollector.snapshot(RawDeviceInfo("Xiaomi",null,null,34,null,
             null,null,null,null,1920,1080,320,60f,null,"wifi",null,null,null,null))
-        assertEquals("1920x1080", s["display"]); assertFalse(s.containsKey("model"))
+        assertEquals(mapOf("api" to "34", "displayBucket" to "1080p"), s)
+        assertFalse(s.containsKey("model"))
     }
     @Test fun perfBoundedAndSummary() {
         val r = PerfRecorder(3)

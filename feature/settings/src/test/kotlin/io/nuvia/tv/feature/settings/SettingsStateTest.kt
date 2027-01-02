@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SettingsStateTest {
@@ -29,6 +30,58 @@ class SettingsStateTest {
         assertTrue(UpdateUiState.Error("réseau") != UpdateUiState.Unavailable("réseau"))
         assertTrue(UpdateUiState.Checking != UpdateUiState.Idle)
         assertTrue(UpdateUiState.UpToDate != UpdateUiState.Idle)
+    }
+
+    @Test fun appearanceAndUpdateEntriesNavigateInternally() {
+        // NUV-AMA-008 (M1) : jamais d'entrée morte else -> Unit.
+        assertEquals(
+            SettingsEntryTarget.APPEARANCE,
+            settingsEntryTarget(SettingsEntry.APPEARANCE),
+        )
+        assertEquals(
+            SettingsEntryTarget.UPDATE,
+            settingsEntryTarget(SettingsEntry.UPDATE),
+        )
+        assertEquals(
+            SettingsEntryTarget.HOST,
+            settingsEntryTarget(SettingsEntry.FAVORITES),
+        )
+        assertEquals(
+            SettingsEntryTarget.HOST,
+            settingsEntryTarget(SettingsEntry.ABOUT),
+        )
+    }
+
+    @Test fun diagnosticsFocusNeverStolenFromElsewhere() {
+        // NUV-AMA-008 (m1) : transition dans la section seulement.
+        assertTrue(
+            shouldRequestDiagnosticsPrimaryFocus(
+                sectionHasFocus = true,
+                previousActionKey = "confirm-preview",
+                actionKey = "arm-export",
+            ),
+        )
+        assertFalse(
+            shouldRequestDiagnosticsPrimaryFocus(
+                sectionHasFocus = false,
+                previousActionKey = "confirm-preview",
+                actionKey = "arm-export",
+            ),
+        )
+        assertFalse(
+            shouldRequestDiagnosticsPrimaryFocus(
+                sectionHasFocus = true,
+                previousActionKey = null,
+                actionKey = "confirm-preview",
+            ),
+        )
+        assertFalse(
+            shouldRequestDiagnosticsPrimaryFocus(
+                sectionHasFocus = true,
+                previousActionKey = "arm-export",
+                actionKey = "arm-export",
+            ),
+        )
     }
 
     @Test fun focusRestoreAfterEntryRemovalFallsBackToFirst() {

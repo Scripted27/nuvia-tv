@@ -16,7 +16,7 @@ unset NUVIA_KEYSTORE_BASE64
 test -s "$NUVIA_KEYSTORE_PATH"
 mkdir -p validation-output
 for version in 1 2; do
-  gradle --dependency-verification strict --no-daemon --no-build-cache --no-configuration-cache -PandroidBuild=true -PnuviaValidationVersionCode="$version" :app:assembleRelease
+  ./gradlew --dependency-verification strict --no-daemon --no-build-cache --no-configuration-cache -PandroidBuild=true -PnuviaValidationVersionCode="$version" :app:assembleRelease
   cp app/build/outputs/apk/release/app-release.apk "validation-output/nuvia-validation-$version.apk"
 done
 bash scripts/verify-validation-apks.sh validation-output/nuvia-validation-1.apk validation-output/nuvia-validation-2.apk

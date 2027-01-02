@@ -23,6 +23,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +40,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import io.nuvia.design.core.ColorPaletteTokens
 import io.nuvia.design.core.ColorPalettes
 import io.nuvia.design.core.DesignTokens
@@ -103,9 +106,21 @@ fun SettingsScreen(
     menu: MenuPresentationTokens,
     onMenuChange: (MenuPresentationTokens) -> Unit,
     updateState: UpdateUiState = UpdateUiState.Idle,
-    onCheckUpdate: () -> Unit = {},
-    onInstallUpdate: () -> Unit = {},
+    /**
+     * Actions mise à jour réelles fournies par l'hôte ; `null` =
+     * aucun bouton composé, indisponibilité explicite affichée
+     * (NUV-AMA-008 : jamais de bouton sans action).
+     */
+    onCheckUpdate: (() -> Unit)? = null,
+    onInstallUpdate: (() -> Unit)? = null,
     rememberedEntryId: String? = null,
+    /**
+     * Remontée de l'entrée focalisée/sélectionnée pour que l'hôte
+     * mémorise [rememberedEntryId] entre visites (NUV-AMA-008,
+     * constat M5 AMA-007). Sans câblage hôte, l'écran conserve
+     * lui-même la dernière entrée (rememberSaveable).
+     */
+    onEntryFocused: (String) -> Unit = {},
     onEntrySelected: (SettingsEntry) -> Unit = {},
     capabilities: DeviceCapabilities = DeviceCapabilities(),
     onOpenLiveSettings: () -> Unit = {},
@@ -113,8 +128,8 @@ fun SettingsScreen(
     manufacturerEntries: List<ManufacturerSettingsUi> = emptyList(),
     onOpenManufacturerSettingsEntry: (String) -> Unit = {},
     diagnosticsState: DiagnosticsUiState = DiagnosticsUiState.Unavailable,
-    onPrepareDiagnostics: () -> Unit = {},
-    onConfirmDiagnosticsPreview: () -> Unit = {},
+    onPrepareDiagnostics: (() -> Unit)? = null,
+    onConfirmDiagnosticsPreview: (() -> Unit)? = null,
     /**
      * Révocation : point unique hôte `revokeAndClear(signal)`
      * (Android PR21) — `onRevokeAdb` et
@@ -185,6 +200,18 @@ fun SettingsScreen(
     val personalizationFocusRequester = remember { FocusRequester() }
     val updateFocusRequester = remember { FocusRequester() }
     val entriesFocusRequester = remember { FocusRequester() }
+    // Restauration d'entrée (M5) : valeur hôte prioritaire, sinon
+    // dernière entrée focalisée conservée par l'écran lui-même.
+    var internalRememberedEntryId by rememberSaveable {
+        mutableStateOf<String?>(null)
+    }
+    val effectiveRememberedEntryId =
+        rememberedEntryId ?: internalRememberedEntryId
+    // Navigation interne Apparence / Mise à jour (M1) : défilement
+    // jusqu'à la section puis focus sur son premier contrôle.
+    val appearanceBringIntoView = remember { BringIntoViewRequester() }
+    val updateBringIntoView = remember { BringIntoViewRequester() }
+    val settingsScope = rememberCoroutineScope()
     val diagnosticsVisible = diagnosticsState !is DiagnosticsUiState.Unavailable ||
         capabilities.extendedDiagnostics == CapabilityStatus.AVAILABLE
     val adbVisible = adbState !is AdbIntegrationUiState.NotOffered
@@ -285,11 +312,37 @@ fun SettingsScreen(
                 ),
                 focusTokens = focusTokens,
                 requestInitialFocus = requestInitialFocus,
-                rememberedEntryId = rememberedEntryId,
+                rememberedEntryId = effectiveRememberedEntryId,
                 firstEntryFocusRequester = entriesFocusRequester,
+                onEntryFocused = { entryId ->
+                    internalRememberedEntryId = entryId
+                    onEntryFocused(entryId)
+                },
                 onEntrySelected = { entry ->
+                    internalRememberedEntryId = entry.id
+                    onEntryFocused(entry.id)
                     when (entry) {
-                        is AdaptiveSettingsEntry.Base -> onEntrySelected(entry.entry)
+                        is AdaptiveSettingsEntry.Base -> when (
+                            settingsEntryTarget(entry.entry)
+                        ) {
+                            SettingsEntryTarget.APPEARANCE ->
+                                settingsScope.launch {
+                                    appearanceBringIntoView.bringIntoView()
+                                    runCatching {
+                                        personalizationFocusRequester
+                                            .requestFocus()
+                                    }
+                                }
+                            SettingsEntryTarget.UPDATE ->
+                                settingsScope.launch {
+                                    updateBringIntoView.bringIntoView()
+                                    runCatching {
+                                        updateFocusRequester.requestFocus()
+                                    }
+                                }
+                            SettingsEntryTarget.HOST ->
+                                onEntrySelected(entry.entry)
+                        }
                         AdaptiveSettingsEntry.Live -> onOpenLiveSettings()
                         is AdaptiveSettingsEntry.Manufacturer ->
                             entry.entryId?.let { entryId ->
@@ -333,6 +386,7 @@ fun SettingsScreen(
                 firstTileFocusRequester = personalizationFocusRequester,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .bringIntoViewRequester(appearanceBringIntoView)
                     .onFocusChanged { focusState ->
                         if (focusState.hasFocus) {
                             focusedPanel = SettingsPanelId.PERSONALIZATION
@@ -378,6 +432,7 @@ fun SettingsScreen(
                         primaryFocusRequester = updateFocusRequester,
                         modifier = Modifier
                             .weight(1f)
+                            .bringIntoViewRequester(updateBringIntoView)
                             .onFocusChanged { focusState ->
                                 if (focusState.hasFocus) {
                                     focusedPanel = SettingsPanelId.UPDATE
@@ -417,6 +472,7 @@ fun SettingsScreen(
                     primaryFocusRequester = updateFocusRequester,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .bringIntoViewRequester(updateBringIntoView)
                         .onFocusChanged { focusState ->
                             if (focusState.hasFocus) {
                                 focusedPanel = SettingsPanelId.UPDATE
@@ -507,6 +563,7 @@ private fun SettingsEntries(
     rememberedEntryId: String?,
     onEntrySelected: (AdaptiveSettingsEntry) -> Unit,
     firstEntryFocusRequester: FocusRequester? = null,
+    onEntryFocused: (String) -> Unit = {},
 ) {
     // Patron Live (NUV-AMA-004) : index initial calculé une seule
     // fois, désarmement au premier focus reçu sur n'importe quelle
@@ -551,6 +608,7 @@ private fun SettingsEntries(
                     .onFocusChanged { focusState ->
                         if (focusState.isFocused) {
                             initialFocusDone = true
+                            onEntryFocused(entry.id)
                             scope.launch { bringIntoView.bringIntoView() }
                         }
                     },
@@ -564,8 +622,8 @@ private fun SettingsEntries(
 fun UpdateSection(
     tokens: DesignTokens,
     state: UpdateUiState,
-    onCheckUpdate: () -> Unit,
-    onInstallUpdate: () -> Unit,
+    onCheckUpdate: (() -> Unit)? = null,
+    onInstallUpdate: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     focusTokens: EngineFocusTokens = EngineFocusTokens(),
     installConfirmationDialog: (@Composable (
@@ -590,7 +648,7 @@ fun UpdateSection(
                 val (next, shouldInstall) =
                     resolveInstallConfirmation(confirmation, confirmed = true)
                 confirmation = next
-                if (shouldInstall) onInstallUpdate()
+                if (shouldInstall) onInstallUpdate?.invoke()
             },
             {
                 confirmation =
@@ -621,7 +679,12 @@ fun UpdateSection(
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Spacer(Modifier.height(12.dp))
-                EngineButton(
+                if (onCheckUpdate == null) {
+                    EngineText(
+                        "Vérification indisponible sur cette version.",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                } else EngineButton(
                     label = "Vérifier",
                     modifier = if (primaryFocusRequester != null) {
                         Modifier.focusRequester(primaryFocusRequester)
@@ -649,7 +712,12 @@ fun UpdateSection(
                     EngineText(notes, style = MaterialTheme.typography.bodyMedium)
                 }
                 Spacer(Modifier.height(12.dp))
-                EngineButton(
+                if (onCheckUpdate == null) {
+                    EngineText(
+                        "Téléchargement indisponible sur cette version.",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                } else EngineButton(
                     label = "Télécharger",
                     modifier = if (primaryFocusRequester != null) {
                         Modifier.focusRequester(primaryFocusRequester)
@@ -681,7 +749,12 @@ fun UpdateSection(
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Spacer(Modifier.height(12.dp))
-                EngineButton(
+                if (onInstallUpdate == null) {
+                    EngineText(
+                        "Installation indisponible sur cette version.",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                } else EngineButton(
                     label = "Installer",
                     modifier = if (primaryFocusRequester != null) {
                         Modifier.focusRequester(primaryFocusRequester)
@@ -696,7 +769,7 @@ fun UpdateSection(
                         if (requested is InstallConfirmationState.Open) {
                             confirmation = requested
                         } else {
-                            onInstallUpdate()
+                            onInstallUpdate?.invoke()
                         }
                     },
                     focusTokens = focusTokens,
@@ -725,8 +798,8 @@ fun UpdateSection(
 fun DiagnosticsSection(
     tokens: DesignTokens,
     state: DiagnosticsUiState,
-    onPrepare: () -> Unit,
-    onConfirmPreview: () -> Unit = {},
+    onPrepare: (() -> Unit)? = null,
+    onConfirmPreview: (() -> Unit)? = null,
     consentScopes: List<DiagnosticsConsentScopeUi> = emptyList(),
     onConsentScopeChange: ((String, Boolean) -> Unit)? = null,
     onExportRequest: ((DiagnosticsExportRequest) -> Unit)? = null,
@@ -740,8 +813,13 @@ fun DiagnosticsSection(
     val caps = renderCapabilities ?: measuredCaps
     val surfaceMaterial = material
         ?: resolvePremiumProfile(EnginePremium.renderProfile(), caps).material
+    // Focus déjà présent dans la section : condition du maintien du
+    // focus sur le bouton principal (m1 AMA-007, jamais de vol).
+    var sectionHasFocus by remember { mutableStateOf(false) }
     EngineMaterialSurface(
-        modifier = modifier,
+        modifier = modifier.onFocusChanged { focusState ->
+            sectionHasFocus = focusState.hasFocus
+        },
         material = surfaceMaterial,
         capabilities = caps,
         contentDescription = null,
@@ -759,11 +837,18 @@ fun DiagnosticsSection(
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Spacer(Modifier.height(12.dp))
-                EngineButton(
-                    label = "Préparer le rapport",
-                    onClick = onPrepare,
-                    focusTokens = focusTokens,
-                )
+                if (onPrepare == null) {
+                    EngineText(
+                        "Préparation indisponible sur cette version.",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                } else {
+                    EngineButton(
+                        label = "Préparer le rapport",
+                        onClick = onPrepare,
+                        focusTokens = focusTokens,
+                    )
+                }
             }
             DiagnosticsUiState.Preparing ->
                 EngineLoadingState(title = "Préparation du rapport…")
@@ -915,8 +1000,22 @@ fun DiagnosticsSection(
                     state.canShare() -> "arm-export"
                     else -> "prepare-again"
                 }
+                var previousDiagnosticsActionKey by remember {
+                    mutableStateOf<String?>(null)
+                }
                 LaunchedEffect(diagnosticsActionKey) {
-                    runCatching { diagnosticsPrimaryFocus.requestFocus() }
+                    if (shouldRequestDiagnosticsPrimaryFocus(
+                            sectionHasFocus = sectionHasFocus,
+                            previousActionKey =
+                                previousDiagnosticsActionKey,
+                            actionKey = diagnosticsActionKey,
+                        )
+                    ) {
+                        runCatching {
+                            diagnosticsPrimaryFocus.requestFocus()
+                        }
+                    }
+                    previousDiagnosticsActionKey = diagnosticsActionKey
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -926,14 +1025,22 @@ fun DiagnosticsSection(
                     // n'est proposé qu'après confirmation (canShare).
                     val armed = armedExport
                     if (state.canConfirmPreview()) {
-                        EngineButton(
-                            label = "J'ai relu l'aperçu",
-                            modifier = Modifier.focusRequester(
-                                diagnosticsPrimaryFocus,
-                            ),
-                            onClick = onConfirmPreview,
-                            focusTokens = focusTokens,
-                        )
+                        if (onConfirmPreview == null) {
+                            EngineText(
+                                "Confirmation indisponible sur " +
+                                    "cette version.",
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        } else {
+                            EngineButton(
+                                label = "J'ai relu l'aperçu",
+                                modifier = Modifier.focusRequester(
+                                    diagnosticsPrimaryFocus,
+                                ),
+                                onClick = onConfirmPreview,
+                                focusTokens = focusTokens,
+                            )
+                        }
                     } else if (armed != null) {
                         EngineButton(
                             modifier = Modifier.focusRequester(
@@ -1020,7 +1127,8 @@ fun DiagnosticsSection(
                     }
                     EngineButton(
                         label = "Préparer à nouveau",
-                        onClick = onPrepare,
+                        onClick = { onPrepare?.invoke() },
+                        enabled = onPrepare != null,
                         focusTokens = focusTokens,
                     )
                 }

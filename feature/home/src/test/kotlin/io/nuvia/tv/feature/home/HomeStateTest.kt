@@ -217,6 +217,32 @@ class HomeAma004Test {
         )
     }
 
+    @Test fun initialFocusHeaderWhenNoBackAction() {
+        // NUV-AMA-008 (M2) : sans onBack réel, pas de bouton mort
+        // focalisé dans les états non prêts.
+        assertEquals(
+            HomeInitialFocusTarget.HEADER,
+            homeInitialFocusTarget(
+                HomeUiState.Loading,
+                hasStateAction = false,
+            ),
+        )
+        assertEquals(
+            HomeInitialFocusTarget.HEADER,
+            homeInitialFocusTarget(
+                HomeUiState.Error("réseau"),
+                hasStateAction = false,
+            ),
+        )
+        assertEquals(
+            HomeInitialFocusTarget.STATE_ACTION,
+            homeInitialFocusTarget(
+                HomeUiState.Loading,
+                hasStateAction = true,
+            ),
+        )
+    }
+
     @Test fun initialFocusNoneWhenHostDisables() {
         assertEquals(
             HomeInitialFocusTarget.NONE,
