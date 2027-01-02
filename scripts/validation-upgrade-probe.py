@@ -66,7 +66,7 @@ def seed():
         values = focused_label(root)
         if "Favori" in values:
             raise RuntimeError("Unexpected pre-existing favorite")
-        values -= {"Applications", "OK pour lancer · touche Menu : favori", "TV", "Application TV", "Application Android", "Application"}
+        values -= {"Applications", "OK pour lancer · touche Menu : favori", "TV", "Application TV", "Application Android", "Application", "Sans entrée TV"}
         return next(iter(values)) if len(values) == 1 else None
     title = wait_for(app_title)
     key(82)
