@@ -1,0 +1,41 @@
+name: Wrapper integrity
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  wrapper:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify genuine wrapper and distribution
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cmd.exe /c gradlew.bat --version
+          else
+            ./gradlew --version
+          fi
+      - name: Reject tampered JAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          jar=gradle/wrapper/gradle-wrapper.jar
+          cp "$jar" "$jar.original"
+          trap 'mv "$jar.original" "$jar"' EXIT
+          printf 'tampered' >> "$jar"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            if cmd.exe /c gradlew.bat --version; then exit 1; fi
+          else
+            if ./gradlew --version; then exit 1; fi
+          fi
