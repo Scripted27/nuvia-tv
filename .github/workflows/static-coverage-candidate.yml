@@ -1,0 +1,102 @@
+name: Static analysis and coverage (candidate)
+# NUV-LUM-017 candidate: manual dispatch only. Not part of the
+# NUVIA Integration Gate until lint baseline and coverage thresholds
+# are reviewed and promoted by a separate decision.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lint-and-coverage:
+    name: Android lint and JVM coverage (candidate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: nuvia-tv
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: Scripted27/nuvia-design
+          ref: f78037eabee2b3111798c424fce91a8cd59665d6
+          path: nuvia-design
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - run: sdkmanager "platforms;android-36" "platforms;android-37.1"
+      - name: Verify engine pin
+        run: test "$(git -C nuvia-design rev-parse HEAD)" = f78037eabee2b3111798c424fce91a8cd59665d6
+      - name: Android lint (app and platform)
+        working-directory: nuvia-tv
+        run: >-
+          ./gradlew --no-daemon --dependency-verification strict
+          -PandroidBuild=true --continue
+          :app:lintDebug :platform:android:lintDebug
+      - name: JVM coverage via JaCoCo init script (no build file change)
+        working-directory: nuvia-tv
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/jacoco-init.gradle.kts" <<'KTS'
+          allprojects {
+              plugins.withId("org.jetbrains.kotlin.jvm") {
+                  apply(plugin = "jacoco")
+                  tasks.withType<Test> {
+                      extensions.configure<JacocoTaskExtension> { isEnabled = true }
+                  }
+                  tasks.register<JacocoReport>("jacocoCandidateReport") {
+                      dependsOn(tasks.named("test"))
+                      reports {
+                          xml.required.set(true)
+                          html.required.set(true)
+                      }
+                      val main = extensions.getByType<SourceSetContainer>()["main"]
+                      classDirectories.setFrom(main.output)
+                      sourceDirectories.setFrom(main.allSource.srcDirs)
+                      executionData.setFrom(fileTree(layout.buildDirectory) {
+                          include("jacoco/*.exec")
+                      })
+                  }
+              }
+          }
+          KTS
+          ./gradlew --no-daemon --dependency-verification strict
+          -I "$RUNNER_TEMP/jacoco-init.gradle.kts" --continue
+          :core:model:jacocoCandidateReport
+          :feature:updates:jacocoCandidateReport
+          :feature:diagnostics:jacocoCandidateReport
+          :feature:provisioning:jacocoCandidateReport
+      - name: Report coverage counters
+        if: always()
+        working-directory: nuvia-tv
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          found = 0
+          for report in sorted(Path('.').glob('**/build/reports/jacoco/**/jacocoCandidateReport.xml')):
+              root = ET.parse(report).getroot()
+              for counter in root.findall('counter'):
+                  if counter.get('type') in ('LINE', 'BRANCH'):
+                      covered = int(counter.get('covered')); missed = int(counter.get('missed'))
+                      total = covered + missed
+                      pct = (100.0 * covered / total) if total else 0.0
+                      print(report, counter.get('type'), covered, '/', total, f'{pct:.1f}%')
+                      found += 1
+          if not found:
+              raise SystemExit('No JaCoCo XML report produced')
+          PY
+      - name: Upload lint and coverage reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: static-coverage-candidate-reports
+          path: |
+            nuvia-tv/app/build/reports/lint-results-debug.*
+            nuvia-tv/platform/android/build/reports/lint-results-debug.*
+            nuvia-tv/**/build/reports/jacoco/**
+          if-no-files-found: warn
+          retention-days: 14
