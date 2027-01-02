@@ -20,6 +20,8 @@ jobs:
           --metadata gradle/verification-metadata.xml
           --report dependency-qualification-report.json
           --expected-count 793
+      - name: NUV-SEC-001 protected-coordinate security gate
+        run: python3 tools/security_gate.py --metadata gradle/verification-metadata.xml
       - name: Upload dependency qualification report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
