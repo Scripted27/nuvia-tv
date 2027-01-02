@@ -7,3 +7,5 @@
 - PGP: 793/720 empreintes SHA-256 ne sont pas des signatures cryptographiques PGP; verify-signatures=false. Notice tierce transitive incomplète. Aucun ajout produit, aucune fusion, publication, signature durable ou installation MiBox; aucune dépense engagée.
 
 - Première CI TV 53289976067 : build et signature jetable validés ; transport ADB disparu avant installation. Correctif : endpoint unique 5037, contrôle transport et nouvelle tentative bornée uniquement dans le préflight frais, sans réduire les assertions de sécurité/persistance.
+
+- Deuxième CI TV 53290892606 : le socket ADB explicite tcp:127.0.0.1:5037 empêche le démarrage automatique du daemon (« cannot start server on remote host »). Retrait de toutes les surcharges ADB serveur et PATH SDK explicite, sans changer le scénario d'upgrade. Design 53289753566 : sept jobs verts, barrière comprise.

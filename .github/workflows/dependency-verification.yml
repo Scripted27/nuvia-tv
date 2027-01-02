@@ -95,10 +95,12 @@ jobs:
           echo "no" | avdmanager create avd --force --name nuvia-tv-ci --package "system-images;android-36;android-tv;x86_64" --device "tv_1080p"
           test -x "$ANDROID_HOME/emulator/emulator"
           mkdir -p "$HOME/.android"
-          # Each job owns a fresh runner and a single emulator. Use the same
-          # default ADB server endpoint for shell, emulator and Python.
+          # Use the local SDK daemon's native default socket. Setting
+          # ADB_SERVER_SOCKET to tcp:127.0.0.1:5037 makes adb treat it as
+          # remote and refuse to auto-start a daemon on a fresh runner.
           unset ADB_SERVER_PORT ANDROID_ADB_SERVER_PORT ADB_SERVER_SOCKET
-          export ADB_SERVER_SOCKET=tcp:127.0.0.1:5037
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          test -x "$ANDROID_HOME/platform-tools/adb"
           export ANDROID_SERIAL=emulator-5556
           TV_ADB_KEY="$HOME/.android/adbkey-tv-ci"
           rm -f "$TV_ADB_KEY" "$TV_ADB_KEY.pub"
@@ -107,10 +109,21 @@ jobs:
           # Restart the dedicated runner-local server before boot.
           adb kill-server >/dev/null 2>&1 || true
           adb start-server
+          adb devices -l > validation-evidence/adb-start.txt
           "$ANDROID_HOME/emulator/emulator" -avd nuvia-tv-ci -port 5556 -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 1536 > validation-evidence/tv-emulator.log 2>&1 &
           TV_EMULATOR_PID=$!
           echo "$TV_EMULATOR_PID" > validation-evidence/tv-emulator.pid
-          trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
+          cleanup_emulator() {
+            local rc="$1"
+            if [[ "$rc" != 0 ]]; then
+              adb devices -l >&2 || true
+              tail -n 100 "$GITHUB_WORKSPACE/validation-evidence/tv-emulator.log" >&2 || true
+            fi
+            adb -s "$ANDROID_SERIAL" emu kill >/dev/null 2>&1 || true
+            kill "$TV_EMULATOR_PID" 2>/dev/null || true
+            exit "$rc"
+          }
+          trap 'cleanup_emulator "$?"' EXIT
           BOOTED=0
           for attempt in $(seq 1 240); do
             TV_STATE="$(adb -s "$ANDROID_SERIAL" get-state 2>/dev/null || true)"
