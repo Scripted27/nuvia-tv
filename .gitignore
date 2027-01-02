@@ -1,3 +1,9 @@
+.gradle/
+.kotlin/
+**/build/
+local.properties
+.idea/
+*.iml
 
 # Local signing material and secrets
 *.jks
@@ -8,7 +14,11 @@
 *.pem
 keystore.properties
 signing.properties
-local.properties
 .env
 .env.*
 !.env.example
+
+# Ephemeral validation outputs
+validation-output/
+validation-unsigned/
+validation-evidence/

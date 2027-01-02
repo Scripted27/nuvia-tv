@@ -62,3 +62,33 @@ Android 7.0 minimum (API 24) · `io.nuvia.tv` · [Scripted27](https://github.com
 ## Propriété intellectuelle et sécurité
 
 Copyright © 2026–2027 Belkacem BENSMAÏNE. Tous droits réservés. Dépôt public consultable, non open source. Voir la [licence propriétaire](LICENSE), les [notices tierces](NOTICE), les [conditions de contribution](CONTRIBUTING.md) et la [politique de sécurité](SECURITY.md). Les droits des tiers, les conditions GitHub et les exceptions légales applicables restent préservés.
+
+## Compilation
+
+Préparer JDK 17 et Gradle 9.9.4. Pour la compilation Android, installer les plateformes SDK 36 et 37.1. Exécuter les commandes depuis la racine de Nuvia TV.
+
+**1. Vérifier les contrats Kotlin seuls**
+
+```sh
+./gradlew --no-daemon --dependency-verification strict :core:model:test :feature:updates:test \
+  :feature:diagnostics:test :feature:provisioning:test
+```
+
+**2. Préparer le moteur dans un nouveau dossier voisin**
+
+```sh
+git clone https://github.com/Scripted27/nuvia-design.git ../nuvia-design
+git -C ../nuvia-design checkout --detach 79c585bab27c31432d19178314c58a5b572b9fa9
+```
+
+**3. Assembler et tester l’interface**
+
+```sh
+./gradlew --no-daemon --dependency-verification strict -PandroidBuild=true :app:assembleDebug \
+  :feature:home:testDebugUnitTest :feature:settings:testDebugUnitTest
+```
+
+Le fichier de développement se trouve dans `app/build/outputs/apk/debug/`. Le [workflow Android TV](.github/workflows/android-integration.yml) détaille les tests instrumentés et le parcours sur émulateur.
+
+
+Qualification de cette candidate : voir [NUV-LUM-016](docs/evidence/nuv-lum-016.md). Les mesures ci-dessus sont historiques et non une qualification du SHA courant.

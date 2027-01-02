@@ -1,0 +1,46 @@
+name: Nuvia integration
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  wrapper:
+    uses: ./.github/workflows/wrapper-integrity.yml
+  dependencies:
+    uses: ./.github/workflows/dependency-verification.yml
+  android:
+    uses: ./.github/workflows/android-integration.yml
+  core:
+    uses: ./.github/workflows/core-model.yml
+  regressions:
+    uses: ./.github/workflows/validation-script-tests.yml
+  integration-gate:
+    name: NUVIA Integration Gate
+    if: ${{ always() }}
+    needs: [wrapper, dependencies, android, core, regressions]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every mandatory job to have succeeded
+        env:
+          WRAPPER: ${{ needs.wrapper.result }}
+          DEPENDENCIES: ${{ needs.dependencies.result }}
+          ANDROID: ${{ needs.android.result }}
+          CORE: ${{ needs.core.result }}
+          REGRESSIONS: ${{ needs.regressions.result }}
+        run: |
+          set -euo pipefail
+          require_success() {
+            [[ $# -eq 5 ]] || return 1
+            for result in "$@"; do [[ "$result" == success ]] || return 1; done
+          }
+          require_success success success success success success
+          for bad in failure cancelled skipped ''; do
+            if require_success "$bad" success success success success; then exit 1; fi
+          done
+          if require_success success success success success; then exit 1; fi
+          require_success "$WRAPPER" "$DEPENDENCIES" "$ANDROID" "$CORE" "$REGRESSIONS"
+          echo "All mandatory checks passed"

@@ -1,0 +1,3 @@
+# Règles de contribution
+
+Lire [le plan maître](docs/MASTER.md) avant toute modification. Travailler sur une branche dédiée, avec une PR limitée, des tests exécutés et les limites documentées. Ne pas modifier main directement, fusionner, engager de frais ou inventer de mesures. Le moteur provient uniquement du dépôt indépendant Nuvia Design, épinglé dans la CI ; ne pas le dupliquer. Toute évolution de contrat nécessite une décision documentée. Ne pas utiliser de secrets dans le dépôt, de permissions privilégiées non justifiées, d'API cachées ou de contournements OEM. Aucune publication sans validation du propriétaire.

@@ -1,0 +1,463 @@
+name: Durable validation signing
+on:
+  workflow_dispatch:
+    inputs:
+      owner_approved:
+        description: "Owner has explicitly authorized this exact validation signing run"
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build-unsigned:
+    if: github.ref == 'refs/heads/main' && inputs.owner_approved == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: nuvia-tv
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Scripted27/nuvia-design
+          ref: f78037eabee2b3111798c424fce91a8cd59665d6
+          path: nuvia-design
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+      - run: sdkmanager "platforms;android-37.1" "build-tools;36.0.0"
+      - name: Verify engine and dependency metadata
+        run: |
+          test "$(git -C nuvia-design rev-parse HEAD)" = f78037eabee2b3111798c424fce91a8cd59665d6
+          test -s nuvia-tv/gradle/verification-metadata.xml
+          git -C nuvia-tv ls-files --error-unmatch gradle/verification-metadata.xml
+          test -z "$(git -C nuvia-tv status --porcelain -- gradle/verification-metadata.xml)"
+      - name: Assemble unsigned validation pair (no signing secrets)
+        working-directory: nuvia-tv
+        run: bash scripts/build-validation-apks.sh
+      - name: Transfer unsigned pair within this run
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: unsigned-validation-pair
+          path: nuvia-tv/validation-unsigned/
+          if-no-files-found: error
+          retention-days: 1
+  sign:
+    needs: build-unsigned
+    if: github.ref == 'refs/heads/main' && inputs.owner_approved == true
+    runs-on: ubuntu-latest
+    environment: nuvia-validation
+    timeout-minutes: 45
+    steps:
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+      - run: sdkmanager "platforms;android-37.1" "build-tools;36.0.0"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: unsigned-validation-pair
+          path: nuvia-tv/validation-unsigned
+      - name: Verify artifact provenance and unsigned pair
+        working-directory: nuvia-tv/validation-unsigned
+        run: |
+          set -euo pipefail
+          test "$(cat source-commit.txt)" = "$GITHUB_SHA"
+          test "$(wc -l < SHA256SUMS)" = 2
+          grep -Eq '^[0-9a-f]{64}  nuvia-unsigned-1\.apk$' SHA256SUMS
+          grep -Eq '^[0-9a-f]{64}  nuvia-unsigned-2\.apk$' SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+          test "$(find . -maxdepth 1 -type f | wc -l)" = 4
+      - name: Validate owner encryption key before signing
+        env:
+          PUBLIC_KEY: ${{ vars.NUVIA_VALIDATION_RECIPIENT_PUBLIC_KEY }}
+          FINGERPRINT: ${{ vars.NUVIA_VALIDATION_RECIPIENT_FINGERPRINT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ring="$(mktemp -d)"
+          printf '%s\n' "GNUPGHOME=$ring" >> "$GITHUB_ENV"
+          # Validate only an owner-pinned public encryption key. Never sign here.
+          : "${PUBLIC_KEY:?Owner public encryption key required}"
+          : "${FINGERPRINT:?Owner public fingerprint required}"
+          [[ "$FINGERPRINT" =~ ^[0-9A-F]{40}$ ]]
+          # Do not pass an accidentally configured private-key block to GnuPG.
+          [[ $(grep -cFx -- '-----BEGIN PGP PUBLIC KEY BLOCK-----' <<< "$PUBLIC_KEY") == 1 ]]
+          [[ $(grep -cFx -- '-----END PGP PUBLIC KEY BLOCK-----' <<< "$PUBLIC_KEY") == 1 ]]
+          if grep -Eq -- '-----((BEGIN|END) PGP (PRIVATE|SECRET) KEY BLOCK)-----' <<< "$PUBLIC_KEY"; then
+            exit 1
+          fi
+          # Require one public primary key with the exact independently supplied pin.
+          # Inspect before importing; reject secret-key packet types without printing packet data.
+          packets="$(printf '%s' "$PUBLIC_KEY" | gpg --homedir "$ring" --batch --list-packets 2>/dev/null)"
+          if grep -Eq '^:secret (sub )?key packet:' <<< "$packets"; then exit 1; fi
+          printf '%s' "$PUBLIC_KEY" | gpg --homedir "$ring" --batch --import >/dev/null 2>&1
+          actual="$(gpg --homedir "$ring" --batch --with-colons --list-keys | awk -F: '$1=="pub"{next_fpr=1;next} $1=="fpr" && next_fpr {print $10;next_fpr=0}')"
+          [[ "$actual" == "$FINGERPRINT" ]]
+          # Prove current encryption capability (e.g. not expired or revoked).
+          printf 'test' | gpg --homedir "$ring" --batch --trust-model always --recipient "$FINGERPRINT" --encrypt >/dev/null
+      - name: Sign on isolated runner (no Gradle or candidate build scripts)
+        working-directory: nuvia-tv
+        env:
+          NUVIA_KEYSTORE_BASE64: ${{ secrets.NUVIA_KEYSTORE_BASE64 }}
+          NUVIA_KEYSTORE_PASSWORD: ${{ secrets.NUVIA_KEYSTORE_PASSWORD }}
+          NUVIA_KEY_ALIAS: ${{ secrets.NUVIA_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          : "${NUVIA_KEYSTORE_BASE64:?}"
+          : "${NUVIA_KEYSTORE_PASSWORD:?}"
+          : "${NUVIA_KEY_ALIAS:?}"
+          umask 077
+          keydir="$(mktemp -d)"
+          trap 'rm -rf "$keydir"' EXIT
+          printf '%s' "$NUVIA_KEYSTORE_BASE64" | base64 --decode > "$keydir/validation.p12"
+          unset NUVIA_KEYSTORE_BASE64
+          test -s "$keydir/validation.p12"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p validation-output
+          for version in 1 2; do
+            "$tools/zipalign" -P 16 -f 4 "validation-unsigned/nuvia-unsigned-$version.apk" "$keydir/aligned.apk"
+            "$tools/apksigner" sign --ks "$keydir/validation.p12" --ks-type PKCS12 \
+              --ks-key-alias "$NUVIA_KEY_ALIAS" --ks-pass env:NUVIA_KEYSTORE_PASSWORD \
+              --key-pass env:NUVIA_KEYSTORE_PASSWORD --v2-signing-enabled true \
+              --out "validation-output/nuvia-validation-$version.apk" "$keydir/aligned.apk"
+          done
+      - name: Verify signed package, certificate and versions
+        working-directory: nuvia-tv
+        env:
+          NUVIA_EXPECTED_CERT_SHA256: ${{ secrets.NUVIA_EXPECTED_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          : "${NUVIA_EXPECTED_CERT_SHA256:?Expected independently verified certificate fingerprint required}"
+          : "${ANDROID_HOME:?}"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          test -x "$signer"
+          aapt="$(dirname "$signer")/aapt"
+          expected="$(printf '%s' "$NUVIA_EXPECTED_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          verify() {
+            local apk="$1" code="$2" report cert badging package_line
+            test -s "$apk" || return 1
+            report="$("$signer" verify --verbose --print-certs "$apk")" || return 1
+            grep -Fxq "Verified using v2 scheme (APK Signature Scheme v2): true" <<< "$report" || return 1
+            cert="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$report")" || return 1
+            [[ "$cert" == "$expected" ]] || return 1
+            [[ "$(grep -c '^Signer #[0-9]* certificate SHA-256 digest:' <<< "$report")" == 1 ]] || return 1
+            badging="$("$aapt" dump badging "$apk")" || return 1
+            package_line="$(grep '^package:' <<< "$badging")" || return 1
+            [[ "$package_line" != *$'\n'* ]] || return 1
+            [[ "$package_line" == "package: name='io.nuvia.tv' versionCode='$code' versionName='0.1.0-alpha.validation.$code'"* ]] || return 1
+          }
+          verify validation-output/nuvia-validation-1.apk 1 || { echo "Baseline APK identity verification failed" >&2; exit 1; }
+          verify validation-output/nuvia-validation-2.apk 2 || { echo "Upgrade APK identity verification failed" >&2; exit 1; }
+          sha256sum validation-output/nuvia-validation-1.apk validation-output/nuvia-validation-2.apk
+          printf 'Certificate verified: %s\nVersion upgrade: 1 -> 2\n' "$expected"
+      - name: Start dedicated Android TV emulator and verify signed upgrade
+        run: |
+          set -Eeuo pipefail
+          mkdir -p validation-evidence
+          sudo chown "$USER" /dev/kvm
+          sudo chmod u+rw /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          sdkmanager --install "emulator" "system-images;android-36;android-tv;x86_64"
+          echo "no" | avdmanager create avd --force --name nuvia-tv-ci --package "system-images;android-36;android-tv;x86_64" --device "tv_1080p"
+          test -x "$ANDROID_HOME/emulator/emulator"
+          mkdir -p "$HOME/.android"
+          # Use the local SDK daemon's native default socket. Setting
+          # ADB_SERVER_SOCKET to tcp:127.0.0.1:5037 makes adb treat it as
+          # remote and refuse to auto-start a daemon on a fresh runner.
+          unset ADB_SERVER_PORT ANDROID_ADB_SERVER_PORT ADB_SERVER_SOCKET
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          export ANDROID_SERIAL=emulator-5556
+          TV_ADB_KEY="$HOME/.android/adbkey-tv-ci"
+          rm -f "$TV_ADB_KEY" "$TV_ADB_KEY.pub"
+          adb keygen "$TV_ADB_KEY"
+          export ADB_VENDOR_KEYS="$TV_ADB_KEY"
+          # Restart the dedicated runner-local server before boot.
+          adb kill-server >/dev/null 2>&1 || true
+          adb start-server
+          adb devices -l > validation-evidence/adb-start.txt
+          "$ANDROID_HOME/emulator/emulator" -avd nuvia-tv-ci -port 5556 -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 1536 > validation-evidence/tv-emulator.log 2>&1 &
+          TV_EMULATOR_PID=$!
+          echo "$TV_EMULATOR_PID" > validation-evidence/tv-emulator.pid
+          cleanup_emulator() {
+            local rc="$1"
+            if [[ "$rc" != 0 ]]; then
+              adb devices -l >&2 || true
+              tail -n 100 "$GITHUB_WORKSPACE/validation-evidence/tv-emulator.log" >&2 || true
+            fi
+            adb -s "$ANDROID_SERIAL" emu kill >/dev/null 2>&1 || true
+            kill "$TV_EMULATOR_PID" 2>/dev/null || true
+            exit "$rc"
+          }
+          trap 'cleanup_emulator "$?"' EXIT
+          BOOTED=0
+          for attempt in $(seq 1 240); do
+            TV_STATE="$(adb -s "$ANDROID_SERIAL" get-state 2>/dev/null || true)"
+            TV_BOOT_VALUE=""
+            if [ "$TV_STATE" = "device" ]; then
+              # Read the complete output before testing it. grep -q can close
+              # the pipe early and make adb report a broken pipe under pipefail.
+              TV_BOOT_VALUE="$(timeout 10s adb -s "$ANDROID_SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+            fi
+            if [ "$TV_STATE" = "device" ] && [ "$TV_BOOT_VALUE" = "1" ]; then
+              BOOTED=1
+              break
+            fi
+            if [ "$((attempt % 15))" -eq 0 ]; then
+              adb start-server >/dev/null 2>&1 || true
+              adb reconnect offline >/dev/null 2>&1 || true
+              adb devices -l >> validation-evidence/tv-adb-devices.txt 2>&1 || true
+            fi
+            sleep 1
+          done
+          if [ "$BOOTED" -ne 1 ]; then
+            adb devices -l > validation-evidence/tv-adb-devices.txt 2>&1 || true
+            tail -n 300 validation-evidence/tv-emulator.log || true
+            echo "Android TV emulator did not complete boot in time." >&2
+            exit 1
+          fi
+          PACKAGE_MANAGER_READY=0
+          for attempt in $(seq 1 60); do
+            if timeout 10s adb -s "$ANDROID_SERIAL" shell cmd package list packages >/dev/null 2>&1; then
+              PACKAGE_MANAGER_READY=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$PACKAGE_MANAGER_READY" -ne 1 ]; then
+            adb -s "$ANDROID_SERIAL" logcat -d -t 16000 > validation-evidence/tv-boot-logcat.txt 2>&1 || true
+            echo "Android TV PackageManager remained unavailable." >&2
+            exit 1
+          fi
+          # Reconfirm transport after package manager readiness; fail closed.
+          timeout 90s adb -s "$ANDROID_SERIAL" wait-for-device
+          test "$(adb -s "$ANDROID_SERIAL" get-state)" = device
+          test "$(adb -s "$ANDROID_SERIAL" shell getprop ro.kernel.qemu | tr -d '\r')" = 1
+          cd nuvia-tv
+          adb logcat -c
+          # The pair was checked in the preceding step. No checkout or project scripts.
+          probe="$RUNNER_TEMP/nuvia-inline-upgrade-probe.py"
+          cat > "$probe" <<'PY'
+          #!/usr/bin/env python3
+          """Exercise real launcher favorites through Android accessibility and D-pad only."""
+          import os
+          import pathlib
+          import re
+          import subprocess
+          import sys
+          import time
+          import xml.etree.ElementTree as ET
+          
+          PACKAGE = "io.nuvia.tv"
+          STATE = pathlib.Path(os.environ["NUVIA_PROBE_STATE"])
+          SERIAL = os.environ["ANDROID_SERIAL"]
+          
+          def adb(*args):
+              return subprocess.check_output(["adb", "-s", SERIAL, *args], text=True, timeout=40)
+          
+          def key(code):
+              adb("shell", "input", "keyevent", str(code))
+          
+          def snapshot():
+              adb("shell", "uiautomator", "dump", "/sdcard/nuvia-probe.xml")
+              try:
+                  root = ET.fromstring(adb("shell", "cat", "/sdcard/nuvia-probe.xml"))
+              finally:
+                  adb("shell", "rm", "-f", "/sdcard/nuvia-probe.xml")
+              if not any(n.get("package") == PACKAGE for n in root.iter("node")):
+                  raise RuntimeError("Nuvia UI is not visible")
+              return root
+          
+          def labels(node):
+              return {n.get(attr, "").strip() for n in node.iter("node")
+                      if n.get("package") == PACKAGE for attr in ("text", "content-desc")} - {""}
+          
+          def wait_for(predicate):
+              for _ in range(15):
+                  root = snapshot()
+                  result = predicate(root)
+                  if result:
+                      return result
+                  time.sleep(1)
+              raise RuntimeError("Expected product UI assertion not reached")
+          
+          def focused_label(root):
+              for n in root.iter("node"):
+                  if n.get("focused") == "true" and n.get("package") == PACKAGE:
+                      return labels(n)
+              return set()
+          
+          def preflight(fresh=False):
+              if not re.fullmatch(r"emulator-[0-9]+", SERIAL):
+                  raise RuntimeError("Dedicated emulator required")
+              # Only a transient transport exception at fresh preflight is retried.
+              # A non-emulator assertion still fails immediately.
+              for attempt in range(12 if fresh else 1):
+                  try:
+                      state = adb("get-state").strip()
+                      qemu = adb("shell", "getprop", "ro.kernel.qemu").strip()
+                  except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                      if not fresh or attempt == 11:
+                          raise
+                      time.sleep(2)
+                      continue
+                  if state != "device" or qemu != "1":
+                      raise RuntimeError("Emulator not available")
+                  break
+              if fresh:
+                  packages = adb("shell", "pm", "list", "packages", "-u").splitlines()
+                  if "package:android" not in packages or any(
+                          not re.fullmatch(r"package:[A-Za-z0-9_.]+", line) for line in packages):
+                      raise RuntimeError("PackageManager listing incomplete or malformed")
+                  if "package:" + PACKAGE in packages:
+                      raise RuntimeError("Use a fresh emulator. Existing package or retained data detected")
+              if not STATE.parent.is_dir():
+                  raise RuntimeError("Host evidence directory missing")
+          
+          def app_title(root):
+              # EngineCard merges title, app kind and optional badge into content-desc.
+              values = focused_label(root)
+              if "Favori" in values or any(v.endswith(", Favori") for v in values):
+                  raise RuntimeError("Unexpected pre-existing favorite")
+              for value in values:
+                  for suffix in (", Application TV, TV", ", Application TV", ", Sans entrée TV"):
+                      if value.endswith(suffix):
+                          return value[:-len(suffix)]
+              values -= {"Applications", "OK pour lancer · touche Menu : favori", "TV",
+                         "Application TV", "Sans entrée TV"}
+              return next(iter(values)) if len(values) == 1 else None
+          
+          
+          def selected_card(root, title):
+              values = focused_label(root)
+              return (title in values and "Favori" in values) or any(
+                  f"{title}, {kind}, Favori" in values for kind in ("Application TV", "Sans entrée TV"))
+          
+          
+          def seed():
+              if STATE.exists():
+                  raise RuntimeError("Probe state already exists")
+              wait_for(lambda r: "Aucun favori pour le moment." in labels(r) or
+                       "Applications" in focused_label(r))
+              wait_for(lambda r: "Applications" in focused_label(r))
+              key(23)
+              wait_for(lambda r: "OK pour lancer · touche Menu : favori" in labels(r))
+              title = wait_for(app_title)
+              key(82)
+              wait_for(lambda r: selected_card(r, title))
+              key(4)
+              wait_for(lambda r: title in labels(r) and "Votre premier favori" in labels(r))
+              STATE.write_text(title, encoding="utf-8")
+              print("Real app favorite created and confirmed in Home")
+          
+          def verify():
+              title = STATE.read_text(encoding="utf-8")
+              if not title:
+                  raise RuntimeError("Missing seeded favorite")
+              wait_for(lambda r: title in labels(r) and "Votre premier favori" in labels(r))
+              print("Real favorite persisted and is visible in Home")
+          
+          if __name__ == "__main__":
+              if len(sys.argv) != 2 or sys.argv[1] not in ("preflight", "seed", "verify"):
+                  raise SystemExit("Usage: validation-upgrade-probe.py preflight|seed|verify")
+              preflight(fresh=sys.argv[1] == "preflight")
+              if sys.argv[1] == "seed":
+                  seed()
+              elif sys.argv[1] == "verify":
+                  verify()
+          PY
+          {
+            test -r "$probe"
+            command -v python3 >/dev/null
+            command -v adb >/dev/null
+            umask 077
+            state_dir="$(mktemp -d)"
+            trap 'rc=$?; rm -rf "$state_dir"; cleanup_emulator "$rc"' EXIT
+            export NUVIA_PROBE_STATE="$state_dir/favorite"
+            : "${ANDROID_SERIAL:?Dedicated emulator serial required}"
+            [[ "$ANDROID_SERIAL" =~ ^emulator-[0-9]+$ ]]
+            export ANDROID_SERIAL
+            # The verifier has already required exact codes and names for both files.
+            old_version=1
+            new_version=2
+            stop_and_check() {
+              local processes
+              adb shell am force-stop io.nuvia.tv
+              processes="$(adb shell ps -A -o NAME | tr -d '\r')"
+              grep -Eq '^[[:space:]]*NAME[[:space:]]*$' <<< "$processes"
+              grep -Eq '^[[:space:]]*system_server[[:space:]]*$' <<< "$processes"
+              if grep -Eq '^[[:space:]]*io\.nuvia\.tv(:[^[:space:]]+)?[[:space:]]*$' <<< "$processes"; then
+                echo "Nuvia process still running" >&2
+                return 1
+              fi
+            }
+            assert_version() {
+              local report actual
+              report="$(adb shell dumpsys package io.nuvia.tv | tr -d '\r')"
+              actual="$(printf '%s\n' "$report" | sed -n 's/^[[:space:]]*versionCode=\([0-9][0-9]*\).*/\1/p')"
+              [[ "$actual" == "$1" ]] || { echo "Installed version mismatch" >&2; return 1; }
+            }
+            launch() {
+              local result
+              result="$(adb shell am start -W -n io.nuvia.tv/.MainActivity | tr -d '\r')"
+              printf '%s\n' "$result"
+              grep -Eq '^Status: ok[[:space:]]*$' <<< "$result"
+              if grep -Eiq 'error:|exception|status: timeout' <<< "$result"; then return 1; fi
+              adb shell pidof io.nuvia.tv >/dev/null
+            }
+            python3 "$probe" preflight
+            adb install validation-output/nuvia-validation-1.apk
+            assert_version "$old_version"
+            launch
+            python3 "$probe" seed
+            python3 "$probe" verify
+            stop_and_check
+            launch
+            python3 "$probe" verify
+            stop_and_check
+            adb install -r validation-output/nuvia-validation-2.apk
+            assert_version "$new_version"
+            launch
+            python3 "$probe" verify
+            adb shell pidof io.nuvia.tv >/dev/null
+            echo "Upgrade and product-level persistence probe passed"
+          } > ../validation-evidence/upgrade.txt
+          cat ../validation-evidence/upgrade.txt
+          adb logcat -b crash -d > ../validation-evidence/crashes.txt
+          if grep -Fq 'Process: io.nuvia.tv,' ../validation-evidence/crashes.txt; then exit 1; fi
+      - name: Encrypt validation pair for owner
+        working-directory: nuvia-tv
+        env:
+          FINGERPRINT: ${{ vars.NUVIA_VALIDATION_RECIPIENT_FINGERPRINT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd validation-output
+          sha256sum nuvia-validation-1.apk nuvia-validation-2.apk > SHA256SUMS
+          printf '%s\n' "$GITHUB_SHA" > source-commit.txt
+          cp ../../validation-evidence/upgrade.txt upgrade.txt
+          tar -cf - nuvia-validation-1.apk nuvia-validation-2.apk SHA256SUMS source-commit.txt upgrade.txt |
+            gpg --batch --trust-model always --recipient "$FINGERPRINT" --encrypt --output validation.tar.gpg
+          test -s validation.tar.gpg
+          sha256sum validation.tar.gpg
+      - name: Retain encrypted validation archive (not a release)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nuvia-encrypted-validation
+          path: nuvia-tv/validation-output/validation.tar.gpg
+          if-no-files-found: error
+          retention-days: 2
+      - name: Remove temporary signing output
+        if: always()
+        run: |
+          rm -rf nuvia-tv/validation-output nuvia-tv/validation-unsigned
+          rm -f "$RUNNER_TEMP/nuvia-inline-upgrade-probe.py"
+          if [[ -n "${GNUPGHOME:-}" ]]; then rm -rf "$GNUPGHOME"; fi

@@ -1,0 +1,85 @@
+name: Wrapper integrity
+on:
+  workflow_call:
+  pull_request:
+    branches-ignore: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  wrapper:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify genuine wrapper Linux
+        if: runner.os == 'Linux'
+        run: ./gradlew --version
+      - name: Verify genuine wrapper Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $output = & .\gradlew.bat --version
+          $output | Write-Output
+          if ($LASTEXITCODE -ne 0 -or ($output -join "`n") -notmatch 'Gradle 9\.9\.4') { throw "Wrapper version not proven" }
+      - name: Reject tampered JAR
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          jar=gradle/wrapper/gradle-wrapper.jar
+          cp "$jar" "$jar.original"
+          trap 'mv "$jar.original" "$jar"' EXIT
+          printf 'tampered' >> "$jar"
+          mkdir -p fake-java/bin
+          printf '#!/usr/bin/env bash\ntouch java-executed\nexit 0\n' > fake-java/bin/java
+          chmod +x fake-java/bin/java
+          if [[ "$RUNNER_OS" != Windows ]]; then
+            export JAVA_HOME="$PWD/fake-java"
+            if ./gradlew --version; then exit 1; fi
+            test ! -e java-executed
+          fi
+      - name: Prove Windows checksum gate precedes Java
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $false
+          $jar = (Resolve-Path "gradle/wrapper/gradle-wrapper.jar").Path
+          $original = [IO.File]::ReadAllBytes($jar)
+          $previousJava = $env:JAVA_HOME
+          $fake = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
+          try {
+            New-Item -ItemType Directory -Force "$fake/bin" | Out-Null
+            # Compile a deterministic native launcher sentinel with the installed .NET Framework compiler.
+            $compiler = Join-Path $env:SystemRoot "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+            if (-not (Test-Path $compiler)) { throw "Sentinel compiler unavailable" }
+            $env:NUVIA_WRAPPER_SENTINEL = Join-Path $fake "executed"
+            $source = Join-Path $fake "Sentinel.cs"
+            Set-Content -Path $source -Encoding ascii -Value 'class Sentinel { static int Main(string[] args) { System.IO.File.WriteAllText(System.Environment.GetEnvironmentVariable("NUVIA_WRAPPER_SENTINEL"), "executed"); return 0; } }'
+            & $compiler /nologo /target:exe "/out:$fake/bin/java.exe" $source
+            if ($LASTEXITCODE -ne 0) { throw "Sentinel compilation failed" }
+            $env:JAVA_HOME = $fake
+            & .\gradlew.bat
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path $env:NUVIA_WRAPPER_SENTINEL)) { throw "Positive sentinel failed" }
+            Remove-Item $env:NUVIA_WRAPPER_SENTINEL
+            [IO.File]::AppendAllText($jar, "tampered")
+            & .\gradlew.bat
+            if ($LASTEXITCODE -ne 1 -or (Test-Path $env:NUVIA_WRAPPER_SENTINEL)) { throw "Tampered JAR accepted or Java invoked" }
+            Write-Output "Tampered wrapper rejected before Java execution"
+            $global:LASTEXITCODE = 0
+          } finally {
+            [IO.File]::WriteAllBytes($jar, $original)
+            $env:JAVA_HOME = $previousJava
+            Remove-Item Env:NUVIA_WRAPPER_SENTINEL -ErrorAction SilentlyContinue
+            Remove-Item $fake -Recurse -Force
+          }
