@@ -6,6 +6,16 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class DiagnosticCollectorTest {
+    @Test fun splitKeyIsRemovedFromOwnFullAndExportPaths() {
+        val input = listOf("-----BEGIN PRIVATE KEY-----", "fixture-only", "-----END PRIVATE KEY-----")
+        for (granted in listOf(false, true)) {
+            val result = LogcatPlanner.collectLogcat({ granted }, false, { input }, { input })
+            assertFalse(result.lines.any { "fixture-only" in it })
+        }
+        val preview = DiagnosticExporter.preview(emptyMap(), input, emptyMap())
+        assertFalse(preview.lines.any { "fixture-only" in it })
+    }
+
     @Test fun ipAndMacExcluded() {
         val s = DiagnosticCollector.snapshot(RawDeviceInfo(null,null,null,null,null,
             null,null,null,null,null,null,null,null,null,null,"192.168.1.75","aa:bb:cc:dd:ee:ff",null,null))

@@ -109,11 +109,43 @@ object DiagnosticRedactor {
     private val PERSONAL_PATH = Regex("""(?i)(/storage/emulated/\d+|/sdcard|/home/[^/\s]+|/data/user/\d+)[^\s]*""")
     private val URL_QUERY = Regex("""(https?://[^\s?]+)\?[^\s]*""")
 
-    private val PRIVATE_KEY = Regex("""(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)""")
     private val KNOWN_TOKEN = Regex("""\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b""")
 
+    private val keyBoundary = Regex(
+        """(?i)-----(BEGIN|END) [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"""
+    )
+
+    /** Keep block state across log records, even with timestamps or a missing footer. */
+    fun redactLines(lines: List<String>): List<String> {
+        var depth = 0
+        return lines.map { line ->
+            var hidden = depth > 0
+            for (marker in keyBoundary.findAll(line)) {
+                if (marker.groupValues[1].equals("BEGIN", ignoreCase = true)) depth++
+                else if (depth > 0) depth--
+                hidden = true
+            }
+            if (hidden) MASK else redactText(line)
+        }
+    }
+
+    internal fun redactEvents(events: List<DiagnosticEvent>): List<DiagnosticEvent> {
+        val messages = redactLines(events.map { it.message })
+        return events.mapIndexed { index, event ->
+            event.copy(message = messages[index], attributes = redactAttributes(event.attributes))
+        }
+    }
+
+    internal fun redactErrors(errors: List<DiagnosticError>): List<DiagnosticError> {
+        val messages = redactLines(errors.map { it.message.orEmpty() })
+        return errors.mapIndexed { index, error ->
+            error.copy(message = error.message?.let { messages[index] })
+        }
+    }
+
     fun redactText(text: String): String {
-        var out = PRIVATE_KEY.replace(text, MASK)
+        if (keyBoundary.containsMatchIn(text)) return MASK
+        var out = text
         out = KNOWN_TOKEN.replace(out, MASK)
         out = SENSITIVE_FIELD.replace(out) { it.groupValues[1] + "=" + MASK }
         out = BEARER.replace(out) { "${it.groupValues[1]} $MASK" }
@@ -166,12 +198,12 @@ class StructuredLogBuffer(private val capacity: Int, private val retention: Rete
             events.removeFirst()
             droppedCount++
         }
-        events.addLast(event)
+        events.addLast(event.copy(attributes = event.attributes.toMap()))
     }
 
     @Synchronized fun snapshot(): List<DiagnosticEvent> {
         retention?.let { purgeExpired(it, clock()) }
-        return events.toList()
+        return events.map { it.copy(attributes = it.attributes.toMap()) }
     }
     @Synchronized fun clear() { events.clear() }
     @Synchronized fun purgeExpired(policy: RetentionPolicy, nowMillis: Long) {
@@ -179,7 +211,10 @@ class StructuredLogBuffer(private val capacity: Int, private val retention: Rete
         events.clear()
         events.addAll(retained)
     }
-    val size: Int @Synchronized get() = events.size
+    val size: Int @Synchronized get() {
+        retention?.let { purgeExpired(it, clock()) }
+        return events.size
+    }
 }
 
 /** Rétention locale : bornes explicites, purge à la charge de la plateforme. */
@@ -220,15 +255,19 @@ data class LogcatPolicy(
 
     /** Tronque en gardant les lignes les plus récentes ; retourne lignes + drapeau. */
     fun truncate(lines: List<String>): Pair<List<String>, Boolean> {
-        var kept = lines.takeLast(maxLines)
-        var truncated = kept.size < lines.size
-        var bytes = DiagnosticRedactor.utf8Bytes(kept)
-        while (kept.isNotEmpty() && bytes > maxBytes) {
-            bytes -= kept.first().toByteArray(Charsets.UTF_8).size + 1
-            kept = kept.drop(1)
-            truncated = true
+        // A contiguous suffix, without repeatedly copying a shrinking list.
+        var remaining = maxBytes
+        val kept = ArrayDeque<String>()
+        val iterator = lines.listIterator(lines.size)
+        while (iterator.hasPrevious() && kept.size < maxLines) {
+            val line = iterator.previous()
+            if (line.length >= remaining) break
+            val bytes = line.toByteArray(Charsets.UTF_8).size
+            if (bytes >= remaining) break
+            remaining -= bytes + 1
+            kept.addFirst(line)
         }
-        return kept to truncated
+        return kept.toList() to (kept.size < lines.size)
     }
 }
 
@@ -255,10 +294,10 @@ data class DiagnosticBundle(
         ): DiagnosticBundle = DiagnosticBundle(
             generatedAtMillis = generatedAtMillis,
             device = device,
-            events = events.map(DiagnosticRedactor::redact),
-            errors = errors.map(DiagnosticRedactor::redact),
+            events = DiagnosticRedactor.redactEvents(events),
+            errors = DiagnosticRedactor.redactErrors(errors),
             droppedEventCount = droppedEventCount,
-            logcatLines = logcatLines.map(DiagnosticRedactor::redactText),
+            logcatLines = DiagnosticRedactor.redactLines(logcatLines),
             logcatTruncated = logcatTruncated,
         )
     }
@@ -350,7 +389,7 @@ data class ConfirmedPreview internal constructor(
 }
 
 fun DiagnosticBundle.preview(): ExportPreview {
-    val lines = buildList {
+    val lines = DiagnosticRedactor.redactLines(buildList {
         add("== Appareil ==")
         add("version: ${device.appVersionName} (${device.appVersionCode}) sdk=${device.androidSdk} forme=${device.formFactor}")
         add("ram=${device.ramBucket} stockage=${device.storageBucket} affichage=${device.displayBucket}")
@@ -361,7 +400,7 @@ fun DiagnosticBundle.preview(): ExportPreview {
         errors.forEach { add("${it.code} ${it.exceptionClass ?: ""}: ${it.message ?: ""}") }
         add("== Journaux bornés (${logcatLines.size}) ==")
         addAll(logcatLines)
-    }.map(DiagnosticRedactor::redactText)
+    })
     val excluded = ExportPreview().excludedByDesign
     return ExportPreview(
         lines = lines,
