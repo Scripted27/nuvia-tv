@@ -32,6 +32,26 @@ jobs:
           gradle-version: '9.9.4'
       - name: Verify engine pin
         run: test "$(git -C nuvia-design rev-parse HEAD)" = 3b3a5d87fec397689c902cd1f315e4ba438fda53
+      - name: Generate dependency verification review evidence
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        working-directory: nuvia-tv
+        run: |
+          gradle --no-daemon -PandroidBuild=true --write-verification-metadata sha256 --dry-run :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :platform:android:testDebugUnitTest :feature:home:testDebugUnitTest :feature:apps:testDebugUnitTest :feature:settings:testDebugUnitTest :feature:live:testDebugUnitTest :core:model:test :feature:updates:test :feature:diagnostics:test :feature:provisioning:test
+          test -s gradle/verification-metadata.xml
+      - name: Upload dependency verification review evidence
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dependency-verification-unreviewed
+          path: |
+            nuvia-tv/gradle/verification-metadata.xml
+            nuvia-design/gradle/verification-metadata.xml
+          if-no-files-found: error
+      - name: Remove generated unreviewed metadata before normal tests
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          git -C nuvia-tv restore -- gradle/verification-metadata.xml 2>/dev/null || rm -f nuvia-tv/gradle/verification-metadata.xml
+          git -C nuvia-design restore -- gradle/verification-metadata.xml 2>/dev/null || rm -f nuvia-design/gradle/verification-metadata.xml
       - name: Test contracts, platform, UI and graphical host
         working-directory: nuvia-tv
         run: >-
