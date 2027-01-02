@@ -66,6 +66,30 @@ jobs:
         run: |
           set -o pipefail
           ./gradlew --no-daemon -PandroidBuild=true --dependency-verification strict :app:assembleRelease 2>&1 | tee "$RUNNER_TEMP/pgp-build.log"
+      - name: "Diagnostic category present: untrusted key"
+        if: always()
+        run: |
+          if grep -qiE "isn't in your trusted keys|not in your trusted|is not trusted" "$RUNNER_TEMP/pgp-core.log" "$RUNNER_TEMP/pgp-build.log" 2>/dev/null; then echo "CATEGORY PRESENT: untrusted key"; grep -hiE "isn't in your trusted keys|not in your trusted|is not trusted" "$RUNNER_TEMP/pgp-core.log" "$RUNNER_TEMP/pgp-build.log" | head -n 20; exit 1; else echo "category absent: untrusted key"; fi
+      - name: "Diagnostic category present: missing key"
+        if: always()
+        run: |
+          if grep -qiE "could not (download|find).*key|key.*not found|missing key|no public key" "$RUNNER_TEMP/pgp-core.log" "$RUNNER_TEMP/pgp-build.log" 2>/dev/null; then echo "CATEGORY PRESENT: missing key"; grep -hiE "could not (download|find).*key|key.*not found|missing key|no public key" "$RUNNER_TEMP/pgp-core.log" "$RUNNER_TEMP/pgp-build.log" | head -n 20; exit 1; else echo "category absent: missing key"; fi
+      - name: "Diagnostic category present: bad signature"
+        if: always()
+        run: |
+          if grep -qiE "failed to verify|signature verification failed|invalid signature|bad signature" "$RUNNER_TEMP/pgp-core.log" "$RUNNER_TEMP/pgp-build.log" 2>/dev/null; then echo "CATEGORY PRESENT: bad signature"; grep -hiE "failed to verify|signature verification failed|invalid signature|bad signature" "$RUNNER_TEMP/pgp-core.log" "$RUNNER_TEMP/pgp-build.log" | head -n 20; exit 1; else echo "category absent: bad signature"; fi
+      - name: "Diagnostic category present: missing checksum"
+        if: always()
+        run: |
+          if grep -qiE "checksum is missing" "$RUNNER_TEMP/pgp-core.log" "$RUNNER_TEMP/pgp-build.log" 2>/dev/null; then echo "CATEGORY PRESENT: missing checksum"; grep -hiE "checksum is missing" "$RUNNER_TEMP/pgp-core.log" "$RUNNER_TEMP/pgp-build.log" | head -n 20; exit 1; else echo "category absent: missing checksum"; fi
+      - name: "Diagnostic category present: expired key"
+        if: always()
+        run: |
+          if grep -qiE "expired" "$RUNNER_TEMP/pgp-core.log" "$RUNNER_TEMP/pgp-build.log" 2>/dev/null; then echo "CATEGORY PRESENT: expired key"; grep -hiE "expired" "$RUNNER_TEMP/pgp-core.log" "$RUNNER_TEMP/pgp-build.log" | head -n 20; exit 1; else echo "category absent: expired key"; fi
+      - name: "Diagnostic category present: parse or config error"
+        if: always()
+        run: |
+          if grep -qiE "could not parse|verification-metadata.*(error|invalid)|unknown element|unexpected element" "$RUNNER_TEMP/pgp-core.log" "$RUNNER_TEMP/pgp-build.log" 2>/dev/null; then echo "CATEGORY PRESENT: parse or config error"; grep -hiE "could not parse|verification-metadata.*(error|invalid)|unknown element|unexpected element" "$RUNNER_TEMP/pgp-core.log" "$RUNNER_TEMP/pgp-build.log" | head -n 20; exit 1; else echo "category absent: parse or config error"; fi
       - name: Report verification failures
         if: failure()
         run: |
