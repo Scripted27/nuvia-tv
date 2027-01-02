@@ -123,6 +123,7 @@ fun HomeScreen(
      */
     backdropHostContent: (@Composable BoxScope.() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onFavoriteFocused: (String) -> Unit = {},
 ) {
     // Un seul demandeur de focus initial, arbitré en logique pure :
     // jamais d'écran sans cible D-pad, jamais deux demandes rivales.
@@ -351,6 +352,7 @@ fun HomeScreen(
                             haloWidthDp = resolvedProfile.focus.haloWidthDp,
                             rememberedKey = rememberedFavoriteKey,
                             rememberedIndex = rememberedFavoriteIndex,
+                            onFavoriteFocused = onFavoriteFocused,
                             upFocusRequester = if (
                                 homeUpTargetFromFavorites(liveVisible) ==
                                 HomeUpTarget.HEADER
@@ -391,6 +393,7 @@ private fun FavoritesRow(
     haloWidthDp: Float = 6f,
     rememberedKey: String?,
     rememberedIndex: Int,
+    onFavoriteFocused: (String) -> Unit,
     /** Haut D-pad sans Live : en-tête. Avec Live : recherche spatiale. */
     upFocusRequester: FocusRequester? = null,
     /** Repli quand le dernier favori focalisé disparaît. */
@@ -494,6 +497,7 @@ private fun FavoritesRow(
                         if (focusState.isFocused) {
                             initialFocusDone = true
                             focusedKey = app.stableKey()
+                            onFavoriteFocused(app.stableKey())
                         }
                     },
             ) {

@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.*
@@ -36,6 +37,13 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 
 internal enum class Page { HOME, APPS, SETTINGS, LIVE }
+// Live requires fresh source discovery and an explicit action to start playback.
+internal fun restoredLauncherPage(saved: String?): Page = when (saved) {
+    Page.APPS.name -> Page.APPS
+    Page.SETTINGS.name -> Page.SETTINGS
+    else -> Page.HOME
+}
+
 internal data class CatalogUi(
     val home: HomeUiState = HomeUiState.Loading,
     val apps: AppsUiState = AppsUiState.Loading,
@@ -114,8 +122,9 @@ internal fun Launcher(
     var tabs by remember { mutableStateOf(TabPresentationTokens()) }
     var menu by remember { mutableStateOf(MenuPresentationTokens()) }
     var palette by remember { mutableStateOf(ColorPalettes.dark) }
-    var appKey by remember { mutableStateOf<String?>(null) }
-    var homeKey by remember { mutableStateOf<String?>(null) }
+    var appKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var settingsKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var homeKey by rememberSaveable { mutableStateOf<String?>(null) }
     val back = { navigate(Page.HOME) }
     BackHandler { back() }
     val tokens = remember { DesignTokens() }
@@ -148,7 +157,7 @@ internal fun Launcher(
                     )))
                 }
                 HomeScreen(focusTokens = focus, state = catalog.home, heroState = hero, tokens = tokens,
-                    rememberedFavoriteKey = homeKey,
+                    rememberedFavoriteKey = homeKey, onFavoriteFocused = { homeKey = it },
                     renderProfile = rawProfile, renderCapabilities = capabilitiesRender,
                     transitionTokens = transitions,
                     backdropHostContent = {
@@ -175,6 +184,7 @@ internal fun Launcher(
                     appArtwork = { app, modifier -> AppIcon(app, modifier, revision) })
             }
             Page.APPS -> AppsScreen(focusTokens = focus, state = catalog.apps, tokens = tokens, rememberedKey = appKey,
+                onAppFocused = { appKey = it },
                 renderProfile = rawProfile, renderCapabilities = capabilitiesRender,
                 onAppClick = { appKey = it.stableKey(); launch(it) },
                 onToggleFavorite = { appKey = it.stableKey(); toggle(it) },
@@ -182,6 +192,7 @@ internal fun Launcher(
                 appArtwork = { app, modifier -> AppIcon(app, modifier, revision) })
             Page.SETTINGS -> LocalReportControls(choices.tier) { controls, export ->
                 SettingsScreen(focusTokens = focus, tokens = tokens, appearance = appearance,
+                rememberedEntryId = settingsKey, onEntryFocused = { settingsKey = it },
                 diagnosticsState = controls.state,
                 diagnosticsConsentScopes = listOfNotNull(controls.report?.scope),
                 onPrepareDiagnostics = { controls.clear(); controls.asking = true },

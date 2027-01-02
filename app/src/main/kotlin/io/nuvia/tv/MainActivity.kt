@@ -30,10 +30,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        screen = restoredLauncherPage(savedInstanceState?.getString("nuvia.page"))
         setContent {
             Launcher(screen, { screen = it }, catalog, inputs, foreground, revision,
                 ::launchApp, ::toggleFavourite, ::refresh)
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("nuvia.page", screen.name)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onStart() {

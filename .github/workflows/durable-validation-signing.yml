@@ -1,11 +1,17 @@
 name: Durable validation signing
 on:
   workflow_dispatch:
+    inputs:
+      owner_approved:
+        description: "Owner has explicitly authorized this exact validation signing run"
+        required: true
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   sign:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.owner_approved == true
     runs-on: ubuntu-latest
     environment: nuvia-validation
     steps:
@@ -37,15 +43,10 @@ jobs:
           FINGERPRINT: ${{ vars.NUVIA_VALIDATION_RECIPIENT_FINGERPRINT }}
         run: |
           set -euo pipefail
-          [[ "$FINGERPRINT" =~ ^[0-9A-F]{40}$ ]]
-          test -n "$PUBLIC_KEY"
           umask 077
           ring="$(mktemp -d)"
           printf '%s\n' "GNUPGHOME=$ring" >> "$GITHUB_ENV"
-          printf '%s' "$PUBLIC_KEY" | gpg --homedir "$ring" --batch --import
-          actual="$(gpg --homedir "$ring" --batch --with-colons --list-keys | awk -F: '$1=="pub"{next_fpr=1;next} $1=="fpr" && next_fpr {print $10;next_fpr=0}')"
-          test "$actual" = "$FINGERPRINT"
-          printf 'test' | gpg --homedir "$ring" --batch --trust-model always --recipient "$FINGERPRINT" --encrypt >/dev/null
+          bash nuvia-tv/scripts/validate-recipient-key.sh "$ring"
       - name: Build and verify signed validation APKs
         working-directory: nuvia-tv
         env:
@@ -56,7 +57,7 @@ jobs:
         run: bash scripts/build-validation-apks.sh
       - name: Start dedicated Android TV emulator and verify signed upgrade
         env:
-          NUVIA_EXPECTED_CERT_SHA256: 064af1c4dd03cf04ace03de692edfd01f3f73078bd995570425b9b3055f6b925
+          NUVIA_EXPECTED_CERT_SHA256: ${{ secrets.NUVIA_EXPECTED_CERT_SHA256 }}
         run: |
           set -Eeuo pipefail
           mkdir -p validation-evidence
