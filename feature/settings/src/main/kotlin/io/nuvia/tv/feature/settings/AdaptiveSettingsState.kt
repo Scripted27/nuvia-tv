@@ -941,6 +941,7 @@ data class ArmedDiagnosticsExport(
     val method: DiagnosticsExportMethod,
     val snapshot: DiagnosticsExportSnapshot,
     val requestedFileName: String = "nuvia-diagnostics",
+    val approvedScopes: List<DiagnosticsConsentScopeUi> = emptyList(),
 ) {
     val previewGenerationId: Long get() = snapshot.previewGenerationId
     val previewFingerprint: String get() = snapshot.fingerprint
@@ -965,7 +966,10 @@ fun armDiagnosticsExport(
     if (snapshot.fingerprint != ready.confirmedFingerprint) {
         return null
     }
-    return ArmedDiagnosticsExport(method, snapshot, requestedFileName)
+    return ArmedDiagnosticsExport(
+        method, snapshot, requestedFileName,
+        java.util.Collections.unmodifiableList(ArrayList(consentScopes)),
+    )
 }
 
 /**
@@ -982,7 +986,7 @@ fun confirmArmedDiagnosticsExport(
     consentScopes: List<DiagnosticsConsentScopeUi> = emptyList(),
     nowMillis: Long = System.currentTimeMillis(),
 ): DiagnosticsExportRequest? {
-    if (armed == null) return null
+    if (armed == null || armed.approvedScopes != consentScopes) return null
     val ready = state as? DiagnosticsUiState.ReadyToShare ?: return null
     if (!state.canShare()) return null
     if (!diagnosticsConsentComplete(consentScopes, nowMillis)) return null

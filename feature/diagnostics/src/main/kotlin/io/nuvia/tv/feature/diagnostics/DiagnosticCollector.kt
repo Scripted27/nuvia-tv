@@ -135,7 +135,7 @@ object LogcatPlanner {
                     LogcatCollectionError.COLLECTION_FAILED)
             }
             val (kept, _) = LogcatPolicy(maxLines = 1000).truncate(
-                lines.map(DiagnosticRedactor::redactText))
+                DiagnosticRedactor.redactLines(lines))
             return LogcatCollection(kept, LogcatAccess.OWN_PROCESS, error)
         }
         val plan = planForCollect(verifyReadLogs, isSystemApp)
@@ -153,7 +153,7 @@ object LogcatPlanner {
         }
         val (kept, _) = LogcatPolicy(
             maxLines = plan.maxLines, extendedAccessVerified = true,
-        ).truncate(full.map(DiagnosticRedactor::redactText))
+        ).truncate(DiagnosticRedactor.redactLines(full))
         return LogcatCollection(kept, LogcatAccess.FULL_WITH_PERMISSION)
     }
 
@@ -185,7 +185,7 @@ object DiagnosticExporter {
             "jetons et mots de passe", "chemins personnels", "liste des applications")
         // Pipeline unique : collecte, masquage et filtrage de chaque ligne,
         // taille en octets UTF-8 réels, aucun contournement.
-        val filtered = lines.map(DiagnosticRedactor::redactText)
+        val filtered = DiagnosticRedactor.redactLines(lines)
         return ExportPreview(filtered, excluded, DiagnosticRedactor.utf8Bytes(filtered))
     }
     // Aucun exporteur permissif direct : canExport/exportLines à

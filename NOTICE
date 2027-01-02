@@ -1,0 +1,11 @@
+# Notices tierces / Third-party notices
+
+Les droits des composants tiers restent régis par leurs licences respectives. La licence propriétaire Nuvia ne les remplace pas.
+
+Inventaire complet des dépendances directes, transitives, ressources et textes de licence : à vérifier sur la révision effectivement distribuée. Ce fichier est provisoire et ne constitue pas une attestation de conformité ni une autorisation de distribution.
+
+Third-party licenses remain applicable. Complete inventory and required notices must be verified before distribution.
+
+## Inventaire partiel documenté
+
+Inventaire partiel observé dans gradle/libs.versions.toml sur integration/architect-v34 : Kotlin 2.5.0, Android Gradle Plugin 9.4.1, AndroidX DataStore Preferences 1.1.7, kotlinx-coroutines-android 1.9.0, AndroidX Test ext JUnit 1.2.1 et runner 1.6.2. Versions déclarées, non résolues; licences et transitives à vérifier.

@@ -30,10 +30,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        screen = restoredLauncherPage(savedInstanceState?.getString("nuvia.page"))
         setContent {
             Launcher(screen, { screen = it }, catalog, inputs, foreground, revision,
                 ::launchApp, ::toggleFavourite, ::refresh)
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("nuvia.page", screen.name)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onStart() {
@@ -129,8 +135,7 @@ class MainActivity : ComponentActivity() {
     private fun toggleFavourite(target: LauncherApp) {
         scope.launch {
             try {
-                val prefs = app.preferences.preferences.first()
-                app.preferences.setFavourite(target.id, target.id !in prefs.favourites)
+                app.preferences.toggleFavourite(target.id)
                 refresh()
             } catch (_: IOException) {
                 Toast.makeText(this@MainActivity, "Favori non enregistré", Toast.LENGTH_SHORT).show()

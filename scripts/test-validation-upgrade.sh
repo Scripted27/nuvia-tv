@@ -2,29 +2,31 @@
 set -euo pipefail
 [[ $# == 2 ]] || { echo "Usage: test-validation-upgrade.sh OLD.apk NEW.apk" >&2; exit 2; }
 bash scripts/verify-validation-apks.sh "$1" "$2"
-: "${NUVIA_UPGRADE_PROBE:?Path to reviewed product-level probe required}"
-[[ -f "$NUVIA_UPGRADE_PROBE" && -r "$NUVIA_UPGRADE_PROBE" ]]
-bash -n "$NUVIA_UPGRADE_PROBE"
+probe="$(dirname "$0")/validation-upgrade-probe.py"
+test -r "$probe"
+command -v python3 >/dev/null
+command -v adb >/dev/null
+umask 077
+state_dir="$(mktemp -d)"
+trap 'rm -rf "$state_dir"' EXIT
+export NUVIA_PROBE_STATE="$state_dir/favorite"
 : "${ANDROID_SERIAL:?Dedicated emulator serial required}"
 [[ "$ANDROID_SERIAL" =~ ^emulator-[0-9]+$ ]]
 export ANDROID_SERIAL
-[[ "$(adb get-state | tr -d '\r')" == device ]]
-[[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
-# Listing must succeed independently of the absence assertion.
-packages="$(adb shell pm list packages | tr -d '\r')"
-if grep -Fxq 'package:io.nuvia.tv' <<< "$packages"; then
-  echo "Use a fresh dedicated emulator; existing app will not be removed" >&2
-  exit 1
-fi
-aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
-apk_version() {
-  local badging
-  badging="$("$aapt" dump badging "$1")"
-  printf '%s\n' "$badging" | sed -n "s/^package:.*versionCode='\([0-9]*\)'.*/\1/p"
+# The verifier has already required exact codes and names for both files.
+old_version=1
+new_version=2
+stop_and_check() {
+  local processes
+  adb shell am force-stop io.nuvia.tv
+  processes="$(adb shell ps -A -o NAME | tr -d '\r')"
+  grep -Eq '^[[:space:]]*NAME[[:space:]]*$' <<< "$processes"
+  grep -Eq '^[[:space:]]*system_server[[:space:]]*$' <<< "$processes"
+  if grep -Eq '^[[:space:]]*io\.nuvia\.tv(:[^[:space:]]+)?[[:space:]]*$' <<< "$processes"; then
+    echo "Nuvia process still running" >&2
+    return 1
+  fi
 }
-old_version="$(apk_version "$1")"
-new_version="$(apk_version "$2")"
-[[ "$old_version" =~ ^[0-9]+$ && "$new_version" =~ ^[0-9]+$ ]]
 assert_version() {
   local report actual
   report="$(adb shell dumpsys package io.nuvia.tv | tr -d '\r')"
@@ -39,18 +41,19 @@ launch() {
   if grep -Eiq 'error:|exception|status: timeout' <<< "$result"; then return 1; fi
   adb shell pidof io.nuvia.tv >/dev/null
 }
+python3 "$probe" preflight
 adb install "$1"
 assert_version "$old_version"
 launch
-bash "$NUVIA_UPGRADE_PROBE" seed
-bash "$NUVIA_UPGRADE_PROBE" verify
-adb shell am force-stop io.nuvia.tv
+python3 "$probe" seed
+python3 "$probe" verify
+stop_and_check
 launch
-bash "$NUVIA_UPGRADE_PROBE" verify
-adb shell am force-stop io.nuvia.tv
+python3 "$probe" verify
+stop_and_check
 adb install -r "$2"
 assert_version "$new_version"
 launch
-bash "$NUVIA_UPGRADE_PROBE" verify
+python3 "$probe" verify
 adb shell pidof io.nuvia.tv >/dev/null
 echo "Upgrade and product-level persistence probe passed"

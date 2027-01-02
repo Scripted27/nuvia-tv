@@ -133,6 +133,33 @@ class DiagnosticsConsentInstrumentedTest {
             .assertDoesNotExist()
     }
 
+    @Test fun hiddenLinesMustBePresentedBeforeConfirmation() {
+        var generation by mutableStateOf(1L)
+        composeRule.setContent {
+            EngineTheme(tokens = DesignTokens()) {
+                DiagnosticsSection(
+                    tokens = DesignTokens(),
+                    state = DiagnosticsUiState.ReadyToShare(
+                        DiagnosticsPreviewUi(
+                            eventCount = 51, errorCount = 0,
+                            previewLines = (1..51).map { "Ligne $it" },
+                            previewGenerationId = generation,
+                            contractFingerprint = "b".repeat(64),
+                        ),
+                    ),
+                    onPrepare = {},
+                    onConfirmPreview = {},
+                )
+            }
+        }
+        composeRule.onNodeWithText("J'ai relu l'aperçu").assertDoesNotExist()
+        composeRule.onNodeWithText("Page suivante").performClick()
+        composeRule.onNodeWithText("Ligne 51").assertExists()
+        composeRule.onNodeWithText("J'ai relu l'aperçu").assertExists()
+        composeRule.runOnIdle { generation++ }
+        composeRule.onNodeWithText("J'ai relu l'aperçu").assertDoesNotExist()
+    }
+
     @Test
     fun unavailableStateIsDisplayed() {
         composeRule.setContent {
