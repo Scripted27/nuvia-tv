@@ -16,7 +16,6 @@ on:
       - .github/workflows/dependency-metadata-candidate.yml
 permissions:
   contents: read
-  pull-requests: write # temporary diagnostic, removed before final head
 jobs:
   metadata-candidate:
     name: Strict build and metadata regeneration diff (candidate)
@@ -55,9 +54,6 @@ jobs:
             --expected-count "$count"
       - name: Strict build and tests with committed metadata
         working-directory: nuvia-tv
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -uo pipefail
           ./gradlew --no-daemon --dependency-verification strict -PandroidBuild=true --stacktrace --continue \
@@ -72,8 +68,6 @@ jobs:
           if [ "$status" -ne 0 ]; then
             tail -n 60 "$RUNNER_TEMP/strict-build.log" | sed 's/%/%25/g; s/\r/%0D/g' | awk '{printf "%s%%0A", $0}' > "$RUNNER_TEMP/strict-tail.txt"
             echo "::error title=Strict build failure tail::$(cat "$RUNNER_TEMP/strict-tail.txt")"
-            { echo 'Diagnostic strict-build tail (temporary):'; echo; echo '```'; tail -n 80 "$RUNNER_TEMP/strict-build.log"; echo '```'; } > "$RUNNER_TEMP/comment.md"
-            gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comment.md" || echo "diagnostic comment failed"
             exit "$status"
           fi
       - name: Regenerate metadata from scratch and fail on any diff
@@ -111,64 +105,3 @@ jobs:
             ${{ runner.temp }}/metadata.diff
           if-no-files-found: warn
           retention-days: 14
-  diag-build-environment:
-    name: Diagnostic buildEnvironment versions (temporary)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: collect buildEnvironment
-        run: ./gradlew --no-daemon --dependency-verification off buildEnvironment > "$RUNNER_TEMP/benv.txt" 2>&1; tail -n 5 "$RUNNER_TEMP/benv.txt"
-      - name: diag bcprov-1.85
-        continue-on-error: true
-        run: grep -E 'bcprov-jdk18on:[^ ]*1\.85' "$RUNNER_TEMP/benv.txt"
-      - name: diag bcprov-1.80.2
-        continue-on-error: true
-        run: grep -E 'bcprov-jdk18on:1\.80\.2( |$)' "$RUNNER_TEMP/benv.txt"
-      - name: diag guava-33.7.2
-        continue-on-error: true
-        run: grep -E 'guava:[^ ]*33\.7\.2' "$RUNNER_TEMP/benv.txt"
-      - name: diag guava-33.4.0
-        continue-on-error: true
-        run: grep -E 'guava:33\.4\.0-jre( |$)' "$RUNNER_TEMP/benv.txt"
-      - name: diag httpclient-4.5.14
-        continue-on-error: true
-        run: grep -E 'httpclient:[^ ]*4\.5\.14' "$RUNNER_TEMP/benv.txt"
-      - name: diag httpclient-4.5.6
-        continue-on-error: true
-        run: grep -E 'httpclient:4\.5\.6( |$)' "$RUNNER_TEMP/benv.txt"
-      - name: diag jose4j-0.9.6
-        continue-on-error: true
-        run: grep -E 'jose4j:[^ ]*0\.9\.6' "$RUNNER_TEMP/benv.txt"
-      - name: diag commons-lang3-3.18.0
-        continue-on-error: true
-        run: grep -E 'commons-lang3:[^ ]*3\.18\.0' "$RUNNER_TEMP/benv.txt"
-      - name: diag jdom2-2.0.6.1
-        continue-on-error: true
-        run: grep -E 'jdom2:[^ ]*2\.0\.6\.1' "$RUNNER_TEMP/benv.txt"
-  diag-probes:
-    name: probe ${{ matrix.pattern }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        pattern: ['checker-qual', '3.43', '3.44', '3.45', '3.46', '3.47', '3.48', '3.49', '3.50', '3.51', '3.52', '3.53', '3.54', '3.55', '2.5.8', 'failed verification', 'One artifact', 'artifacts failed', 'from repository']
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: strict core then grep pattern
-        run: |
-          ./gradlew --no-daemon --dependency-verification strict :core:model:test > "$RUNNER_TEMP/strict.txt" 2>&1 || true
-          grep -qi '${{ matrix.pattern }}' "$RUNNER_TEMP/strict.txt"
