@@ -1,7 +1,7 @@
 name: Dependency verification
 on:
   pull_request:
-    branches: [integration/architect-v34, integration/host-ui-consolidation-v34]
+    branches: [integration/architect-v34, integration/host-ui-consolidation-v34, security/lum-015-cumulative-v34]
   workflow_dispatch:
 permissions:
   contents: read
@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: Scripted27/nuvia-design
-          ref: aef6fd35041a2bb116c7d3a166ce417ee5aaabac
+          ref: 935ef32c139e1be2d811c1356c1780b20b71c7a8
           path: nuvia-design
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
@@ -51,7 +51,7 @@ jobs:
 
       - name: Verify engine pin and committed metadata
         run: |
-          test "$(git -C nuvia-design rev-parse HEAD)" = aef6fd35041a2bb116c7d3a166ce417ee5aaabac
+          test "$(git -C nuvia-design rev-parse HEAD)" = 935ef32c139e1be2d811c1356c1780b20b71c7a8
           test -s nuvia-tv/gradle/verification-metadata.xml
           git -C nuvia-tv ls-files --error-unmatch gradle/verification-metadata.xml
           test -z "$(git -C nuvia-tv status --porcelain -- gradle/verification-metadata.xml)"
