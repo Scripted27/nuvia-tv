@@ -124,8 +124,8 @@ def read_pins(root):
     """Review the checksum + strict PGP policy before any network access.
 
     NUV-SEC-001 reviewed policy: SHA-256 for every artifact, PGP
-    signatures verified only for 17 publisher-provenance keys
-    restricted by group, 35 keyserver-only keys ignored by long key
+    signatures verified only for 23 publisher-provenance keys
+    restricted by group, 29 unproven keys ignored by long key
     id (checksum mandatory), key servers disabled, armored keyring,
     and no trusted-artifacts exemption of any kind.
     """
@@ -168,8 +168,8 @@ def read_pins(root):
                        for child in node)):
             raise ValueError("Unreviewed trusted key")
         trusted_ids.append(key_id)
-    if (len(ignored_ids) != 35 or len(set(ignored_ids)) != 35
-            or len(trusted_ids) != 17 or len(set(trusted_ids)) != 17
+    if (len(ignored_ids) != 29 or len(set(ignored_ids)) != 29
+            or len(trusted_ids) != 23 or len(set(trusted_ids)) != 23
             or set(ignored_ids) & {key_id[-16:] for key_id in trusted_ids}):
         raise ValueError("Unreviewed PGP key scope")
     items = []
