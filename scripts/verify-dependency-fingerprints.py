@@ -160,7 +160,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--metadata", default="gradle/verification-metadata.xml")
     parser.add_argument("--report", default="dependency-qualification-report.json")
-    parser.add_argument("--expected-count", type=int, default=793)
+    parser.add_argument("--expected-count", type=int, default=797)
     parser.add_argument("--workers", type=int, default=16)
     args = parser.parse_args()
 
