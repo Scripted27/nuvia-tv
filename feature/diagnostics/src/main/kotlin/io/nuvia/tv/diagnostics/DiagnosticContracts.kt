@@ -152,7 +152,7 @@ object DiagnosticRedactor {
  * la perte est explicite, jamais silencieuse. Aucune écriture disque
  * n'est imposée par ce contrat ; la persistance est côté plateforme.
  */
-class StructuredLogBuffer(private val capacity: Int) {
+class StructuredLogBuffer(private val capacity: Int, private val retention: RetentionPolicy? = null, private val clock: () -> Long = System::currentTimeMillis) {
     init { require(capacity > 0) { "capacité invalide" } }
 
     private val events = ArrayDeque<DiagnosticEvent>()
@@ -160,14 +160,19 @@ class StructuredLogBuffer(private val capacity: Int) {
         private set
 
     @Synchronized fun add(event: DiagnosticEvent) {
-        if (events.size == capacity) {
+        retention?.let { purgeExpired(it, clock()) }
+        if (retention?.isExpired(event, clock()) == true) return
+        if (events.size >= minOf(capacity, retention?.maxEvents ?: capacity)) {
             events.removeFirst()
             droppedCount++
         }
         events.addLast(event)
     }
 
-    @Synchronized fun snapshot(): List<DiagnosticEvent> = events.toList()
+    @Synchronized fun snapshot(): List<DiagnosticEvent> {
+        retention?.let { purgeExpired(it, clock()) }
+        return events.toList()
+    }
     @Synchronized fun clear() { events.clear() }
     @Synchronized fun purgeExpired(policy: RetentionPolicy, nowMillis: Long) {
         val retained = events.filterNot { policy.isExpired(it, nowMillis) }
