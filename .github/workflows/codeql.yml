@@ -64,12 +64,14 @@ jobs:
         with:
           category: /language:java-kotlin
           upload: never
+          upload-database: false
           output: codeql-results
       - name: Report build failures
         if: failure()
         run: |
           for f in "$RUNNER_TEMP/codeql-prebuild.log" "$RUNNER_TEMP/codeql-build.log"; do echo "== $f"; grep -iE "dependency verification failed|FAILURE:|error:|What went wrong" -A 15 "$f" 2>/dev/null | head -n 60 || tail -n 40 "$f" 2>/dev/null; done
       - name: Count CodeQL results by level
+        if: always()
         run: |
           python3 - <<'PY'
           import json, collections, glob, sys
