@@ -29,7 +29,7 @@ if (providers.gradleProperty("androidBuild").orNull == "true") {
         }
         val engineChanges = providers.exec {
             workingDir(engine)
-            commandLine("git", "status", "--porcelain", "--untracked-files=normal")
+            commandLine("git", "status", "--porcelain", "--untracked-files=normal", "--", ".", ":(exclude)**/build/**", ":(exclude).gradle/**")
         }.standardOutput.asText.get().trim()
         require(engineChanges.isEmpty()) { "Nuvia Design checkout must be clean" }
         includeBuild(engine) {
