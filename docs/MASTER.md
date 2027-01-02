@@ -1,5 +1,5 @@
 # Plan maître Nuvia TV
-Statut : intégration alpha INT-V34 sur branche dédiée, aucune distribution officielle. Package `io.nuvia.tv`. Le moteur est épinglé à `3b3a5d87fec397689c902cd1f315e4ba438fda53`. Voir [l'état d'assemblage](integration/assembly.md).
+Statut : intégration alpha INT-V34 sur branche dédiée, aucune distribution officielle. Package `io.nuvia.tv`. Le moteur est épinglé à `aef6fd35041a2bb116c7d3a166ce417ee5aaabac`. Voir [l'état d'assemblage](integration/assembly.md).
 ## Architecture
 Kotlin, Compose, JDK 17 à vérifier contre la toolchain du moteur, Gradle Kotlin DSL, catalogue de versions, StateFlow, DataStore, injection manuelle. Modules : app (composition), core:model (Kotlin pur), platform:android (API système), design:bridge (seul accès engine-core/engine-ui), feature:home, feature:apps, feature:settings. Ne créer des modules supplémentaires que si justifiés. Dépendances orientées vers core:model; aucune dépendance inverse du moteur. SDK min 24 proposé en cohérence avec les démos, à valider. Ne pas figer des versions Gradle/AGP non résolues.
 ## Lots et propriétaires (rôles à attribuer)
