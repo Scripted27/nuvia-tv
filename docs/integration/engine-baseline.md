@@ -1,6 +1,6 @@
 # Référence du moteur
 
-Dépôt : [Scripted27/nuvia-design](https://github.com/Scripted27/nuvia-design). Révision épinglée : `3b3a5d87fec397689c902cd1f315e4ba438fda53`.
+Dépôt : [Scripted27/nuvia-design](https://github.com/Scripted27/nuvia-design). Révision épinglée : `bb02e3080898a212bb4ca0742ca172fd5793a93b`.
 
 - CI moteur : [53205987287](https://github.com/Scripted27/nuvia-design/actions/runs/53205987287).
 - CI hôte à l'étape moteur : [53210286572](https://github.com/Scripted27/nuvia-tv/actions/runs/53210286572) sur 390ba64.
