@@ -11,23 +11,23 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           path: nuvia-tv
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: Scripted27/nuvia-design
           ref: 3b3a5d87fec397689c902cd1f315e4ba438fda53
           path: nuvia-design
           persist-credentials: false
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v4
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
       - run: sdkmanager "platforms;android-36" "platforms;android-37.1"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           gradle-version: '9.9.4'
       - name: Verify engine pin
@@ -199,7 +199,7 @@ jobs:
           cd nuvia-tv
           gradle --no-daemon -PandroidBuild=true :app:connectedDebugAndroidTest :platform:android:connectedDebugAndroidTest :feature:home:connectedDebugAndroidTest :feature:settings:connectedDebugAndroidTest --continue
       - name: Upload tested debug APK (not a release)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: nuvia-tv-graphical-host
           path: nuvia-tv/app/build/outputs/apk/debug/app-debug.apk
@@ -207,7 +207,7 @@ jobs:
 
       - name: Save emulator evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: graphical-tv-evidence
           path: |
