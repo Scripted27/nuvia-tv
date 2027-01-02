@@ -27,35 +27,19 @@ jobs:
           java-version: '17'
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
       - run: sdkmanager "platforms;android-36" "platforms;android-37.1"
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
-        with:
-          gradle-version: '9.9.4'
+
       - name: Verify engine pin
         run: test "$(git -C nuvia-design rev-parse HEAD)" = aef6fd35041a2bb116c7d3a166ce417ee5aaabac
-      - name: Generate dependency verification review evidence
-        if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.head_ref == 'security/apk-permission-gate-v34' && github.event.pull_request.head.repo.full_name == github.repository) }}
+      - name: Require committed dependency metadata
         working-directory: nuvia-tv
         run: |
-          gradle --no-daemon -PandroidBuild=true --write-verification-metadata sha256 :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :platform:android:testDebugUnitTest :feature:home:testDebugUnitTest :feature:apps:testDebugUnitTest :feature:settings:testDebugUnitTest :feature:live:testDebugUnitTest :core:model:test :feature:updates:test :feature:diagnostics:test :feature:provisioning:test
           test -s gradle/verification-metadata.xml
-      - name: Upload dependency verification review evidence
-        if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.head_ref == 'security/apk-permission-gate-v34' && github.event.pull_request.head.repo.full_name == github.repository) }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: dependency-verification-unreviewed
-          path: |
-            nuvia-tv/gradle/verification-metadata.xml
-            nuvia-design/gradle/verification-metadata.xml
-          if-no-files-found: error
-      - name: Remove generated unreviewed metadata before normal tests
-        if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.head_ref == 'security/apk-permission-gate-v34' && github.event.pull_request.head.repo.full_name == github.repository) }}
-        run: |
-          git -C nuvia-tv restore -- gradle/verification-metadata.xml 2>/dev/null || rm -f nuvia-tv/gradle/verification-metadata.xml
-          git -C nuvia-design restore -- gradle/verification-metadata.xml 2>/dev/null || rm -f nuvia-design/gradle/verification-metadata.xml
+          git ls-files --error-unmatch gradle/verification-metadata.xml
+          test -z "$(git status --porcelain -- gradle/verification-metadata.xml)"
       - name: Test contracts, platform, UI and graphical host
         working-directory: nuvia-tv
         run: >-
-          gradle --no-daemon -PandroidBuild=true --stacktrace --continue
+          ./gradlew --no-daemon --dependency-verification strict -PandroidBuild=true --stacktrace --continue
           :core:model:test :feature:updates:test :feature:diagnostics:test :feature:provisioning:test
           :platform:android:testDebugUnitTest :feature:home:testDebugUnitTest :feature:apps:testDebugUnitTest
           :feature:settings:testDebugUnitTest :feature:live:testDebugUnitTest :app:testDebugUnitTest
@@ -217,7 +201,7 @@ jobs:
           adb logcat -b crash -d > artifacts/crashes.txt
           if grep -Fq 'Process: io.nuvia.tv,' artifacts/crashes.txt; then exit 1; fi
           cd nuvia-tv
-          gradle --no-daemon -PandroidBuild=true :app:connectedDebugAndroidTest :platform:android:connectedDebugAndroidTest :feature:home:connectedDebugAndroidTest :feature:settings:connectedDebugAndroidTest --continue
+          ./gradlew --no-daemon --dependency-verification strict -PandroidBuild=true :app:connectedDebugAndroidTest :platform:android:connectedDebugAndroidTest :feature:home:connectedDebugAndroidTest :feature:settings:connectedDebugAndroidTest --continue
       - name: Upload tested debug APK (not a release)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

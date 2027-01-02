@@ -25,10 +25,6 @@ jobs:
           java-version: '17'
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
       - run: sdkmanager "platforms;android-37.1" "build-tools;36.0.0"
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
-        with:
-          gradle-version: '9.9.4'
-          cache-disabled: true
       - name: Verify engine and dependency metadata
         run: |
           test "$(git -C nuvia-design rev-parse HEAD)" = aef6fd35041a2bb116c7d3a166ce417ee5aaabac
@@ -43,3 +39,12 @@ jobs:
           NUVIA_KEY_ALIAS: ${{ secrets.NUVIA_KEY_ALIAS }}
           NUVIA_EXPECTED_CERT_SHA256: ${{ secrets.NUVIA_EXPECTED_CERT_SHA256 }}
         run: bash scripts/build-validation-apks.sh
+      - name: Retain verified signed validation APKs (not a release)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nuvia-signed-validation-apks
+          path: |
+            nuvia-tv/validation-output/nuvia-validation-1.apk
+            nuvia-tv/validation-output/nuvia-validation-2.apk
+          if-no-files-found: error
+          retention-days: 7

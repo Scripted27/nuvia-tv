@@ -92,7 +92,13 @@ fun LiveSection(
     focusRestoreRequestKey: String? = null,
     onSelectInput: (LiveInput) -> Unit = {},
     onStartPreview: (LiveInput) -> Unit = {},
-    onOpenManufacturerFallback: (LiveInput) -> Unit = {},
+    /**
+     * Lancement réel de la source constructeur, fourni par
+     * l'hôte/plateforme ; `null` = bouton non composé et état
+     * indisponible explicite (NUV-AMA-008, constat M3 AMA-007 :
+     * jamais de bouton sans action, aucune simulation).
+     */
+    onOpenManufacturerFallback: ((LiveInput) -> Unit)? = null,
     onStopPreview: () -> Unit = {},
     onRetry: ((LiveInput) -> Unit)? = null,
     onFocusRestore: (String?) -> Unit = {},
@@ -225,11 +231,20 @@ fun LiveSection(
                             focusTokens = effectiveFocusTokens,
                         )
                     } else if (selected.isFallbackOnly()) {
-                        EngineButton(
-                            label = "Ouvrir la source du constructeur",
-                            onClick = { onOpenManufacturerFallback(selected.input) },
-                            focusTokens = effectiveFocusTokens,
-                        )
+                        val openFallback = onOpenManufacturerFallback
+                        if (openFallback != null) {
+                            EngineButton(
+                                label = "Ouvrir la source du constructeur",
+                                onClick = { openFallback(selected.input) },
+                                focusTokens = effectiveFocusTokens,
+                            )
+                        } else {
+                            EngineUnavailableState(
+                                title = "Source du constructeur indisponible.",
+                                message = "Cette source ne peut pas être " +
+                                    "ouverte depuis Nuvia pour le moment.",
+                            )
+                        }
                     } else {
                         EngineUnavailableState(
                             title = "Source non utilisable pour le moment.",

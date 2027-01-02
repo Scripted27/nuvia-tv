@@ -130,11 +130,15 @@ enum class HomeInitialFocusTarget { NONE, HEADER, FAVORITES, STATE_ACTION }
 fun homeInitialFocusTarget(
     state: HomeUiState,
     requestInitialFocus: Boolean = true,
+    hasStateAction: Boolean = true,
 ): HomeInitialFocusTarget = when {
     !requestInitialFocus -> HomeInitialFocusTarget.NONE
     state is HomeUiState.Ready && state.favorites.isNotEmpty() ->
         HomeInitialFocusTarget.FAVORITES
     state is HomeUiState.Ready -> HomeInitialFocusTarget.HEADER
+    // Sans action d'état réelle (onBack absent), le focus initial
+    // va à l'en-tête, jamais sur un bouton mort (NUV-AMA-008, M2).
+    !hasStateAction -> HomeInitialFocusTarget.HEADER
     else -> HomeInitialFocusTarget.STATE_ACTION
 }
 
