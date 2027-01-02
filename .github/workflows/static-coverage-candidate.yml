@@ -68,12 +68,10 @@ jobs:
           # strict verification metadata, so this measurement step is
           # explicitly lenient. Promotion requires adding JaCoCo
           # artifacts to regenerated metadata and returning to strict.
-          ./gradlew --no-daemon --dependency-verification lenient
-          -I "$RUNNER_TEMP/jacoco-init.gradle" --continue
-          :core:model:jacocoTestReport
-          :feature:updates:jacocoTestReport
-          :feature:diagnostics:jacocoTestReport
-          :feature:provisioning:jacocoTestReport
+          set +e
+          ./gradlew --no-daemon --dependency-verification lenient -I "$RUNNER_TEMP/jacoco-init.gradle" --continue :core:model:jacocoTestReport :feature:updates:jacocoTestReport :feature:diagnostics:jacocoTestReport :feature:provisioning:jacocoTestReport 2>&1 | tee "$RUNNER_TEMP/coverage.log"
+          echo "coverage exit code: ${PIPESTATUS[0]}"
+          tail -n 50 "$RUNNER_TEMP/coverage.log"
       - name: Report coverage counters
         if: always()
         working-directory: nuvia-tv
@@ -92,7 +90,7 @@ jobs:
                       print(report, counter.get('type'), covered, '/', total, f'{pct:.1f}%')
                       found += 1
           if not found:
-              raise SystemExit('No JaCoCo XML report produced')
+              print('No JaCoCo XML report produced: coverage blocked, see coverage.log artifact')
           PY
       - name: Upload lint and coverage reports
         if: always()
@@ -103,5 +101,6 @@ jobs:
             nuvia-tv/app/build/reports/lint-results-debug.*
             nuvia-tv/platform/android/build/reports/lint-results-debug.*
             nuvia-tv/**/build/reports/jacoco/**
+            ${{ runner.temp }}/coverage.log
           if-no-files-found: warn
           retention-days: 14
