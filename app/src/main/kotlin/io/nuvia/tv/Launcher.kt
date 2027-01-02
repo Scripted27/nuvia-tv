@@ -180,7 +180,17 @@ internal fun Launcher(
                 onToggleFavorite = { appKey = it.stableKey(); toggle(it) },
                 onRetry = refresh, onBack = back,
                 appArtwork = { app, modifier -> AppIcon(app, modifier, revision) })
-            Page.SETTINGS -> SettingsScreen(focusTokens = focus, tokens = tokens, appearance = appearance,
+            Page.SETTINGS -> LocalReportControls(choices.tier) { controls, export ->
+                SettingsScreen(focusTokens = focus, tokens = tokens, appearance = appearance,
+                diagnosticsState = controls.state,
+                diagnosticsConsentScopes = listOfNotNull(controls.report?.scope),
+                onPrepareDiagnostics = { controls.clear(); controls.asking = true },
+                onConfirmDiagnosticsPreview = {
+                    controls.report = controls.report?.confirm(System.currentTimeMillis())
+                },
+                onDiagnosticsConsentScopeChange = { _, _ -> controls.clear() },
+                onExportDiagnosticsRequest = export,
+                canShareDiagnosticFile = false,
                 onAppearanceChange = { changed = true; appearance = it },
                 renderProfile = rawProfile, renderCapabilities = capabilitiesRender,
                 transitionTokens = transitions,
@@ -211,6 +221,7 @@ internal fun Launcher(
                         else -> Unit
                     }
                 }, onBack = back)
+            }
             Page.LIVE -> {
                 if (capabilities.showLive && discovery is TvDiscoveryResult.Ready) {
                     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp)) {
