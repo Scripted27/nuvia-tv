@@ -123,6 +123,15 @@ fun appsInitialFocusTarget(
 }
 
 /**
+ * MUSE-DEV-001 : clé de garde unique pour Retour et Échap. Les deux
+ * touches déclenchent la même action ; les garder séparément
+ * permettait un double déclenchement si les deux étaient maintenues.
+ * Constante dupliquée par module feature faute de module partagé
+ * (MUSE-DEV-010, décision architecte : settings.gradle.kts).
+ */
+const val BACK_GUARD_KEY: String = "back"
+
+/**
  * Anti-répétition télécommande : Back/Menu maintenu ne déclenche
  * qu'une fois jusqu'au relâchement. Équivalent pur de
  * `repeatCount == 0`, sans type Android.

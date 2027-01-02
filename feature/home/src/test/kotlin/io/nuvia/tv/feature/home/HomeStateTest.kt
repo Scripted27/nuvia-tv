@@ -336,6 +336,16 @@ class HomeAma004Test {
         assertTrue(guard.onKeyDown("back"))
     }
 
+    @Test fun backAndEscapeShareOneGuardKey() {
+        // MUSE-DEV-001 : Retour et Échap mappent sur BACK_GUARD_KEY,
+        // donc les maintenir ensemble ne déclenche qu'une fois.
+        val guard = RemoteKeyRepeatGuard()
+        assertTrue(guard.onKeyDown(BACK_GUARD_KEY))
+        assertFalse(guard.onKeyDown(BACK_GUARD_KEY))
+        guard.onKeyUp(BACK_GUARD_KEY)
+        assertTrue(guard.onKeyDown(BACK_GUARD_KEY))
+    }
+
     @Test fun heroCappedOnLowViewport() {
         assertEquals(280, homeHeroHeightDp(540, 0.60f))
         assertEquals(200, homeHeroHeightDp(360, 0.52f))

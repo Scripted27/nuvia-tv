@@ -116,15 +116,17 @@ fun AppsScreen(
                             if (back == null) {
                                 false
                             } else {
-                                if (backGuard.onKeyDown(event.key.toString())) {
+                                if (backGuard.onKeyDown(BACK_GUARD_KEY)) {
                                     back()
                                 }
                                 true
                             }
                         }
                         KeyEventType.KeyUp -> {
-                            backGuard.onKeyUp(event.key.toString())
-                            true
+                            backGuard.onKeyUp(BACK_GUARD_KEY)
+                            // Sans action Retour réelle, ne pas
+                            // consommer la touche (MUSE-DEV-001).
+                            onBack != null
                         }
                         else -> false
                     }

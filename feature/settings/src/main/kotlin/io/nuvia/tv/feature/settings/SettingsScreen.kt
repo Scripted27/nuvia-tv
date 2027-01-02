@@ -274,13 +274,13 @@ fun SettingsScreen(
                 if (event.key == Key.Back || event.key == Key.Escape) {
                     when (event.type) {
                         KeyEventType.KeyDown -> {
-                            if (backGuard.onKeyDown(event.key.toString())) {
+                            if (backGuard.onKeyDown(BACK_GUARD_KEY)) {
                                 onBack()
                             }
                             true
                         }
                         KeyEventType.KeyUp -> {
-                            backGuard.onKeyUp(event.key.toString())
+                            backGuard.onKeyUp(BACK_GUARD_KEY)
                             true
                         }
                         else -> false
@@ -383,6 +383,8 @@ fun SettingsScreen(
                 onProfileChange = onRenderProfileChange,
                 onAppearanceChange = onAppearanceChange,
                 onTransitionChange = onTransitionTokensChange,
+                palette = palette,
+                onPaletteChange = onPaletteChange,
                 focusTokens = focusTokens,
                 firstTileFocusRequester = personalizationFocusRequester,
                 modifier = Modifier
