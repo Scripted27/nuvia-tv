@@ -5,8 +5,7 @@ name: Dependency metadata candidate
 # dependency verification, then (3) regenerate the verification metadata
 # from scratch with the same task set and fail if any regenerated
 # artifact is not committed with the same hash (included Design
-# pre-fix coordinates are committed pins for the included Design
-# build until the Design lot lands). No secrets, no signing, no publication.
+# Design lot NUV-SEC-001 landed, pre-fix pins removed). No secrets, no signing, no publication.
 on:
   pull_request:
     branches: [integration/lum-016-tv-candidate]
@@ -31,7 +30,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: Scripted27/nuvia-design
-          ref: f78037eabee2b3111798c424fce91a8cd59665d6
+          ref: 73a40c9b6c88f11b815cf8b5804c491ed1ff9ac2
           path: nuvia-design
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
@@ -42,7 +41,7 @@ jobs:
       - run: sdkmanager "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0"
       - name: Verify engine pin and committed metadata
         run: |
-          test "$(git -C nuvia-design rev-parse HEAD)" = f78037eabee2b3111798c424fce91a8cd59665d6
+          test "$(git -C nuvia-design rev-parse HEAD)" = 73a40c9b6c88f11b815cf8b5804c491ed1ff9ac2
           test -s nuvia-tv/gradle/verification-metadata.xml
           git -C nuvia-tv ls-files --error-unmatch gradle/verification-metadata.xml
       - name: Independently verify pinned fingerprints against official repositories
@@ -101,28 +100,8 @@ jobs:
           regenerated = pins("gradle/verification-metadata.xml")
           print(f"committed fingerprints: {len(committed)}")
           print(f"regenerated fingerprints: {len(regenerated)}")
-          # The composite build also records the included Nuvia Design
-          # build's plugin-classpath artifacts in this file. Until the
-          # Design lot forces the same fixed versions, its pre-fix
-          # coordinates below are expected in regeneration only; they are
-          # verified against Design's own metadata, not committed here.
-          design_pre_fix = {
-              ("org.bouncycastle", "bcprov-jdk18on", "1.80.2"),
-              ("org.bouncycastle", "bcpkix-jdk18on", "1.80.2"),
-              ("org.bouncycastle", "bcutil-jdk18on", "1.80.2"),
-              ("org.bitbucket.b_c", "jose4j", "0.9.5"),
-              ("org.jdom", "jdom2", "2.0.6"),
-              ("com.google.guava", "guava", "33.4.0-jre"),
-              ("com.google.guava", "guava-parent", "33.4.0-jre"),
-              ("org.apache.commons", "commons-lang3", "3.16.0"),
-              ("org.apache.httpcomponents", "httpclient", "4.5.6"),
-              ("org.apache.httpcomponents", "httpmime", "4.5.6"),
-              ("org.apache.httpcomponents", "httpcomponents-client", "4.5.6"),
-          }
           problems = []
           for key, digest in sorted(regenerated.items()):
-              if key[:3] in design_pre_fix:
-                  continue
               if key not in committed:
                   problems.append(f"regenerated artifact not committed: {key}")
               elif committed[key] != digest:
@@ -132,7 +111,7 @@ jobs:
           if problems:
               print("\n".join(problems), file=sys.stderr)
               sys.exit(1)
-          print("Regenerated artifacts are a subset of committed pins (Design pre-fix allowlist aside)")
+          print("Regenerated artifacts are a subset of committed pins")
           PYEOF
       - name: Upload regenerated metadata and qualification report
         if: always()
