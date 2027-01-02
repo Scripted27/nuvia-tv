@@ -34,8 +34,18 @@ jobs:
           cp "$jar" "$jar.original"
           trap 'mv "$jar.original" "$jar"' EXIT
           printf 'tampered' >> "$jar"
+          mkdir -p fake-java/bin
+          printf '#!/usr/bin/env bash\ntouch java-executed\nexit 0\n' > fake-java/bin/java
+          chmod +x fake-java/bin/java
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cp "$(command -v java)" fake-java/bin/java.exe
+            export JAVA_HOME="$(cygpath -w "$PWD/fake-java")"
+          else
+            export JAVA_HOME="$PWD/fake-java"
+          fi
           if [[ "$RUNNER_OS" == Windows ]]; then
             if cmd.exe /c gradlew.bat --version; then exit 1; fi
           else
             if ./gradlew --version; then exit 1; fi
+            test ! -e java-executed
           fi
