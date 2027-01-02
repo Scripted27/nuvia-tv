@@ -13,6 +13,7 @@ import argparse
 import concurrent.futures
 import hashlib
 import json
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -67,9 +68,7 @@ def check(item):
     alternate = f"{name}-{version}.{ext}"
     if alternate not in filenames:
         filenames.append(alternate)
-    repos = REPOS
-    if group in PORTAL_ONLY_GROUPS:
-        repos = [r for r in REPOS if r[0] == "gradle-plugin-portal"]
+    repos = [r for r in REPOS if (r[0] == "gradle-plugin-portal") == (group in PORTAL_ONLY_GROUPS)]
     divergent = []
     for source, base in repos:
      for filename in filenames:
@@ -80,6 +79,8 @@ def check(item):
         for attempt in range(2):
             try:
                 official = fetch(url + ".sha256").decode().strip().split()[0].lower()
+                if not re.fullmatch(r"[0-9a-f]{64}", official):
+                    raise ValueError("Malformed official SHA-256")
                 method = "official-sha256-file"
                 break
             except Exception:
@@ -99,6 +100,8 @@ def check(item):
         if official is None:
             continue
         if official == pinned:
+            if divergent:
+                break
             return {
                 "group": group, "name": name, "version": version,
                 "artifact": artifact, "pinned_sha256": pinned,
@@ -117,6 +120,42 @@ def check(item):
     }
 
 
+def read_pins(root):
+    """Review the current checksum-only policy before any network access."""
+    tag = lambda name: "{" + NS["v"] + "}" + name
+    if root.tag != tag("verification-metadata") or [n.tag for n in root] != [
+            tag("configuration"), tag("components")]:
+        raise ValueError("Unexpected verification metadata layout")
+    config, components = root
+    # A future PGP rollout must review its key scope and exclusions explicitly.
+    if [(n.tag, (n.text or "").strip()) for n in config] != [
+            (tag("verify-metadata"), "true"), (tag("verify-signatures"), "false")]:
+        raise ValueError("Unreviewed verification policy or trust exception")
+    items = []
+    seen = set()
+    for comp in components:
+        coord = tuple(comp.get(key, "") for key in ("group", "name", "version"))
+        if comp.tag != tag("component") or not len(comp) or coord in seen:
+            raise ValueError("Invalid or duplicate component")
+        seen.add(coord)
+        names = set()
+        for art in comp:
+            name = art.get("name", "")
+            if art.tag != tag("artifact") or name in names:
+                raise ValueError("Invalid or duplicate artifact")
+            names.add(name)
+            if any(not re.fullmatch(r"[A-Za-z0-9_+-][A-Za-z0-9_.+-]*", part)
+                   or ".." in part for part in (*coord, name)):
+                raise ValueError("Invalid Maven path segment")
+            if len(art) != 1 or art[0].tag != tag("sha256") or len(art[0]):
+                raise ValueError("Expected one SHA-256 without alternate trust entries")
+            digest = art[0].get("value", "").lower()
+            if not re.fullmatch(r"[0-9a-f]{64}", digest):
+                raise ValueError("Invalid SHA-256 pin")
+            items.append((*coord, name, digest))
+    return items
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--metadata", default="gradle/verification-metadata.xml")
@@ -125,16 +164,9 @@ def main():
     parser.add_argument("--workers", type=int, default=16)
     args = parser.parse_args()
 
-    root = ET.parse(args.metadata).getroot()
-    items = []
-    for comp in root.findall(".//v:component", NS):
-        for art in comp.findall("v:artifact", NS):
-            sha = art.find("v:sha256", NS)
-            items.append((
-                comp.get("group"), comp.get("name"), comp.get("version"),
-                art.get("name"),
-                sha.get("value").lower() if sha is not None else None,
-            ))
+    items = read_pins(ET.parse(args.metadata).getroot())
+    if args.expected_count <= 0 or len(items) != args.expected_count:
+        parser.error(f"unexpected artifact count: {len(items)}")
     missing = [i for i in items if not i[4]]
     with concurrent.futures.ThreadPoolExecutor(args.workers) as pool:
         results = list(pool.map(check, items))
@@ -170,7 +202,7 @@ def main():
         print("FAIL", failure["status"], failure["group"],
               failure["name"], failure["version"], failure["artifact"],
               file=sys.stderr)
-    if len(items) != args.expected_count or missing or divergent or unverifiable:
+    if args.expected_count <= 0 or len(items) != args.expected_count or missing or divergent or unverifiable:
         print("Dependency qualification FAILED (fail-closed)", file=sys.stderr)
         return 1
     print("Dependency qualification PASSED")

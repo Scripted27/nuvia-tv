@@ -1,0 +1,22 @@
+name: Validation script regressions
+on:
+  pull_request:
+    paths:
+      - 'scripts/**'
+      - '.github/workflows/validation-script-tests.yml'
+      - '.github/workflows/durable-validation-signing.yml'
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          for script in scripts/*.sh; do bash -n "$script"; done
+          python3 scripts/test-fingerprints.py
+          python3 scripts/test-validation-preflight.py
+          python3 -m py_compile scripts/validation-upgrade-probe.py
+          python3 scripts/test-validation-apk-verifier.py

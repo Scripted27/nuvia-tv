@@ -2,7 +2,7 @@
 // fourniture de :design:bridge relèvent de l'architecte/intégrateur (hors périmètre).
 plugins {
     id("com.android.library") version "9.4.1"
-    id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
+    alias(libs.plugins.kotlin.compose)
 }
 
 android {

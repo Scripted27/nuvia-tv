@@ -1,5 +1,5 @@
 plugins {
-    id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
+    alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.android.application)
 }
 
@@ -35,7 +35,8 @@ android {
     val validationVersion = providers.gradleProperty("nuviaValidationVersionCode").orNull
     if (validationVersion != null) {
         require(validationRequested) { "Validation version requires signing" }
-        defaultConfig.versionCode = validationVersion.toInt().also { require(it > 0) }
+        defaultConfig.versionCode = validationVersion.toInt().also { require(it in 1..2) }
+        defaultConfig.versionName = "0.1.0-alpha.validation.$validationVersion"
     }
     buildTypes {
         release {

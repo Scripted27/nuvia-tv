@@ -7,6 +7,7 @@ import io.nuvia.tv.model.AppId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -15,7 +16,9 @@ import kotlin.test.assertTrue
 /** In-memory DataStore: repository behaviour without Android or files. */
 private class FakeDataStore : DataStore<Preferences> {
     private val state = MutableStateFlow(emptyPreferences())
-    override val data: Flow<Preferences> = state
+    var reads = 0
+    // Count actual collections. Building the repository captures a cold flow once.
+    override val data: Flow<Preferences> = state.onStart { reads++ }
     override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
         val updated = transform(state.value)
         state.value = updated
@@ -162,5 +165,25 @@ class StaleRefreshApplyTest {
         }
         assertEquals(1, prunedLatest)
         assertEquals(setOf(alpha), repo.preferences.first().favourites)
+    }
+
+    @Test fun rapidTogglesUseOnlyAtomicEditsAndKeepUniqueOrder() = runBlocking {
+        val store = FakeDataStore()
+        val repo = LauncherPreferencesRepository(store)
+        repo.setFavourite(beta, true)
+        repeat(100) { repo.toggleFavourite(alpha) }
+        assertEquals(0, store.reads)
+        assertEquals(listOf(beta), repo.preferences.first().favouriteOrder)
+        assertEquals(1, store.reads)
+        repo.toggleFavourite(alpha)
+        repo.setFavouriteOrder(listOf(alpha, beta, alpha))
+        assertEquals(listOf(alpha, beta), repo.preferences.first().favouriteOrder)
+        repo.toggleFavourite(alpha)
+        assertEquals(setOf(beta), repo.preferences.first().favourites)
+    }
+
+    @Test fun invalidPersistentIdentifiersAreIgnored() {
+        assertEquals(null, decodeAppId("a.app/A/B"))
+        assertEquals(null, decodeAppId("a.app/A\nb.app/B"))
     }
 }

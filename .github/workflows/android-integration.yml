@@ -3,7 +3,7 @@ on:
   push:
     branches: [integration/android-foundation, integration/architect-v34]
   pull_request:
-    branches: [integration/architect-v34]
+    branches: [integration/architect-v34, integration/host-ui-consolidation-v34]
   workflow_dispatch:
 permissions:
   contents: read
@@ -161,7 +161,10 @@ jobs:
             echo "Android TV PackageManager remained unavailable." >&2
             exit 1
           fi
-          adb install -r nuvia-tv/app/build/outputs/apk/debug/app-debug.apk
+          export NUVIA_PROBE_STATE="$RUNNER_TEMP/nuvia-favorite"
+          probe=nuvia-tv/scripts/validation-upgrade-probe.py
+          python3 "$probe" preflight
+          adb install nuvia-tv/app/build/outputs/apk/debug/app-debug.apk
           adb logcat -c
           adb shell am start -W -n io.nuvia.tv/.MainActivity | tee artifacts/start.txt
           verify_screen() {
@@ -198,6 +201,11 @@ jobs:
           verify_screen settings "Apparence"
           adb shell input keyevent KEYCODE_BACK
           verify_screen final "Favoris"
+          # Exercise the same probe as the protected workflow, with no signing credentials.
+          python3 "$probe" seed
+          adb shell am force-stop io.nuvia.tv
+          adb shell am start -W -n io.nuvia.tv/.MainActivity | grep -E '^Status: ok[[:space:]]*$'
+          python3 "$probe" verify
           adb logcat -b crash -d > artifacts/crashes.txt
           if grep -Fq 'Process: io.nuvia.tv,' artifacts/crashes.txt; then exit 1; fi
           cd nuvia-tv

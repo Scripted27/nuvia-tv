@@ -129,8 +129,7 @@ class MainActivity : ComponentActivity() {
     private fun toggleFavourite(target: LauncherApp) {
         scope.launch {
             try {
-                val prefs = app.preferences.preferences.first()
-                app.preferences.setFavourite(target.id, target.id !in prefs.favourites)
+                app.preferences.toggleFavourite(target.id)
                 refresh()
             } catch (_: IOException) {
                 Toast.makeText(this@MainActivity, "Favori non enregistré", Toast.LENGTH_SHORT).show()

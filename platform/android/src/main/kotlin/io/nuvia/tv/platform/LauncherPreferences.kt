@@ -21,7 +21,8 @@ internal fun encodeAppId(id: AppId): String = "${id.packageName}/${id.activityNa
 
 internal fun decodeAppId(raw: String): AppId? {
     val separator = raw.indexOf('/')
-    if (separator <= 0 || separator == raw.lastIndex) return null
+    if (separator <= 0 || separator == raw.lastIndex || raw.lastIndexOf('/') != separator ||
+        '\n' in raw || '\r' in raw) return null
     val packageName = raw.substring(0, separator)
     val activityName = raw.substring(separator + 1)
     if (packageName.isBlank() || activityName.isBlank()) return null
@@ -44,7 +45,7 @@ class LauncherPreferencesRepository(
             val favourites = prefs[KEY_FAVOURITES].orEmpty().mapNotNull(::decodeAppId).toSet()
             val order = prefs[KEY_FAVOURITE_ORDER]
                 ?.split(SEPARATOR)?.mapNotNull(::decodeAppId)
-                ?.filter { it in favourites }
+                ?.filter { it in favourites }?.distinct()
                 .orEmpty()
             LauncherPreferences(
                 favourites = favourites,
@@ -54,15 +55,23 @@ class LauncherPreferencesRepository(
             )
         }
 
-    suspend fun setFavourite(id: AppId, favourite: Boolean) {
+    suspend fun setFavourite(id: AppId, favourite: Boolean) = updateFavourite(id, favourite)
+
+    /** Read and invert inside the same serialized edit, including rapid Menu presses. */
+    suspend fun toggleFavourite(id: AppId) = updateFavourite(id, null)
+
+    private suspend fun updateFavourite(id: AppId, requested: Boolean?) {
+        val key = encodeAppId(id)
         dataStore.edit { prefs ->
             val current = prefs[KEY_FAVOURITES].orEmpty().toMutableSet()
-            val order = prefs[KEY_FAVOURITE_ORDER]?.split(SEPARATOR).orEmpty().toMutableList()
-            if (favourite) {
-                if (current.add(encodeAppId(id))) order.add(encodeAppId(id))
+            val order = prefs[KEY_FAVOURITE_ORDER]?.split(SEPARATOR).orEmpty()
+                .filter { it in current }.distinct().toMutableList()
+            if (requested ?: (key !in current)) {
+                current.add(key)
+                if (key !in order) order.add(key)
             } else {
-                current.remove(encodeAppId(id))
-                order.removeAll { it == encodeAppId(id) }
+                current.remove(key)
+                order.remove(key)
             }
             prefs[KEY_FAVOURITES] = current
             prefs[KEY_FAVOURITE_ORDER] = order.joinToString(SEPARATOR)
@@ -72,7 +81,7 @@ class LauncherPreferencesRepository(
     suspend fun setFavouriteOrder(order: List<AppId>) {
         dataStore.edit { prefs ->
             val favourites = prefs[KEY_FAVOURITES].orEmpty()
-            prefs[KEY_FAVOURITE_ORDER] = order.map(::encodeAppId)
+            prefs[KEY_FAVOURITE_ORDER] = order.map(::encodeAppId).distinct()
                 .filter { it in favourites }
                 .joinToString(SEPARATOR)
         }
