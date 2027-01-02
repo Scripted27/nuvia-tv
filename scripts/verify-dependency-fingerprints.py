@@ -58,12 +58,22 @@ def exists(url, timeout=20):
 
 def check(item):
     group, name, version, artifact, pinned = item
-    path = f"{group.replace('.', '/')}/{name}/{version}/{artifact}"
+    # Gradle metadata records the resolved file name, which for
+    # multiplatform variants differs from the repository file name
+    # (e.g. animation.aar vs animation-android-1.13.1.aar). Try both,
+    # as established by the LUM-010 independent verification.
+    ext = artifact.rsplit(".", 1)[-1]
+    filenames = [artifact]
+    alternate = f"{name}-{version}.{ext}"
+    if alternate not in filenames:
+        filenames.append(alternate)
     repos = REPOS
     if group in PORTAL_ONLY_GROUPS:
         repos = [r for r in REPOS if r[0] == "gradle-plugin-portal"]
     divergent = []
     for source, base in repos:
+     for filename in filenames:
+        path = f"{group.replace('.', '/')}/{name}/{version}/{filename}"
         url = base + path
         official = None
         method = None
