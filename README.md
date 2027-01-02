@@ -58,3 +58,7 @@ Nuvia TV utilise **Kotlin** et **Jetpack Compose**. Le moteur [Nuvia Design](htt
 | Suivre le développement | [Intégration Android TV](https://github.com/Scripted27/nuvia-tv/pull/19) |
 
 Android 7.0 minimum (API 24) · `io.nuvia.tv` · [Scripted27](https://github.com/Scripted27)
+
+## Propriété intellectuelle et sécurité
+
+Copyright © 2026–2027 Belkacem BENSMAÏNE. Tous droits réservés. Dépôt public consultable, non open source. Voir la [licence propriétaire](LICENSE), les [notices tierces](NOTICE), les [conditions de contribution](CONTRIBUTING.md) et la [politique de sécurité](SECURITY.md). Les droits des tiers, les conditions GitHub et les exceptions légales applicables restent préservés.
