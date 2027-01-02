@@ -27,20 +27,28 @@ object DiagnosticCollector {
     fun snapshot(raw: RawDeviceInfo): Map<String, String> {
         val m = linkedMapOf<String, String>()
         fun put(k: String, v: Any?) { if (v != null) m[k] = v.toString() }
-        put("manufacturer", raw.manufacturer); put("model", raw.model)
-        put("android", raw.androidRelease); put("api", raw.apiLevel)
-        // Fingerprint can identify a build; keep only its prefix shape.
-        raw.buildFingerprint?.let { m["fingerprint"] = it.take(24) + "…" }
-        put("ramTotalMb", raw.totalRamMb); put("ramAvailableMb", raw.availableRamMb)
-        put("storageTotalMb", raw.totalStorageMb); put("storageAvailableMb", raw.availableStorageMb)
-        if (raw.displayWidthPx != null && raw.displayHeightPx != null)
-            m["display"] = "${raw.displayWidthPx}x${raw.displayHeightPx}"
-        put("densityDpi", raw.densityDpi); put("refreshHz", raw.refreshRateHz)
-        put("gpu", raw.gpuRenderer); put("network", raw.networkType)
-        // IP and MAC never leave the device in clear form.
-        raw.ipAddress?.let { m["ip"] = maskIp(it) }
-        raw.macAddress?.let { m["mac"] = maskMac(it) }
-        put("uptimeMs", raw.uptimeMs); put("battery", raw.batteryPercent)
+        put("api", raw.apiLevel)
+        fun bucket(mb: Long?): String? = mb?.let {
+            when {
+                it < 0 -> "UNKNOWN"
+                it < 2048 -> "SMALL"
+                it < 8192 -> "MEDIUM"
+                it < 32768 -> "LARGE"
+                else -> "XLARGE"
+            }
+        }
+        put("ramBucket", bucket(raw.totalRamMb))
+        put("storageBucket", bucket(raw.totalStorageMb))
+        raw.displayHeightPx?.let {
+            put("displayBucket", when {
+                it <= 0 -> "UNKNOWN"
+                it <= 720 -> "720p"
+                it <= 1080 -> "1080p"
+                it <= 2160 -> "2160p"
+                else -> "above2160p"
+            })
+        }
+        // Do not export build fingerprints, network identifiers or exact hardware values.
         return m
     }
     fun maskIp(ip: String): String =
