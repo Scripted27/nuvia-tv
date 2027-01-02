@@ -78,7 +78,7 @@ Préparer JDK 17 et Gradle 9.9.4. Pour la compilation Android, installer les pla
 
 ```sh
 git clone https://github.com/Scripted27/nuvia-design.git ../nuvia-design
-git -C ../nuvia-design checkout --detach 79c585bab27c31432d19178314c58a5b572b9fa9
+git -C ../nuvia-design checkout --detach fc77635def47e3821da1abc111d05f2fad1b9a3f
 ```
 
 **3. Assembler et tester l’interface**

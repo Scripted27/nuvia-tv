@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""NUV-SEC-001 security gate.
+"""Protected-coordinate security gate.
 
-Fails closed: zero scanned packages, a known vulnerable version, or any
-OSV advisory for a protected coordinate at its resolved version exits
-non-zero. Only Maven coordinates are sent to the public OSV API; no source
-code and no secret is transmitted.
+Fails closed unless every protected coordinate is present in the Gradle
+verification metadata at exactly its reviewed fixed version (the three
+Bouncy Castle coordinates therefore stay aligned), no known vulnerable
+version is present, and the public OSV API reports no advisory for any of
+the 8 protected coordinates at the fixed version. Only Maven coordinates
+are sent to OSV; no source code and no secret is transmitted.
 """
 import argparse
 import json
@@ -38,7 +40,50 @@ def osv_vulns(coordinate, version):
         method="POST",
     )
     with urllib.request.urlopen(request, timeout=30) as response:
-        return json.load(response).get("vulns", [])
+        body = json.load(response)
+    if not isinstance(body, dict):
+        raise SystemExit(
+            f"Invalid OSV response for {coordinate}:{version}: "
+            "refusing false success")
+    # OSV omits "vulns" entirely when there is no advisory.
+    return body.get("vulns") or []
+
+
+def validate_protected(found, online=True):
+    """found: coordinate -> set of versions present.
+
+    Returns (verified, findings) where verified is the sorted list of
+    (coordinate, fixed version) pairs present at the exact fixed version.
+    """
+    findings = []
+    verified = []
+    for coordinate, (vulnerable, fixed) in sorted(PROTECTED.items()):
+        versions = found.get(coordinate, set())
+        if not versions:
+            findings.append(
+                f"{coordinate} missing, required exactly {fixed}")
+            continue
+        for version in sorted(versions):
+            if version in vulnerable:
+                findings.append(
+                    f"{coordinate}:{version} known vulnerable, "
+                    f"fixed in {fixed}")
+            elif version != fixed:
+                findings.append(
+                    f"{coordinate}:{version} not the reviewed fixed "
+                    f"version {fixed}")
+        if versions == {fixed}:
+            verified.append((coordinate, fixed))
+            if online:
+                for vuln in osv_vulns(coordinate, fixed):
+                    if not isinstance(vuln, dict):
+                        findings.append(
+                            f"{coordinate}:{fixed} invalid OSV advisory")
+                        continue
+                    aliases = ",".join(vuln.get("aliases") or [])
+                    findings.append(
+                        f"{coordinate}:{fixed} {vuln.get('id')} {aliases}")
+    return verified, findings
 
 
 def check_metadata(path, online=True):
@@ -48,49 +93,38 @@ def check_metadata(path, online=True):
         if c.tag.rsplit("}", 1)[-1] == "component"
     ]
     if not components:
-        raise SystemExit("No components scanned: refusing false success")
-    findings = []
-    seen = set()
+        raise SystemExit("No components in metadata: refusing false success")
+    found = {}
     for component in components:
         coordinate = f"{component.get('group')}:{component.get('name')}"
-        version = component.get("version")
-        if coordinate not in PROTECTED or (coordinate, version) in seen:
-            continue
-        seen.add((coordinate, version))
-        vulnerable, fixed = PROTECTED[coordinate]
-        if version in vulnerable:
-            findings.append(
-                f"{coordinate}:{version} known vulnerable, fixed in {fixed}")
-            continue
-        if online:
-            for vuln in osv_vulns(coordinate, version):
-                aliases = ",".join(vuln.get("aliases", []))
-                findings.append(
-                    f"{coordinate}:{version} {vuln.get('id')} {aliases}")
-    if not seen:
-        raise SystemExit(
-            "No protected coordinate scanned: refusing false success")
-    return len(components), sorted(seen), findings
+        if coordinate in PROTECTED:
+            found.setdefault(coordinate, set()).add(component.get("version"))
+    verified, findings = validate_protected(found, online=online)
+    return len(components), verified, findings
 
 
-def check_osv_report(path):
+def check_osv_report(path, online=False):
     report = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(report, dict) or not isinstance(
             report.get("results"), list):
         raise SystemExit("Invalid OSV-Scanner report format")
     scanned = 0
     findings = []
+    found = {}
     for result in report["results"]:
-        for package in result.get("packages", []):
+        for package in result.get("packages") or []:
             scanned += 1
-            details = package.get("package", {})
-            for vuln in package.get("vulnerabilities", []):
+            details = package.get("package") or {}
+            name = details.get("name")
+            if name in PROTECTED:
+                found.setdefault(name, set()).add(details.get("version"))
+            for vuln in package.get("vulnerabilities") or []:
                 findings.append(
-                    f"{details.get('name')}:{details.get('version')} "
-                    f"{vuln.get('id')}")
+                    f"{name}:{details.get('version')} {vuln.get('id')}")
     if scanned == 0:
         raise SystemExit("No packages scanned: refusing false success")
-    return scanned, [], findings
+    verified, protected_findings = validate_protected(found, online=online)
+    return scanned, verified, protected_findings + findings
 
 
 def main():
@@ -98,23 +132,34 @@ def main():
     parser.add_argument("--metadata", default="gradle/verification-metadata.xml")
     parser.add_argument("--osv-report")
     parser.add_argument("--offline", action="store_true",
-                        help="known-vulnerable check only, no OSV query")
+                        help="exact-version and known-vulnerable checks only, "
+                             "no OSV query")
     args = parser.parse_args()
     if args.osv_report:
-        scanned, seen, findings = check_osv_report(args.osv_report)
+        examined, verified, findings = check_osv_report(
+            args.osv_report, online=not args.offline)
+        examined_label = "packages in OSV report"
     else:
         if not Path(args.metadata).is_file():
             raise SystemExit(f"Metadata missing: {args.metadata}")
-        scanned, seen, findings = check_metadata(
+        examined, verified, findings = check_metadata(
             args.metadata, online=not args.offline)
-    for coordinate, version in seen:
+        examined_label = "metadata components examined for presence"
+    for coordinate, version in verified:
         print(f"protected {coordinate}:{version}")
     if findings:
         for finding in findings:
             print(f"VULNERABLE: {finding}")
         return 1
-    print(f"PASS: {scanned} components scanned, "
-          "no reported vulnerabilities on protected coordinates")
+    if len(verified) != len(PROTECTED):
+        print(f"FAIL: only {len(verified)} of {len(PROTECTED)} protected "
+              "coordinates verified")
+        return 1
+    osv_label = ("OSV queried for the 8 protected coordinates"
+                 if not args.offline else "OSV not queried (offline)")
+    print(f"PASS: 8 protected coordinates verified at exact fixed versions, "
+          f"no reported vulnerabilities; {examined} {examined_label}; "
+          f"{osv_label}")
     return 0
 
 

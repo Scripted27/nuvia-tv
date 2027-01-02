@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: Scripted27/nuvia-design
-          ref: 73a40c9b6c88f11b815cf8b5804c491ed1ff9ac2
+          ref: fc77635def47e3821da1abc111d05f2fad1b9a3f
           path: nuvia-design
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
