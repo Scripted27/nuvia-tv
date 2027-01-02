@@ -7,6 +7,7 @@ permissions:
 jobs:
   wrapper:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
@@ -18,15 +19,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Verify genuine wrapper and distribution
-        shell: bash
+      - name: Verify genuine wrapper Linux
+        if: runner.os == 'Linux'
+        run: ./gradlew --version
+      - name: Verify genuine wrapper Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
         run: |
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            cmd.exe /c gradlew.bat --version
-          else
-            ./gradlew --version
-          fi
+          $output = & .\gradlew.bat --version
+          $output | Write-Output
+          if ($LASTEXITCODE -ne 0 -or ($output -join "`n") -notmatch 'Gradle 9\.9\.4') { throw "Wrapper version not proven" }
       - name: Reject tampered JAR
+        if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
@@ -54,11 +58,13 @@ jobs:
             New-Item -ItemType Directory -Force "$fake/bin" | Out-Null
             Copy-Item "$env:SystemRoot/System32/whoami.exe" "$fake/bin/java.exe"
             $env:JAVA_HOME = $fake
-            & cmd.exe /c gradlew.bat
-            if ($LASTEXITCODE -ne 0) { throw "Positive sentinel failed" }
+            $positive = & .\gradlew.bat 2>&1
+            # whoami rejects Java arguments; compare its output with the direct invocation.
+            $direct = & "$fake/bin/java.exe" -classpath (Join-Path $PWD $jar) org.gradle.wrapper.GradleWrapperMain 2>&1
+            if (-not $positive -or ($positive -join "`n") -ne ($direct -join "`n")) { throw "Positive sentinel failed" }
             [IO.File]::AppendAllText((Resolve-Path $jar), "tampered")
-            & cmd.exe /c gradlew.bat
-            if ($LASTEXITCODE -eq 0) { throw "Tampered JAR accepted" }
+            $negative = & .\gradlew.bat 2>&1
+            if ($LASTEXITCODE -ne 1 -or $negative) { throw "Tampered JAR accepted or Java invoked" }
           } finally {
             [IO.File]::WriteAllBytes((Resolve-Path $jar), $original)
           }
