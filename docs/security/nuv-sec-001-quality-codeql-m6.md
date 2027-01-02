@@ -58,9 +58,20 @@ JaCoCo JVM (4 modules mesurés : `core:model`, `feature:updates`,
   et `upload-artifact` sont repris des workflows TV existants ; le SHA
   `github/codeql-action` v4.39.7 (`536ab0cf…`, correctif de sécurité
   GHSA-r4rr-x8p7-qv2x) vient de l'amont, faute de pin dans Design.
-- Workflow `.github/workflows/codeql.yml` : `java-kotlin`, requêtes
-  `security-extended`, build manuel strict contre le checkout Design
-  épinglé `f78037e`, permissions `contents: read` seulement.
+- Workflow `.github/workflows/codeql.yml`, requêtes
+  `security-extended`, permissions `contents: read` seulement, deux
+  jobs : `actions` bloquant (analyse des workflows) et `java-kotlin`
+  non bloquant tant que l'extracteur échoue (voir blocage ci-dessous).
+- Blocage java-kotlin prouvé, non dissimulé : 9 runs rouges
+  (53308978859, 53309497905, 53310160596, 53310856607, 53311574528,
+  53311899156, 53312391309, 53312851997, 53313100251). Build tracé
+  manuel `assembleDebug` strict, compilation Kotlin seule en
+  processus sans cache, modules JVM seuls : le build échoue sous
+  l'extracteur alors que le même build sans CodeQL passe ; autobuild
+  finalise une base vide, extraction Kotlin intégrée AGP 9
+  défaillante. Le job reste visible avec ses étapes en échec et
+  deviendra bloquant dès qu'un run produira un SARIF avec des
+  sources Kotlin extraites.
 - Résultats en artefact SARIF comptés dans le log (`CODEQL_TOTAL`),
   `upload: never` : l'upload vers code scanning exige son activation
   sur le dépôt et `security-events: write`, geste séparé ci-dessous.
