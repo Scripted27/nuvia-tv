@@ -92,4 +92,16 @@ class SettingsStateTest {
             restoreSettingsFocusIndex(remaining, "about"),
         )
     }
+
+    @Test fun backAndEscapeHeldTogetherTriggerOnce() {
+        val guard = BackKeyGuard()
+        assertTrue(guard.onKeyDown("Back"))
+        assertFalse(guard.onKeyDown("Escape"))
+        guard.onKeyUp("Back")
+        assertFalse(guard.onKeyDown("Escape"))
+        guard.onKeyUp("Escape")
+        assertTrue(guard.onKeyDown("Back"))
+        guard.reset()
+        assertTrue(guard.onKeyDown("Back"))
+    }
 }

@@ -1,5 +1,5 @@
 # Plan maître Nuvia TV
-Statut : intégration alpha INT-V34 sur branche dédiée, aucune distribution officielle. Package `io.nuvia.tv`. Le moteur candidat (non fusionné) est épinglé à `f78037eabee2b3111798c424fce91a8cd59665d6`. Voir [l'état d'assemblage](integration/assembly.md).
+Statut : intégration alpha INT-V34 sur branche dédiée, aucune distribution officielle. Package `io.nuvia.tv`. Le moteur de travail (non fusionné) est épinglé à `5a457c8942027ff132c79f0d0b9e84d6051e671f`. Voir [l'état d'assemblage](integration/assembly.md).
 ## Architecture
 Kotlin, Compose, JDK 17 à vérifier contre la toolchain du moteur, Gradle Kotlin DSL, catalogue de versions, StateFlow, DataStore, injection manuelle. Modules : app (composition), core:model (Kotlin pur), platform:android (API système), design:bridge (seul accès engine-core/engine-ui), feature:home, feature:apps, feature:settings. Ne créer des modules supplémentaires que si justifiés. Dépendances orientées vers core:model; aucune dépendance inverse du moteur. SDK min 24 proposé en cohérence avec les démos, à valider. Ne pas figer des versions Gradle/AGP non résolues.
 ## Lots et propriétaires (rôles à attribuer)
@@ -36,3 +36,8 @@ Build reproductible, tests verts réellement exécutés, parcours TV prouvés, a
 - Un seul produit intégré signé avec une clé durable de validation distincte de production. Aucun APK intermédiaire à installer. Vérifier SHA source, CI, artefact, SHA-256 APK final, certificat, taille, package, versions et permissions.
 - Qualifier les 13 scénarios physiques seulement après levée explicite de la porte technique. La continuité de mise à jour sera testée sur une version suivante de même certificat et versionCode supérieur. L'ancienne signature incompatible ne peut pas être présentée comme une continuité historique.
 - Aucune réinitialisation de matériel, aucune clé privée dans Git ou les journaux, aucune publication ni fusion finale sans décision du propriétaire.
+
+
+## Candidat de finalisation (travaux isolés, 2027-01-02)
+
+Les lots TV #41–#49 sont rapprochés par contenu sur une branche dédiée, sans fusion des PR sources. Le moteur de travail est épinglé à `5a457c8942027ff132c79f0d0b9e84d6051e671f` (Design #27). La vérification PGP reprend la politique #47 et les SHA-256 de #49 (810 empreintes au moment de ce rapprochement). Les deux nouveaux composants forcés de #49 doivent être contrôlés dans le graphe résolu : la présence d'un POM dans les métadonnées ne signifie pas livraison runtime. La qualification PGP, le lint, les rapports de couverture, CodeQL et l'émulation sur la tête exacte restent requis ; ne pas assimiler cette branche à un produit validé. La couverture ne peut être promue sans dépendances JaCoCo vérifiées et mesures réelles. Aucun APK n'est téléversé par le workflow Android de cette branche.

@@ -92,7 +92,7 @@ class MainActivity : ComponentActivity() {
             try {
                 if (catalog.home == HomeUiState.Loading) {
                     val cached = withContext(Dispatchers.IO) { app.catalogCache.load() }
-                    if (cached.isNotEmpty()) present(cached, token)
+                    if (cached.isNotEmpty()) present(cached, token, stale = true)
                 }
                 val result = app.catalog.discovered()
                 val fresh = CatalogueRefreshApplier(app.catalogCache, app.preferences)
@@ -105,17 +105,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun present(entries: List<DiscoveredApp>, token: Long) {
+    private suspend fun present(entries: List<DiscoveredApp>, token: Long, stale: Boolean = false) {
         val prefs = app.preferences.preferences.first()
         val ui = withContext(Dispatchers.Default) { catalogUi(entries.toCatalogEntries(prefs)) }
-        if (refreshGate.isCurrent(token)) catalog = ui
+        if (refreshGate.isCurrent(token)) catalog = ui.copy(stale = stale)
     }
 
     private fun unavailable() {
         if (catalog.apps !is AppsUiState.Ready) {
             catalog = CatalogUi(HomeUiState.Unavailable(CatalogFailure.PLATFORM_UNAVAILABLE),
                 AppsUiState.Unavailable(CatalogFailure.PLATFORM_UNAVAILABLE))
-        } else Toast.makeText(this, R.string.catalog_unavailable, Toast.LENGTH_SHORT).show()
+        } else {
+            catalog = catalog.copy(stale = true)
+            Toast.makeText(this, R.string.catalog_unavailable, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun launchApp(target: LauncherApp) {

@@ -143,30 +143,23 @@ fun homeInitialFocusTarget(
 }
 
 /**
+ * MUSE-DEV-001 qualification : garde Retour/Échap comptant les
+ * touches physiques maintenues. Une clé unique ne suffit pas :
+ * relâcher Retour pendant qu'Échap reste maintenue réarmait la
+ * garde et la répétition d'Échap redéclenchait l'action. Ici,
+ * l'action ne part qu'au premier appui de l'ensemble {Retour,
+ * Échap} et la garde ne se réarme qu'après relâchement de toutes
+ * les touches, ou [reset] après perte du focus (KeyUp perdu).
+ * Implémentation partagée dans core:model (MUSE-DEV-010).
+ */
+typealias BackKeyGuard = io.nuvia.tv.model.BackKeyGuard
+
+/**
  * Anti-répétition télécommande : un appui maintenu (Back/Menu) ne
  * déclenche l'action qu'une fois, jusqu'au relâchement de la touche.
  * Équivalent pur du filtrage `repeatCount == 0`, sans type Android.
  */
-class RemoteKeyRepeatGuard {
-    private val pressed = mutableSetOf<String>()
-
-    /** Vrai seulement pour le premier appui de [key]. */
-    fun onKeyDown(key: String): Boolean = pressed.add(key)
-
-    fun onKeyUp(key: String) {
-        pressed.remove(key)
-    }
-
-    /**
-     * Réarmement après perte du KeyUp (lancement d'application,
-     * changement de fenêtre) : sans lui, la touche resterait
-     * « enfoncée » pour toujours et Back/Menu deviendraient morts.
-     * À appeler quand l'écran regagne le focus.
-     */
-    fun reset() {
-        pressed.clear()
-    }
-}
+typealias RemoteKeyRepeatGuard = io.nuvia.tv.model.RemoteKeyRepeatGuard
 
 /** Libellé de type d'entrée, seulement si la plateforme l'a réellement fourni. */
 fun homeAppKindLabel(key: String, tvAppKeys: Set<String>?): String? = when {

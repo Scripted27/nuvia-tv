@@ -45,6 +45,7 @@ python3 "$probe" preflight
 adb install "$1"
 assert_version "$old_version"
 launch
+python3 "$probe" onboard
 python3 "$probe" seed
 python3 "$probe" verify
 stop_and_check

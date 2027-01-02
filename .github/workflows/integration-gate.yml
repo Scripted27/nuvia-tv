@@ -1,7 +1,7 @@
 name: Nuvia integration
 on:
   pull_request:
-    branches: [main]
+    branches: [main, integration/lum-016-tv-candidate]
   push:
     branches: [main]
   workflow_dispatch:

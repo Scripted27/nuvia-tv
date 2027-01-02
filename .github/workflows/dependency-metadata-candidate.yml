@@ -25,12 +25,13 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ github.base_ref == 'integration/lum-016-tv-candidate' && github.event.pull_request.head.sha || github.sha }}
           path: nuvia-tv
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: Scripted27/nuvia-design
-          ref: 73a40c9b6c88f11b815cf8b5804c491ed1ff9ac2
+          ref: 5a457c8942027ff132c79f0d0b9e84d6051e671f
           path: nuvia-design
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
@@ -41,7 +42,7 @@ jobs:
       - run: sdkmanager "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0"
       - name: Verify engine pin and committed metadata
         run: |
-          test "$(git -C nuvia-design rev-parse HEAD)" = 73a40c9b6c88f11b815cf8b5804c491ed1ff9ac2
+          test "$(git -C nuvia-design rev-parse HEAD)" = 5a457c8942027ff132c79f0d0b9e84d6051e671f
           test -s nuvia-tv/gradle/verification-metadata.xml
           git -C nuvia-tv ls-files --error-unmatch gradle/verification-metadata.xml
       - name: Independently verify pinned fingerprints against official repositories
@@ -76,8 +77,7 @@ jobs:
         run: |
           set -uo pipefail
           mv gradle/verification-metadata.xml "$RUNNER_TEMP/committed-verification-metadata.xml"
-          ./gradlew --no-daemon -PandroidBuild=true clean
-          ./gradlew --no-daemon --write-verification-metadata sha256 -PandroidBuild=true --stacktrace --continue \
+          ./gradlew --no-daemon --write-verification-metadata sha256 --rerun-tasks -PandroidBuild=true --stacktrace --continue \
             :core:model:test :feature:updates:test :feature:diagnostics:test :feature:provisioning:test \
             :platform:android:testDebugUnitTest :feature:home:testDebugUnitTest :feature:apps:testDebugUnitTest \
             :feature:settings:testDebugUnitTest :feature:live:testDebugUnitTest :app:testDebugUnitTest \

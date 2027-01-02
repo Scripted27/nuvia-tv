@@ -94,6 +94,30 @@ def selected_card(root, title):
         f"{title}, {kind}, Favori" in values for kind in ("Application TV", "Sans entrée TV"))
 
 
+def onboard():
+    wait_for(lambda r: "Bienvenue sur Nuvia" in labels(r) and "Continuer" in labels(r))
+    wait_for(lambda r: "Continuer" in focused_label(r))
+    key(23)
+    wait_for(lambda r: "Vos favoris" in labels(r))
+    # Process death during setup must restore the step from the real DataStore.
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+    wait_for(lambda r: "Vos favoris" in labels(r))
+    wait_for(lambda r: "Continuer" in focused_label(r))
+    key(23)
+    wait_for(lambda r: "Apparence" in labels(r) and "Continuer" in labels(r))
+    wait_for(lambda r: "Continuer" in focused_label(r))
+    key(23)
+    # Emulator normally has no usable source. If present, explicitly advance Live.
+    root = wait_for(lambda r: r if "Terminer" in labels(r) or "Live TV" in labels(r) else None)
+    if "Terminer" not in labels(root):
+        wait_for(lambda r: "Continuer" in focused_label(r))
+        key(23)
+    wait_for(lambda r: "Terminer" in focused_label(r))
+    key(23)
+    wait_for(lambda r: "Favoris" in labels(r) and "Terminer" not in labels(r))
+    print("Initial setup reached Home and resumed after process death")
+
 def seed():
     if STATE.exists():
         raise RuntimeError("Probe state already exists")
@@ -118,10 +142,12 @@ def verify():
     print("Real favorite persisted and is visible in Home")
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in ("preflight", "seed", "verify"):
-        raise SystemExit("Usage: validation-upgrade-probe.py preflight|seed|verify")
+    if len(sys.argv) != 2 or sys.argv[1] not in ("preflight", "onboard", "seed", "verify"):
+        raise SystemExit("Usage: validation-upgrade-probe.py preflight|onboard|seed|verify")
     preflight(fresh=sys.argv[1] == "preflight")
-    if sys.argv[1] == "seed":
+    if sys.argv[1] == "onboard":
+        onboard()
+    elif sys.argv[1] == "seed":
         seed()
     elif sys.argv[1] == "verify":
         verify()

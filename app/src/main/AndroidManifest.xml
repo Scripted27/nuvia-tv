@@ -28,7 +28,7 @@
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
         <!-- Compose tooling is used for previews only, not as a launcher entry point. -->
-        <activity android:name="androidx.compose.ui.tooling.PreviewActivity" tools:node="remove" />
+        <activity android:name="androidx.compose.ui.tooling.PreviewActivity" tools:node="remove" tools:ignore="MissingClass" />
         <activity android:name="androidx.activity.ComponentActivity" tools:node="remove" />
 
         <!--
