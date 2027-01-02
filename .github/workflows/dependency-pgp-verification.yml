@@ -51,7 +51,19 @@ jobs:
           echo "PGP config: 793 SHA-256, 17 trusted keys, 35 ignored keys, key servers disabled"
       - name: Assemble release with strict checksum and PGP verification (no signing secrets)
         working-directory: nuvia-tv
-        run: >-
-          ./gradlew --no-daemon -PandroidBuild=true
-          --dependency-verification strict
-          :app:assembleRelease
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon -PandroidBuild=true --dependency-verification strict :app:assembleRelease 2>&1 | tee "$RUNNER_TEMP/pgp-build.log"
+      - name: Report verification failures
+        if: failure()
+        run: |
+          grep -A 30 -i "dependency verification failed" "$RUNNER_TEMP/pgp-build.log" | head -n 120 || tail -n 80 "$RUNNER_TEMP/pgp-build.log"
+          { echo '## PGP verification failure'; echo '```'; grep -A 30 -i "dependency verification failed" "$RUNNER_TEMP/pgp-build.log" | head -n 120 || tail -n 80 "$RUNNER_TEMP/pgp-build.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload PGP build log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pgp-verification-log
+          path: ${{ runner.temp }}/pgp-build.log
+          if-no-files-found: warn
+          retention-days: 14
