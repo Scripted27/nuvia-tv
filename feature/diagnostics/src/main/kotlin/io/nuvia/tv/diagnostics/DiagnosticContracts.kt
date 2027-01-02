@@ -109,8 +109,13 @@ object DiagnosticRedactor {
     private val PERSONAL_PATH = Regex("""(?i)(/storage/emulated/\d+|/sdcard|/home/[^/\s]+|/data/user/\d+)[^\s]*""")
     private val URL_QUERY = Regex("""(https?://[^\s?]+)\?[^\s]*""")
 
+    private val PRIVATE_KEY = Regex("""(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)""")
+    private val KNOWN_TOKEN = Regex("""\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b""")
+
     fun redactText(text: String): String {
-        var out = SENSITIVE_FIELD.replace(text) { it.groupValues[1] + "=" + MASK }
+        var out = PRIVATE_KEY.replace(text, MASK)
+        out = KNOWN_TOKEN.replace(out, MASK)
+        out = SENSITIVE_FIELD.replace(out) { it.groupValues[1] + "=" + MASK }
         out = BEARER.replace(out) { "${it.groupValues[1]} $MASK" }
         out = EMAIL.replace(out, MASK)
         out = IPV4.replace(out, MASK)
@@ -147,24 +152,34 @@ object DiagnosticRedactor {
  * la perte est explicite, jamais silencieuse. Aucune écriture disque
  * n'est imposée par ce contrat ; la persistance est côté plateforme.
  */
-class StructuredLogBuffer(private val capacity: Int) {
+class StructuredLogBuffer(private val capacity: Int, private val retention: RetentionPolicy? = null, private val clock: () -> Long = System::currentTimeMillis) {
     init { require(capacity > 0) { "capacité invalide" } }
 
     private val events = ArrayDeque<DiagnosticEvent>()
-    var droppedCount: Long = 0
+    @Volatile var droppedCount: Long = 0
         private set
 
-    fun add(event: DiagnosticEvent) {
-        if (events.size == capacity) {
+    @Synchronized fun add(event: DiagnosticEvent) {
+        retention?.let { purgeExpired(it, clock()) }
+        if (retention?.isExpired(event, clock()) == true) return
+        if (events.size >= minOf(capacity, retention?.maxEvents ?: capacity)) {
             events.removeFirst()
             droppedCount++
         }
         events.addLast(event)
     }
 
-    fun snapshot(): List<DiagnosticEvent> = events.toList()
-    fun clear() { events.clear() }
-    val size: Int get() = events.size
+    @Synchronized fun snapshot(): List<DiagnosticEvent> {
+        retention?.let { purgeExpired(it, clock()) }
+        return events.toList()
+    }
+    @Synchronized fun clear() { events.clear() }
+    @Synchronized fun purgeExpired(policy: RetentionPolicy, nowMillis: Long) {
+        val retained = events.filterNot { policy.isExpired(it, nowMillis) }
+        events.clear()
+        events.addAll(retained)
+    }
+    val size: Int @Synchronized get() = events.size
 }
 
 /** Rétention locale : bornes explicites, purge à la charge de la plateforme. */
@@ -380,6 +395,7 @@ enum class ExportRejection {
     EXPORT_DIFFERS_FROM_PREVIEW,
     EMPTY_BUNDLE,
     INVALID_FILENAME,
+    BUNDLE_TOO_LARGE,
 }
 
 sealed interface ExportDecision {
@@ -389,6 +405,17 @@ sealed interface ExportDecision {
 
 object ExportPolicy {
     const val MIME_TYPE = "text/plain"
+    const val MAX_EXPORT_BYTES = 512 * 1024
+
+    private fun exceedsLimit(lines: List<String>): Boolean {
+        var bytes = 0L
+        for (line in lines) {
+            if (line.length > MAX_EXPORT_BYTES) return true
+            bytes += line.toByteArray(Charsets.UTF_8).size.toLong() + 1
+            if (bytes > MAX_EXPORT_BYTES) return true
+        }
+        return false
+    }
 
     // Aucun exporteur permissif sans aperçu confirmé : l'ancien
     // evaluate(bundle, previewConfirmed: Boolean) est retiré, il
@@ -412,6 +439,8 @@ object ExportPolicy {
     ): ExportDecision {
         if (!userInitiated) return ExportDecision.Rejected(ExportRejection.NOT_USER_INITIATED)
         if (confirmed == null) return ExportDecision.Rejected(ExportRejection.PREVIEW_NOT_CONFIRMED)
+        if (exceedsLimit(confirmed.snapshotLines)) return ExportDecision.Rejected(ExportRejection.BUNDLE_TOO_LARGE)
+        if (exceedsLimit(preview.lines) || exceedsLimit(exportLines)) return ExportDecision.Rejected(ExportRejection.BUNDLE_TOO_LARGE)
         if (!confirmed.isIntact() || !preview.matchesConfirmed(confirmed)) {
             return ExportDecision.Rejected(ExportRejection.PREVIEW_CHANGED_AFTER_CONSENT)
         }
@@ -438,6 +467,7 @@ object ExportPolicy {
     ): ExportDecision {
         if (!userInitiated) return ExportDecision.Rejected(ExportRejection.NOT_USER_INITIATED)
         if (confirmed == null) return ExportDecision.Rejected(ExportRejection.PREVIEW_NOT_CONFIRMED)
+        if (exceedsLimit(confirmed.snapshotLines)) return ExportDecision.Rejected(ExportRejection.BUNDLE_TOO_LARGE)
         if (!confirmed.isIntact()) {
             return ExportDecision.Rejected(ExportRejection.PREVIEW_CHANGED_AFTER_CONSENT)
         }

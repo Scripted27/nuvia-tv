@@ -1,6 +1,8 @@
 package io.nuvia.tv
 
 import android.app.Application
+import io.nuvia.tv.platform.diagnostics.AndroidLogcatProvider
+import io.nuvia.tv.platform.provisioning.DataStoreConsentStore
 import io.nuvia.tv.platform.AndroidAppCatalog
 import io.nuvia.tv.platform.CatalogCache
 import io.nuvia.tv.platform.LauncherPreferencesRepository
@@ -19,10 +21,17 @@ class NuviaApplication : Application() {
     lateinit var preferences: LauncherPreferencesRepository
         private set
 
+    lateinit var diagnosticLogcat: AndroidLogcatProvider
+        private set
+    lateinit var consentStore: DataStoreConsentStore
+        private set
+
     override fun onCreate() {
         super.onCreate()
         catalog = AndroidAppCatalog(this)
         catalogCache = CatalogCache(this)
         preferences = LauncherPreferencesRepository(this)
+        diagnosticLogcat = AndroidLogcatProvider(this)
+        consentStore = DataStoreConsentStore.fromContext(this)
     }
 }
