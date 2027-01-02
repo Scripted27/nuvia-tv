@@ -165,7 +165,7 @@ class ThemePresetsOnboardingTest {
     private fun compositeOverWhite(argb: Long, alpha: Float): Long {
         fun channel(shift: Int): Long {
             val c = (argb shr shift) and 0xFF
-            return Math.round(alpha * c + (1 - alpha) * 255)
+            return Math.round(alpha.toDouble() * c + (1.0 - alpha) * 255.0)
         }
         return (0xFFL shl 24) or (channel(16) shl 16) or
             (channel(8) shl 8) or channel(0)
