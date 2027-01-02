@@ -19,7 +19,7 @@ if (providers.gradleProperty("androidBuild").orNull == "true") {
     run {
         val engine = file("../nuvia-design")
         require(engine.resolve("settings.gradle.kts").isFile) { "Pinned Nuvia Design checkout required at ../nuvia-design" }
-        val expectedEngine = "ecbc34159bcdeba4980cc50e10868d649b5d801c"
+        val expectedEngine = "73a40c9b6c88f11b815cf8b5804c491ed1ff9ac2"
         val actualEngine = providers.exec {
             workingDir(engine)
             commandLine("git", "rev-parse", "HEAD")

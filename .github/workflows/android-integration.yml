@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: Scripted27/nuvia-design
-          ref: ecbc34159bcdeba4980cc50e10868d649b5d801c
+          ref: 73a40c9b6c88f11b815cf8b5804c491ed1ff9ac2
           path: nuvia-design
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
@@ -30,7 +30,7 @@ jobs:
       - run: sdkmanager "platforms;android-36" "platforms;android-37.1"
 
       - name: Verify engine pin
-        run: test "$(git -C nuvia-design rev-parse HEAD)" = ecbc34159bcdeba4980cc50e10868d649b5d801c
+        run: test "$(git -C nuvia-design rev-parse HEAD)" = 73a40c9b6c88f11b815cf8b5804c491ed1ff9ac2
       - name: Require committed dependency metadata
         working-directory: nuvia-tv
         run: |
