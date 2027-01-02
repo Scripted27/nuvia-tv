@@ -19,6 +19,19 @@ if (providers.gradleProperty("androidBuild").orNull == "true") {
     run {
         val engine = file("../nuvia-design")
         require(engine.resolve("settings.gradle.kts").isFile) { "Pinned Nuvia Design checkout required at ../nuvia-design" }
+        val expectedEngine = "f78037eabee2b3111798c424fce91a8cd59665d6"
+        val actualEngine = providers.exec {
+            workingDir(engine)
+            commandLine("git", "rev-parse", "HEAD")
+        }.standardOutput.asText.get().trim()
+        require(actualEngine == expectedEngine) {
+            "Nuvia Design revision mismatch: expected $expectedEngine, found $actualEngine"
+        }
+        val engineChanges = providers.exec {
+            workingDir(engine)
+            commandLine("git", "status", "--porcelain", "--untracked-files=normal")
+        }.standardOutput.asText.get().trim()
+        require(engineChanges.isEmpty()) { "Nuvia Design checkout must be clean" }
         includeBuild(engine) {
             dependencySubstitution {
                 substitute(module("io.nuvia:engine-core")).using(project(":engine-core"))
