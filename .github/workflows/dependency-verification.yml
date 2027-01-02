@@ -1,7 +1,7 @@
 name: Dependency verification
 on:
   pull_request:
-    branches: [integration/architect-v34]
+    branches: [integration/architect-v34, integration/host-ui-consolidation-v34]
   workflow_dispatch:
 permissions:
   contents: read
