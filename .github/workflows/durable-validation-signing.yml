@@ -54,6 +54,80 @@ jobs:
           NUVIA_KEY_ALIAS: ${{ secrets.NUVIA_KEY_ALIAS }}
           NUVIA_EXPECTED_CERT_SHA256: ${{ secrets.NUVIA_EXPECTED_CERT_SHA256 }}
         run: bash scripts/build-validation-apks.sh
+      - name: Start dedicated Android TV emulator and verify signed upgrade
+        env:
+          NUVIA_EXPECTED_CERT_SHA256: 064af1c4dd03cf04ace03de692edfd01f3f73078bd995570425b9b3055f6b925
+        run: |
+          set -Eeuo pipefail
+          mkdir -p validation-evidence
+          sudo chown "$USER" /dev/kvm
+          sudo chmod u+rw /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          sdkmanager --install "emulator" "system-images;android-36;android-tv;x86_64"
+          echo "no" | avdmanager create avd --force --name nuvia-tv-ci --package "system-images;android-36;android-tv;x86_64" --device "tv_1080p"
+          test -x "$ANDROID_HOME/emulator/emulator"
+          mkdir -p "$HOME/.android"
+          # Give the isolated TV ADB server an explicit, job-local identity.
+          # Reusing an implicit/default host key can leave the TV transport
+          # unauthorized when this workflow runs after the API 35 smoke test.
+          export ADB_SERVER_PORT=5038
+          export ANDROID_SERIAL=emulator-5556
+          TV_ADB_KEY="$HOME/.android/adbkey-tv-ci"
+          rm -f "$TV_ADB_KEY" "$TV_ADB_KEY.pub"
+          adb keygen "$TV_ADB_KEY"
+          export ADB_VENDOR_KEYS="$TV_ADB_KEY"
+          # This server is isolated on port 5038; restart only that instance
+          # so it loads the explicit key before the emulator connects.
+          adb kill-server >/dev/null 2>&1 || true
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd nuvia-tv-ci -port 5556 -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 1536 > validation-evidence/tv-emulator.log 2>&1 &
+          TV_EMULATOR_PID=$!
+          echo "$TV_EMULATOR_PID" > validation-evidence/tv-emulator.pid
+          trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
+          BOOTED=0
+          for attempt in $(seq 1 240); do
+            TV_STATE="$(adb -s "$ANDROID_SERIAL" get-state 2>/dev/null || true)"
+            TV_BOOT_VALUE=""
+            if [ "$TV_STATE" = "device" ]; then
+              # Read the complete output before testing it. grep -q can close
+              # the pipe early and make adb report a broken pipe under pipefail.
+              TV_BOOT_VALUE="$(timeout 10s adb -s "$ANDROID_SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r' || true)"
+            fi
+            if [ "$TV_STATE" = "device" ] && [ "$TV_BOOT_VALUE" = "1" ]; then
+              BOOTED=1
+              break
+            fi
+            if [ "$((attempt % 15))" -eq 0 ]; then
+              adb start-server >/dev/null 2>&1 || true
+              adb reconnect offline >/dev/null 2>&1 || true
+              adb devices -l >> validation-evidence/tv-adb-devices.txt 2>&1 || true
+            fi
+            sleep 1
+          done
+          if [ "$BOOTED" -ne 1 ]; then
+            adb devices -l > validation-evidence/tv-adb-devices.txt 2>&1 || true
+            tail -n 300 validation-evidence/tv-emulator.log || true
+            echo "Android TV emulator did not complete boot in time." >&2
+            exit 1
+          fi
+          PACKAGE_MANAGER_READY=0
+          for attempt in $(seq 1 60); do
+            if timeout 10s adb -s "$ANDROID_SERIAL" shell cmd package list packages >/dev/null 2>&1; then
+              PACKAGE_MANAGER_READY=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$PACKAGE_MANAGER_READY" -ne 1 ]; then
+            adb -s "$ANDROID_SERIAL" logcat -d -t 16000 > validation-evidence/tv-boot-logcat.txt 2>&1 || true
+            echo "Android TV PackageManager remained unavailable." >&2
+            exit 1
+          fi
+          cd nuvia-tv
+          adb logcat -c
+          bash scripts/test-validation-upgrade.sh validation-output/nuvia-validation-1.apk validation-output/nuvia-validation-2.apk | tee ../validation-evidence/upgrade.txt
+          adb logcat -b crash -d > ../validation-evidence/crashes.txt
+          if grep -Fq 'Process: io.nuvia.tv,' ../validation-evidence/crashes.txt; then exit 1; fi
       - name: Encrypt validation pair for owner
         working-directory: nuvia-tv
         env:
@@ -64,7 +138,8 @@ jobs:
           cd validation-output
           sha256sum nuvia-validation-1.apk nuvia-validation-2.apk > SHA256SUMS
           printf '%s\n' "$GITHUB_SHA" > source-commit.txt
-          tar -cf - nuvia-validation-1.apk nuvia-validation-2.apk SHA256SUMS source-commit.txt |
+          cp ../../validation-evidence/upgrade.txt upgrade.txt
+          tar -cf - nuvia-validation-1.apk nuvia-validation-2.apk SHA256SUMS source-commit.txt upgrade.txt |
             gpg --batch --trust-model always --recipient "$FINGERPRINT" --encrypt --output validation.tar.gpg
           test -s validation.tar.gpg
           sha256sum validation.tar.gpg
