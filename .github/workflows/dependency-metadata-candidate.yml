@@ -105,23 +105,69 @@ jobs:
             ${{ runner.temp }}/metadata.diff
           if-no-files-found: warn
           retention-days: 14
-  diag-probes:
-    name: probe ${{ matrix.pattern }}
+
+  regen-reveal:
+    name: Regenerate and reveal diff lines (temporary)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        pattern: ['org.apache', 'com.google', 'com.android', 'org.jetbrains', 'androidx', 'io\.', 'net\.', 'software', 'expected', 'received', 'not found', 'No checksum', 'checksum is', 'different', 'tampered', 'could not be verified', 'unverified']
+    timeout-minutes: 30
+    outputs:
+      lines: ${{ steps.diff.outputs.lines }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          path: nuvia-tv
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: Scripted27/nuvia-design
+          ref: f78037eabee2b3111798c424fce91a8cd59665d6
+          path: nuvia-design
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '17'
-      - name: strict core then grep pattern
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - run: sdkmanager "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0"
+      - name: regenerate from scratch
+        working-directory: nuvia-tv
         run: |
-          ./gradlew --no-daemon --dependency-verification strict :core:model:test > "$RUNNER_TEMP/strict.txt" 2>&1 || true
-          grep -qiE '${{ matrix.pattern }}' "$RUNNER_TEMP/strict.txt"
+          mv gradle/verification-metadata.xml "$RUNNER_TEMP/committed.xml"
+          ./gradlew --no-daemon -PandroidBuild=true clean
+          ./gradlew --no-daemon --write-verification-metadata sha256 -PandroidBuild=true --continue \
+            :core:model:test :feature:updates:test :feature:diagnostics:test :feature:provisioning:test \
+            :platform:android:testDebugUnitTest :feature:home:testDebugUnitTest :feature:apps:testDebugUnitTest \
+            :feature:settings:testDebugUnitTest :feature:live:testDebugUnitTest :app:testDebugUnitTest \
+            :app:assembleDebug :app:assembleRelease \
+            :app:assembleDebugAndroidTest :platform:android:assembleDebugAndroidTest \
+            :feature:home:assembleDebugAndroidTest :feature:settings:assembleDebugAndroidTest
+      - name: diff lines output
+        id: diff
+        working-directory: nuvia-tv
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, re
+          from pathlib import Path
+          def comps(path):
+              txt = Path(path).read_text()
+              return set(re.findall(r'<component group="([^"]+)" name="([^"]+)" version="([^"]+)">', txt)), txt.count("<sha256")
+          committed, cc = comps(os.environ["RUNNER_TEMP"] + "/committed.xml")
+          regenerated, rc = comps("gradle/verification-metadata.xml")
+          lines = [f"count committed {cc} regenerated {rc}"]
+          lines += ["only-regenerated " + ":".join(c) for c in sorted(regenerated - committed)]
+          lines += ["only-committed " + ":".join(c) for c in sorted(committed - regenerated)]
+          print(lines)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write("lines=" + json.dumps(lines[:40]) + "\n")
+          PYEOF
+  reveal:
+    name: ${{ matrix.line }}
+    needs: regen-reveal
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        line: ${{ fromJson(needs.regen-reveal.outputs.lines) }}
+    steps:
+      - run: echo revealed
