@@ -1,6 +1,6 @@
 # Référence du moteur
 
-Dépôt : [Scripted27/nuvia-design](https://github.com/Scripted27/nuvia-design). Révision candidate épinglée : `73a40c9b6c88f11b815cf8b5804c491ed1ff9ac2` (NUV-SEC-001 Design CVE lot). Révision historique NUV-LUM-016 : `79c585bab27c31432d19178314c58a5b572b9fa9`.
+Dépôt : [Scripted27/nuvia-design](https://github.com/Scripted27/nuvia-design). Révision candidate épinglée : `100176b583a5625b85a4cba17d622e72c9700c82` (NUV-SEC-001 Design CVE lot). Révision historique NUV-LUM-016 : `79c585bab27c31432d19178314c58a5b572b9fa9`.
 
 - Correctif moteur inclus : `750e6c5b575a2186cee0d0b91e83725b1a9038f8`, CI moteur [53229899290](https://github.com/Scripted27/nuvia-design/actions/runs/53229899290).
 - CI hôte qualifiée sur la tête PR #29 `9f5da1a5c5c2e6e68ec65711d34be4264f80af65` : Android [53234319050](https://github.com/Scripted27/nuvia-tv/actions/runs/53234319050) et Core [53234318951](https://github.com/Scripted27/nuvia-tv/actions/runs/53234318951), succès. Toute tête ultérieure exige sa propre CI tête exacte.
