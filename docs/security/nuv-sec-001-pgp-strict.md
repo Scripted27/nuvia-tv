@@ -27,16 +27,26 @@ non prouvée :
 - 73 artefacts sans signature : repli SHA-256 épinglé, comme avant.
 - Trousseau `gradle/verification-keyring.keys` régénéré proprement :
   export GnuPG `export-clean` des seules 14 clés primaires éditeur,
-  63 345 octets, 51 paquets de signature tous émis par les clés
+  64 394 octets en 14 blocs armored (un par clé primaire,
+  format lu par Gradle), 51 paquets de signature tous émis par les clés
   elles-mêmes, 0 signature tierce de serveur de clés (vérifié par
   `gpg --list-packets`), 17/17 empreintes de signature de confiance
   présentes, y compris les 2 sous-clés Google expirées qui signent
   54 artefacts historiques signés avant expiration. L'export
   `export-minimal` a été écarté : il retire ces sous-clés expirées.
+- Les `ignored-key` sont déclarées par identifiant long 64 bits,
+  empreinte complète dans le `reason` : déclarées par empreinte, Gradle
+  ne les apparie pas à l'émetteur de la signature et échoue en
+  « missing key » serveurs désactivés (prouvé par les runs rouges
+  53308966668, 53309254974, 53309489517, 53310157298, catégorie
+  « missing key » seule présente).
 - Preuve CI : workflow `Dependency PGP verification` (non privilégié,
-  aucun secret, actions épinglées par SHA) sur PR vers la candidate,
-  build strict complet. Tant que ce run n'est pas vert sur la tête
-  exacte, l'activation n'est pas prouvée et ne doit pas être fusionnée.
+  aucun secret, actions épinglées par SHA), run 53310855034 vert sur
+  la tête `9d774b1` : test JVM strict et `assembleRelease` strict
+  verts, build lenient de contrôle vert. La politique du script
+  `verify-dependency-fingerprints.py` est mise à jour en conséquence
+  (17 trusted, 35 ignored, aucun `trusted-artifacts`), test local
+  4/4 vert.
 
 ## Qualification des 130 artefacts restants (35 clés)
 
