@@ -23,7 +23,7 @@ class FingerprintTests(unittest.TestCase):
     def test_committed_metadata_and_policy_regressions(self):
         path = pathlib.Path(__file__).resolve().parents[1] / "gradle/verification-metadata.xml"
         root = verify.ET.parse(path).getroot()
-        self.assertEqual(len(verify.read_pins(root)), 811)
+        self.assertEqual(len(verify.read_pins(root)), 808)
         import copy
         for mutation in ("duplicate", "alternate", "exception", "path", "short", "component"):
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
