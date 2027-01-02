@@ -2,6 +2,8 @@ name: Android integration
 on:
   push:
     branches: [integration/android-foundation, integration/architect-v34]
+  pull_request:
+    branches: [integration/architect-v34]
   workflow_dispatch:
 permissions:
   contents: read
