@@ -1,6 +1,6 @@
 # Référence du moteur
 
-Dépôt : [Scripted27/nuvia-design](https://github.com/Scripted27/nuvia-design). Révision candidate épinglée : `f78037eabee2b3111798c424fce91a8cd59665d6` (NUV-LUM-017). Révision historique NUV-LUM-016 : `79c585bab27c31432d19178314c58a5b572b9fa9`.
+Dépôt : [Scripted27/nuvia-design](https://github.com/Scripted27/nuvia-design). Révision candidate épinglée : `ecbc34159bcdeba4980cc50e10868d649b5d801c` (NUV-LUM-017). Révision historique NUV-LUM-016 : `79c585bab27c31432d19178314c58a5b572b9fa9`.
 
 - Correctif moteur inclus : `750e6c5b575a2186cee0d0b91e83725b1a9038f8`, CI moteur [53229899290](https://github.com/Scripted27/nuvia-design/actions/runs/53229899290).
 - CI hôte qualifiée sur la tête PR #29 `9f5da1a5c5c2e6e68ec65711d34be4264f80af65` : Android [53234319050](https://github.com/Scripted27/nuvia-tv/actions/runs/53234319050) et Core [53234318951](https://github.com/Scripted27/nuvia-tv/actions/runs/53234318951), succès. Toute tête ultérieure exige sa propre CI tête exacte.

@@ -43,7 +43,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: Scripted27/nuvia-design
-          ref: f78037eabee2b3111798c424fce91a8cd59665d6
+          ref: ecbc34159bcdeba4980cc50e10868d649b5d801c
           path: nuvia-design
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
@@ -55,7 +55,7 @@ jobs:
 
       - name: Verify engine pin and committed metadata
         run: |
-          test "$(git -C nuvia-design rev-parse HEAD)" = f78037eabee2b3111798c424fce91a8cd59665d6
+          test "$(git -C nuvia-design rev-parse HEAD)" = ecbc34159bcdeba4980cc50e10868d649b5d801c
           test -s nuvia-tv/gradle/verification-metadata.xml
           git -C nuvia-tv ls-files --error-unmatch gradle/verification-metadata.xml
           test -z "$(git -C nuvia-tv status --porcelain -- gradle/verification-metadata.xml)"
