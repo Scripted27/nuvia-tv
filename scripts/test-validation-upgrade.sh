@@ -16,6 +16,21 @@ if grep -Fxq 'package:io.nuvia.tv' <<< "$packages"; then
   echo "Use a fresh dedicated emulator; existing app will not be removed" >&2
   exit 1
 fi
+aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
+apk_version() {
+  local badging
+  badging="$("$aapt" dump badging "$1")"
+  printf '%s\n' "$badging" | sed -n "s/^package:.*versionCode='\([0-9]*\)'.*/\1/p"
+}
+old_version="$(apk_version "$1")"
+new_version="$(apk_version "$2")"
+[[ "$old_version" =~ ^[0-9]+$ && "$new_version" =~ ^[0-9]+$ ]]
+assert_version() {
+  local report actual
+  report="$(adb shell dumpsys package io.nuvia.tv | tr -d '\r')"
+  actual="$(printf '%s\n' "$report" | sed -n 's/^[[:space:]]*versionCode=\([0-9][0-9]*\).*/\1/p')"
+  [[ "$actual" == "$1" ]] || { echo "Installed version mismatch" >&2; return 1; }
+}
 launch() {
   local result
   result="$(adb shell am start -W -n io.nuvia.tv/.MainActivity | tr -d '\r')"
@@ -25,6 +40,7 @@ launch() {
   adb shell pidof io.nuvia.tv >/dev/null
 }
 adb install "$1"
+assert_version "$old_version"
 launch
 bash "$NUVIA_UPGRADE_PROBE" seed
 bash "$NUVIA_UPGRADE_PROBE" verify
@@ -33,6 +49,7 @@ launch
 bash "$NUVIA_UPGRADE_PROBE" verify
 adb shell am force-stop io.nuvia.tv
 adb install -r "$2"
+assert_version "$new_version"
 launch
 bash "$NUVIA_UPGRADE_PROBE" verify
 adb shell pidof io.nuvia.tv >/dev/null
