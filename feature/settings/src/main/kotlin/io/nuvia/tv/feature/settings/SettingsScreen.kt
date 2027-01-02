@@ -879,22 +879,37 @@ fun DiagnosticsSection(
                     Spacer(Modifier.height(4.dp))
                     EngineText("${state.preview.droppedEventCount} événement(s) ancien(s) écarté(s).", style = MaterialTheme.typography.bodyMedium)
                 }
-                // Aperçu borné à l'affichage, reste compté explicitement :
-                // le panneau ne rogne plus en silence, et l'export
-                // contient toujours l'aperçu complet confirmé.
-                val (shownLines, hiddenLineCount) =
-                    boundedDiagnosticsPreviewLines(state.preview.previewLines)
-                shownLines.forEach { line ->
+                // Recreate the page cursor whenever the immutable preview changes.
+                val lines = state.preview.previewLines
+                var page by remember(state.preview) { mutableIntStateOf(0) }
+                val lastPage = (lines.size - 1).coerceAtLeast(0) / DIAGNOSTICS_PREVIEW_MAX_LINES
+                val start = page * DIAGNOSTICS_PREVIEW_MAX_LINES
+                val end = start + minOf(lines.size - start, DIAGNOSTICS_PREVIEW_MAX_LINES)
+                val reviewComplete = lines.isNotEmpty() && page == lastPage
+                if (lastPage > 0) {
+                    EngineText("Page ${page + 1} sur ${lastPage + 1}")
+                    // Pagination controls stay before the preview lines:
+                    // with a full page of lines they would otherwise sit
+                    // below the fold on TV and be unreachable by D-pad
+                    // focus order and by instrumented clicks alike.
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        EngineButton(
+                            label = "Page précédente",
+                            enabled = page > 0,
+                            onClick = { if (page > 0) page-- },
+                            focusTokens = focusTokens,
+                        )
+                        EngineButton(
+                            label = "Page suivante",
+                            enabled = page < lastPage,
+                            onClick = { if (page < lastPage) page++ },
+                            focusTokens = focusTokens,
+                        )
+                    }
+                }
+                lines.subList(start, end).forEach { line ->
                     Spacer(Modifier.height(4.dp))
                     EngineText(line, style = MaterialTheme.typography.bodyMedium)
-                }
-                if (hiddenLineCount > 0) {
-                    Spacer(Modifier.height(4.dp))
-                    EngineText(
-                        "+ $hiddenLineCount ligne(s) d'aperçu non " +
-                            "affichée(s) ici, incluse(s) dans l'export.",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
                 }
                 // Périmètres de consentement présentés tels que
                 // projetés par l'hôte (NUV-AMA-006) : l'interface
@@ -995,6 +1010,7 @@ fun DiagnosticsSection(
                 // dès son apparition, jamais de focus perdu au vide.
                 val diagnosticsPrimaryFocus = remember { FocusRequester() }
                 val diagnosticsActionKey = when {
+                    !reviewComplete -> "review-pages"
                     state.canConfirmPreview() -> "confirm-preview"
                     armedExport != null -> "confirm-export"
                     state.canShare() -> "arm-export"
@@ -1004,7 +1020,7 @@ fun DiagnosticsSection(
                     mutableStateOf<String?>(null)
                 }
                 LaunchedEffect(diagnosticsActionKey) {
-                    if (shouldRequestDiagnosticsPrimaryFocus(
+                    if (reviewComplete && shouldRequestDiagnosticsPrimaryFocus(
                             sectionHasFocus = sectionHasFocus,
                             previousActionKey =
                                 previousDiagnosticsActionKey,
@@ -1024,7 +1040,9 @@ fun DiagnosticsSection(
                     // exige une nouvelle relecture, et l'export
                     // n'est proposé qu'après confirmation (canShare).
                     val armed = armedExport
-                    if (state.canConfirmPreview()) {
+                    if (!reviewComplete) {
+                        EngineText(if (lines.isEmpty()) "Aperçu vide." else "Parcourez toutes les pages avant de confirmer.")
+                    } else if (state.canConfirmPreview()) {
                         if (onConfirmPreview == null) {
                             EngineText(
                                 "Confirmation indisponible sur " +

@@ -6,6 +6,38 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class DiagnosticContractsTest {
+    @Test fun splitPrivateBlocksAreMaskedBeforeTruncation() {
+        for (kind in listOf("RSA PRIVATE KEY", "PGP PRIVATE KEY BLOCK", "OPENSSH PRIVATE KEY")) {
+            val start = "E/demo: -----BEGIN $kind-----"
+            val end = "E/demo: -----END $kind-----"
+            val lines = listOf(start, "E/demo: fixture-only", end, "healthy")
+            val redacted = DiagnosticRedactor.redactLines(lines)
+            assertEquals(List(3) { DiagnosticRedactor.MASK } + "healthy", redacted)
+            assertEquals(List(2) { DiagnosticRedactor.MASK }, DiagnosticRedactor.redactLines(lines.take(2)))
+            assertFalse(bundle(lines.map { event(it) }).events.any { "fixture-only" in it.message })
+            val preview = bundle(emptyList()).copy(logcatLines = lines).preview()
+            assertFalse(preview.lines.any { "fixture-only" in it })
+        }
+    }
+
+    @Test fun retentionAndSnapshotsDoNotDependOnSubsequentWrites() {
+        var now = 1000L
+        val buffer = StructuredLogBuffer(3, RetentionPolicy(maxAgeMillis = 10L)) { now }
+        val fields = mutableMapOf("count" to "1", "other" to "2")
+        buffer.add(event("first", fields))
+        fields["count"] = "changed"
+        assertEquals("1", buffer.snapshot().single().attributes["count"])
+        now += 11L
+        assertEquals(0, buffer.size)
+    }
+
+    @Test fun truncationCountsNewlinesAndRealUtf8Bytes() {
+        val lines = List(4000) { "old" } + listOf("é", "ok")
+        assertEquals(listOf("é", "ok") to true, LogcatPolicy(maxBytes = 6).truncate(lines))
+        assertEquals(listOf("ok") to true, LogcatPolicy(maxBytes = 5).truncate(lines))
+        assertEquals(emptyList<String>() to true, LogcatPolicy(maxBytes = 2).truncate(lines))
+    }
+
     @Test fun exportedTextUsesTheCorrectMimeAndSuffix() {
         assertEquals("text/plain", ExportPolicy.MIME_TYPE)
         assertEquals("report.txt", ExportPolicy.sanitizeFileName("report.json"))

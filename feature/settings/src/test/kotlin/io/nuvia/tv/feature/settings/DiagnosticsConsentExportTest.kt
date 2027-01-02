@@ -14,6 +14,21 @@ import kotlin.test.assertTrue
  * identique à l'aperçu validé (génération + empreinte).
  */
 class DiagnosticsConsentExportTest {
+    @Test fun changingAValidScopeRequiresNewArming() {
+        val confirmed = confirmDiagnosticsPreview(ready())
+        val scopes = grantedScopes.toMutableList()
+        val armed = requireNotNull(armDiagnosticsExport(
+            confirmed, DiagnosticsExportMethod.SAF_CREATE_DOCUMENT, scopes, nowMillis,
+        ))
+        scopes[0] = scopes[0].copy(id = "different")
+        assertTrue(diagnosticsConsentComplete(scopes, nowMillis))
+        assertNull(confirmArmedDiagnosticsExport(confirmed, armed, scopes, nowMillis))
+        val renewed = listOf(grantedScopes.first().copy(grantedAtMillis = nowMillis))
+        assertTrue(diagnosticsConsentComplete(renewed, nowMillis))
+        assertNull(confirmArmedDiagnosticsExport(confirmed, armed, renewed, nowMillis))
+        assertTrue(confirmArmedDiagnosticsExport(confirmed, armed, grantedScopes, nowMillis) != null)
+    }
+
     @Test fun changingLinesInvalidatesTheProjectedFingerprint() {
         val confirmed = confirmDiagnosticsPreview(ready()) as DiagnosticsUiState.ReadyToShare
         val changed = confirmed.copy(preview = confirmed.preview.copy(previewLines = listOf("modified")))
