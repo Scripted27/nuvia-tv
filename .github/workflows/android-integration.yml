@@ -1,7 +1,7 @@
 name: Android integration
 on:
   push:
-    branches: [integration/android-foundation, integration/architect-v34]
+    branches: [integration/android-foundation, integration/architect-v34, qualification/engine-hardened-int-v34]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Scripted27/nuvia-design
-          ref: 3b3a5d87fec397689c902cd1f315e4ba438fda53
+          ref: bb02e3080898a212bb4ca0742ca172fd5793a93b
           path: nuvia-design
           persist-credentials: false
       - uses: actions/setup-java@v5
@@ -29,7 +29,7 @@ jobs:
         with:
           gradle-version: '9.9.4'
       - name: Verify engine pin
-        run: test "$(git -C nuvia-design rev-parse HEAD)" = 3b3a5d87fec397689c902cd1f315e4ba438fda53
+        run: test "$(git -C nuvia-design rev-parse HEAD)" = bb02e3080898a212bb4ca0742ca172fd5793a93b
       - name: Test contracts, platform, UI and graphical host
         working-directory: nuvia-tv
         run: >-
