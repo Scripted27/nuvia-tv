@@ -12,10 +12,11 @@ android {
         applicationId = "io.nuvia.tv"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0-alpha.1"
+        versionCode = 3
+        versionName = "0.1.0-rc.1-tech"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    // Historical A/B test mechanism only; not a new distribution or upgrade path.
     val validationVersion = providers.gradleProperty("nuviaValidationVersionCode").orNull
     if (validationVersion != null) {
         defaultConfig.versionCode = validationVersion.toInt().also { require(it in 1..2) }

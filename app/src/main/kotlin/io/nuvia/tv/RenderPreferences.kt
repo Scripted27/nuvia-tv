@@ -24,14 +24,7 @@ private val tierKey = stringPreferencesKey("render.tier")
 private val materialKey = stringPreferencesKey("render.material")
 private val transitionKey = stringPreferencesKey("render.transition")
 private val reducedKey = booleanPreferencesKey("render.reduced")
-
-private val setupStatusKey = stringPreferencesKey("setup.status")
-private val setupStepKey = stringPreferencesKey("setup.step")
 private val themeIdKey = stringPreferencesKey("theme_id")
-
-internal data class SetupState(val status: String, val step: String?) {
-    val inProgress: Boolean get() = status == "in_progress"
-}
 
 /** Values are encoded under the existing single DataStore, never a second file. */
 internal object RenderChoiceCodec {
@@ -176,27 +169,19 @@ internal class RenderPreferences(context: Context) {
 
     /** Migration: an installed user with saved choices/favourites is not forced through first-run. */
     suspend fun initializeSetup(): SetupState {
-        val saved = store.edit { prefs ->
-            if (prefs[setupStatusKey] !in setOf("in_progress", "completed", "skipped", "legacy")) {
-                val legacy = prefs.asMap().keys.any { key ->
-                    key.name.startsWith("render.") || key.name in setOf("favourites", "favourite_order", "theme_id", "last_launched")
-                }
-                prefs[setupStatusKey] = if (legacy) "legacy" else "in_progress"
-                if (!legacy) prefs[setupStepKey] = OnboardingStep.BIENVENUE.name
-            }
-        }
-        return SetupState(checkNotNull(saved[setupStatusKey]), saved[setupStepKey])
+        val saved = store.edit(SetupPreferenceCodec::initialize)
+        return SetupPreferenceCodec.decode(saved)
     }
 
     suspend fun saveSetupStep(step: OnboardingStep) {
-        store.edit { if (it[setupStatusKey] == "in_progress") it[setupStepKey] = step.name }
+        store.edit { if (SetupPreferenceCodec.decode(it).inProgress) it[SetupPreferenceCodec.stepKey] = step.name }
     }
 
     suspend fun finishSetup(outcome: OnboardingOutcome) {
         store.edit { prefs ->
-            if (prefs[setupStatusKey] == "in_progress") {
-                prefs[setupStatusKey] = if (outcome == OnboardingOutcome.Completed) "completed" else "skipped"
-                prefs[setupStepKey] = when (outcome) {
+            if (SetupPreferenceCodec.decode(prefs).inProgress) {
+                prefs[SetupPreferenceCodec.statusKey] = if (outcome == OnboardingOutcome.Completed) "completed" else "skipped"
+                prefs[SetupPreferenceCodec.stepKey] = when (outcome) {
                     OnboardingOutcome.Completed -> OnboardingStep.TERMINE.name
                     is OnboardingOutcome.Skipped -> outcome.atStep.name
                 }

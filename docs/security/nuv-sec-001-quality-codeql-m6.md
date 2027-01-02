@@ -96,3 +96,10 @@ merging » → ajouter le check `NUVIA Integration Gate` → cocher
 Vérification ensuite : une PR vers `main` doit afficher le check
 `NUVIA Integration Gate` comme requis avant fusion. Aucune fusion
 n'est faite par ce lot.
+
+
+### Qualification de la branche finale
+
+La CI 53321130623 (`96c357f`) a réussi CodeQL Actions, Core model, régressions et SHA indépendant. CodeQL Java/Kotlin a refusé explicitement Kotlin 2.5.0 (extracteur 2.27.7, versions acceptées < 2.4.30). Ne pas rétrograder le compilateur de production ni masquer ce statut. Le gate exige désormais tous les jobs. L'analyse Java/Kotlin complète reste bloquée jusqu'à une version d'extracteur compatible, ou une politique d'analyse alternative explicitement qualifiée sans confusion avec CodeQL.
+
+Le rapport `build-environment-proof` artefact 18475302221 a été téléchargé. Le parseur de versions effectivement sélectionnées a interrogé OSV en lot sur 116 coordonnées distinctes du classpath racine TV : 0 avis à cette date, y compris httpmime 4.5.14 et checker-qual 3.43.0. Ce n'est pas le graphe inclus Design ni le runtime APK ; le gate ajoute les graphes release/debug réels.

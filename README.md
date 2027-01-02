@@ -37,7 +37,7 @@ Dans **Réglages → Apparence**, choisissez le niveau d’effets visuels. Le pr
 <a id="validation"></a>
 ## Où en est le projet ?
 
-**Alpha en développement.** Aucun APK officiel n’est proposé au téléchargement. La validation sur appareil physique et la conservation des données après mise à jour restent à confirmer.
+**Candidate technique 0.1.0-rc.1-tech (versionCode 3), qualification en cours sur branche indépendante.** Aucun APK officiel n’est proposé au téléchargement. La validation sur appareil physique et la conservation des données après mise à jour restent à confirmer.
 
 | Vérification sur [`56c9583`](https://github.com/Scripted27/nuvia-tv/commit/56c958354c088c67789d5d6ffadd7f15a04c91dd) | Résultat |
 | --- | ---: |
@@ -78,7 +78,7 @@ Préparer JDK 17 et Gradle 9.9.4. Pour la compilation Android, installer les pla
 
 ```sh
 git clone https://github.com/Scripted27/nuvia-design.git ../nuvia-design
-git -C ../nuvia-design checkout --detach 79c585bab27c31432d19178314c58a5b572b9fa9
+git -C ../nuvia-design checkout --detach 8b3859389a6080cbd9b0756c1849781b00ae44a4
 ```
 
 **3. Assembler et tester l’interface**
@@ -91,4 +91,4 @@ git -C ../nuvia-design checkout --detach 79c585bab27c31432d19178314c58a5b572b9fa
 Le fichier de développement se trouve dans `app/build/outputs/apk/debug/`. Le [workflow Android TV](.github/workflows/android-integration.yml) détaille les tests instrumentés et le parcours sur émulateur.
 
 
-Qualification de cette candidate : voir [NUV-LUM-016](docs/evidence/nuv-lum-016.md). Les mesures ci-dessus sont historiques et non une qualification du SHA courant.
+Qualification historique : [NUV-LUM-016](docs/evidence/nuv-lum-016.md). Les mesures ci-dessus ne qualifient pas le SHA courant. Consulter [la référence moteur](docs/integration/engine-baseline.md) et [le plan maître](docs/MASTER.md).

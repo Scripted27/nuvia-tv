@@ -3,16 +3,9 @@ package io.nuvia.tv.feature.settings
 /**
  * MUSE-DEV-007 — assistant de configuration initiale, logique pure.
  *
- * Confrontation à l'existant (base PR40 f9f56968) : aucune trace
- * d'onboarding/premier lancement dans feature/home|apps|settings|live
- * ni dans l'hôte (recherche onboard/first-run/welcome/setup : 0
- * résultat hors libellé héros). Écart démontré, mais le raccordement
- * exige un contrat hôte qui n'existe pas encore : drapeau
- * « configuration terminée » persisté, page de navigation dédiée,
- * retour HOME. Ce fichier livre donc la machine d'états testable et
- * le contrat d'entrée/sortie, sans inventer la persistance ni
- * simuler un écran non raccordé. Décision à arbitrer (architecte) :
- * où vit le drapeau de premier lancement et qui compose l'écran.
+ * Le contrat d'hôte est désormais raccordé par Launcher et RenderPreferences.
+ * L'index est un état local d'écran ; l'identité stable de l'étape est
+ * enregistrée dans le DataStore hôte pour la reprise après interruption.
  *
  * Règles : aucune étape ne démarre de source Live ni ne lance
  * d'application ; l'étape Live n'existe que si la capacité réelle
@@ -94,13 +87,9 @@ data class OnboardingState(
 }
 
 /**
- * Reprise après interruption (ADR-003 proposé, non arbitré) :
- * reconstruit l'état depuis l'index d'étape sauvegardé par
- * l'écran (`rememberSaveable`) ou, plus tard, par le contrat
- * plateforme `initialSetupCompleted` proposé par Noisette —
- * aucune écriture plateforme ici. Index hors bornes borné,
- * jamais d'étape inventée ; si `showLive` a disparu entre
- * temps, l'index est reborné sur les étapes restantes.
+ * Reprise locale à partir d'un index sauvegardé. Pour la persistance hôte
+ * sur plusieurs sessions, utiliser onboardingStateFromName afin de conserver
+ * l'identité de l'étape quand les capacités Live changent.
  */
 fun onboardingStateFromSaved(showLive: Boolean, savedStepIndex: Int): OnboardingState =
     OnboardingState(

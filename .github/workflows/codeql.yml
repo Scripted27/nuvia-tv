@@ -74,7 +74,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: Scripted27/nuvia-design
-          ref: 5a457c8942027ff132c79f0d0b9e84d6051e671f
+          ref: 8b3859389a6080cbd9b0756c1849781b00ae44a4
           path: nuvia-design
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
@@ -84,7 +84,7 @@ jobs:
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
       - run: sdkmanager "platforms;android-36" "platforms;android-37.1"
       - name: Verify engine pin
-        run: test "$(git -C nuvia-design rev-parse HEAD)" = 5a457c8942027ff132c79f0d0b9e84d6051e671f
+        run: test "$(git -C nuvia-design rev-parse HEAD)" = 8b3859389a6080cbd9b0756c1849781b00ae44a4
       - name: Initialize CodeQL (java-kotlin)
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
