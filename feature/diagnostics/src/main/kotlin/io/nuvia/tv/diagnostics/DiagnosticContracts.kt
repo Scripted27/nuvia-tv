@@ -380,6 +380,7 @@ enum class ExportRejection {
     EXPORT_DIFFERS_FROM_PREVIEW,
     EMPTY_BUNDLE,
     INVALID_FILENAME,
+    BUNDLE_TOO_LARGE,
 }
 
 sealed interface ExportDecision {
@@ -389,6 +390,17 @@ sealed interface ExportDecision {
 
 object ExportPolicy {
     const val MIME_TYPE = "text/plain"
+    const val MAX_EXPORT_BYTES = 512 * 1024
+
+    private fun exceedsLimit(lines: List<String>): Boolean {
+        var bytes = 0L
+        for (line in lines) {
+            if (line.length > MAX_EXPORT_BYTES) return true
+            bytes += line.toByteArray(Charsets.UTF_8).size.toLong() + 1
+            if (bytes > MAX_EXPORT_BYTES) return true
+        }
+        return false
+    }
 
     // Aucun exporteur permissif sans aperçu confirmé : l'ancien
     // evaluate(bundle, previewConfirmed: Boolean) est retiré, il
@@ -412,6 +424,8 @@ object ExportPolicy {
     ): ExportDecision {
         if (!userInitiated) return ExportDecision.Rejected(ExportRejection.NOT_USER_INITIATED)
         if (confirmed == null) return ExportDecision.Rejected(ExportRejection.PREVIEW_NOT_CONFIRMED)
+        if (exceedsLimit(confirmed.snapshotLines)) return ExportDecision.Rejected(ExportRejection.BUNDLE_TOO_LARGE)
+        if (exceedsLimit(preview.lines) || exceedsLimit(exportLines)) return ExportDecision.Rejected(ExportRejection.BUNDLE_TOO_LARGE)
         if (!confirmed.isIntact() || !preview.matchesConfirmed(confirmed)) {
             return ExportDecision.Rejected(ExportRejection.PREVIEW_CHANGED_AFTER_CONSENT)
         }
@@ -438,6 +452,7 @@ object ExportPolicy {
     ): ExportDecision {
         if (!userInitiated) return ExportDecision.Rejected(ExportRejection.NOT_USER_INITIATED)
         if (confirmed == null) return ExportDecision.Rejected(ExportRejection.PREVIEW_NOT_CONFIRMED)
+        if (exceedsLimit(confirmed.snapshotLines)) return ExportDecision.Rejected(ExportRejection.BUNDLE_TOO_LARGE)
         if (!confirmed.isIntact()) {
             return ExportDecision.Rejected(ExportRejection.PREVIEW_CHANGED_AFTER_CONSENT)
         }
