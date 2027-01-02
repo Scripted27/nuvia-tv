@@ -31,6 +31,21 @@ jobs:
           test -s nuvia-tv/gradle/verification-metadata.xml
           git -C nuvia-tv ls-files --error-unmatch gradle/verification-metadata.xml
           test -z "$(git -C nuvia-tv status --porcelain -- gradle/verification-metadata.xml)"
+      - name: Validate owner encryption key before signing
+        env:
+          PUBLIC_KEY: ${{ vars.NUVIA_VALIDATION_RECIPIENT_PUBLIC_KEY }}
+          FINGERPRINT: ${{ vars.NUVIA_VALIDATION_RECIPIENT_FINGERPRINT }}
+        run: |
+          set -euo pipefail
+          [[ "$FINGERPRINT" =~ ^[0-9A-F]{40}$ ]]
+          test -n "$PUBLIC_KEY"
+          umask 077
+          ring="$(mktemp -d)"
+          printf '%s\n' "GNUPGHOME=$ring" >> "$GITHUB_ENV"
+          printf '%s' "$PUBLIC_KEY" | gpg --homedir "$ring" --batch --import
+          actual="$(gpg --homedir "$ring" --batch --with-colons --list-keys | awk -F: '$1=="pub"{next_fpr=1;next} $1=="fpr" && next_fpr {print $10;next_fpr=0}')"
+          test "$actual" = "$FINGERPRINT"
+          printf 'test' | gpg --homedir "$ring" --batch --trust-model always --recipient "$FINGERPRINT" --encrypt >/dev/null
       - name: Build and verify signed validation APKs
         working-directory: nuvia-tv
         env:
@@ -39,12 +54,29 @@ jobs:
           NUVIA_KEY_ALIAS: ${{ secrets.NUVIA_KEY_ALIAS }}
           NUVIA_EXPECTED_CERT_SHA256: ${{ secrets.NUVIA_EXPECTED_CERT_SHA256 }}
         run: bash scripts/build-validation-apks.sh
-      - name: Retain verified signed validation APKs (not a release)
+      - name: Encrypt validation pair for owner
+        working-directory: nuvia-tv
+        env:
+          FINGERPRINT: ${{ vars.NUVIA_VALIDATION_RECIPIENT_FINGERPRINT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd validation-output
+          sha256sum nuvia-validation-1.apk nuvia-validation-2.apk > SHA256SUMS
+          printf '%s\n' "$GITHUB_SHA" > source-commit.txt
+          tar -cf - nuvia-validation-1.apk nuvia-validation-2.apk SHA256SUMS source-commit.txt |
+            gpg --batch --trust-model always --recipient "$FINGERPRINT" --encrypt --output validation.tar.gpg
+          test -s validation.tar.gpg
+          sha256sum validation.tar.gpg
+      - name: Retain encrypted validation archive (not a release)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: nuvia-signed-validation-apks
-          path: |
-            nuvia-tv/validation-output/nuvia-validation-1.apk
-            nuvia-tv/validation-output/nuvia-validation-2.apk
+          name: nuvia-encrypted-validation
+          path: nuvia-tv/validation-output/validation.tar.gpg
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 2
+      - name: Remove temporary signing output
+        if: always()
+        run: |
+          rm -rf nuvia-tv/validation-output nuvia-tv/app/build/outputs/apk/release
+          if [[ -n "${GNUPGHOME:-}" ]]; then rm -rf "$GNUPGHOME"; fi
