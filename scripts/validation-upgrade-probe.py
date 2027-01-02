@@ -2,6 +2,7 @@
 """Exercise real launcher favorites through Android accessibility and D-pad only."""
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -28,7 +29,8 @@ def snapshot():
     return root
 
 def labels(node):
-    return {n.get("text", "").strip() for n in node.iter("node")} - {""}
+    return {n.get(attr, "").strip() for n in node.iter("node")
+            if n.get("package") == PACKAGE for attr in ("text", "content-desc")} - {""}
 
 def wait_for(predicate):
     for _ in range(15):
@@ -45,13 +47,40 @@ def focused_label(root):
             return labels(n)
     return set()
 
-def preflight():
-    if not SERIAL.startswith("emulator-"):
+def preflight(fresh=False):
+    if not re.fullmatch(r"emulator-[0-9]+", SERIAL):
         raise RuntimeError("Dedicated emulator required")
     if adb("get-state").strip() != "device" or adb("shell", "getprop", "ro.kernel.qemu").strip() != "1":
         raise RuntimeError("Emulator not available")
+    if fresh:
+        packages = adb("shell", "pm", "list", "packages", "-u").splitlines()
+        if "package:android" not in packages or any(
+                not re.fullmatch(r"package:[A-Za-z0-9_.]+", line) for line in packages):
+            raise RuntimeError("PackageManager listing incomplete or malformed")
+        if "package:" + PACKAGE in packages:
+            raise RuntimeError("Use a fresh emulator. Existing package or retained data detected")
     if not STATE.parent.is_dir():
         raise RuntimeError("Host evidence directory missing")
+
+def app_title(root):
+    # EngineCard merges title, app kind and optional badge into content-desc.
+    values = focused_label(root)
+    if "Favori" in values or any(v.endswith(", Favori") for v in values):
+        raise RuntimeError("Unexpected pre-existing favorite")
+    for value in values:
+        for suffix in (", Application TV, TV", ", Application TV", ", Sans entrée TV"):
+            if value.endswith(suffix):
+                return value[:-len(suffix)]
+    values -= {"Applications", "OK pour lancer · touche Menu : favori", "TV",
+               "Application TV", "Sans entrée TV"}
+    return next(iter(values)) if len(values) == 1 else None
+
+
+def selected_card(root, title):
+    values = focused_label(root)
+    return (title in values and "Favori" in values) or any(
+        f"{title}, {kind}, Favori" in values for kind in ("Application TV", "Sans entrée TV"))
+
 
 def seed():
     if STATE.exists():
@@ -61,16 +90,9 @@ def seed():
     wait_for(lambda r: "Applications" in focused_label(r))
     key(23)
     wait_for(lambda r: "OK pour lancer · touche Menu : favori" in labels(r))
-    # The first focused app tile must expose its real title through accessibility.
-    def app_title(root):
-        values = focused_label(root)
-        if "Favori" in values:
-            raise RuntimeError("Unexpected pre-existing favorite")
-        values -= {"Applications", "OK pour lancer · touche Menu : favori", "TV", "Application TV", "Application Android", "Application", "Sans entrée TV"}
-        return next(iter(values)) if len(values) == 1 else None
     title = wait_for(app_title)
     key(82)
-    wait_for(lambda r: title in focused_label(r) and "Favori" in focused_label(r))
+    wait_for(lambda r: selected_card(r, title))
     key(4)
     wait_for(lambda r: title in labels(r) and "Votre premier favori" in labels(r))
     STATE.write_text(title, encoding="utf-8")
@@ -86,7 +108,7 @@ def verify():
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in ("preflight", "seed", "verify"):
         raise SystemExit("Usage: validation-upgrade-probe.py preflight|seed|verify")
-    preflight()
+    preflight(fresh=sys.argv[1] == "preflight")
     if sys.argv[1] == "seed":
         seed()
     elif sys.argv[1] == "verify":

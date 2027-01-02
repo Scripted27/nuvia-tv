@@ -15,6 +15,8 @@ jobs:
         with:
           persist-credentials: false
       - run: |
-          bash -n scripts/verify-validation-apks.sh scripts/test-validation-upgrade.sh scripts/build-validation-apks.sh
+          for script in scripts/*.sh; do bash -n "$script"; done
+          python3 scripts/test-fingerprints.py
+          python3 scripts/test-validation-preflight.py
           python3 -m py_compile scripts/validation-upgrade-probe.py
           python3 scripts/test-validation-apk-verifier.py
