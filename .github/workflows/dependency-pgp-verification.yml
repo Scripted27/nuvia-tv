@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: Scripted27/nuvia-design
-          ref: 5a457c8942027ff132c79f0d0b9e84d6051e671f
+          ref: 8b3859389a6080cbd9b0756c1849781b00ae44a4
           path: nuvia-design
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
@@ -34,7 +34,7 @@ jobs:
         working-directory: nuvia-tv
         run: |
           set -euo pipefail
-          test "$(git -C ../nuvia-design rev-parse HEAD)" = 5a457c8942027ff132c79f0d0b9e84d6051e671f
+          test "$(git -C ../nuvia-design rev-parse HEAD)" = 8b3859389a6080cbd9b0756c1849781b00ae44a4
           test -s gradle/verification-metadata.xml
           test -s gradle/verification-keyring.keys
           git ls-files --error-unmatch gradle/verification-metadata.xml gradle/verification-keyring.keys
@@ -85,11 +85,3 @@ jobs:
         run: |
           grep -A 30 -i "dependency verification failed" "$RUNNER_TEMP/pgp-build.log" | head -n 120 || tail -n 80 "$RUNNER_TEMP/pgp-build.log"
           { echo '## PGP verification failure'; echo '```'; grep -A 30 -i "dependency verification failed" "$RUNNER_TEMP/pgp-build.log" | head -n 120 || tail -n 80 "$RUNNER_TEMP/pgp-build.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload PGP build log
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: pgp-verification-log
-          path: ${{ runner.temp }}/pgp-*.log
-          if-no-files-found: warn
-          retention-days: 14

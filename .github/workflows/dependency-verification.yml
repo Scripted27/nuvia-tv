@@ -1,9 +1,8 @@
 name: Dependency verification
 on:
   workflow_call:
-  pull_request:
-    branches: [integration/architect-v34, integration/host-ui-consolidation-v34, security/lum-015-cumulative-v34]
   workflow_dispatch:
+# The aggregate integration gate invokes this on the exact candidate; no duplicate branch triggers.
 permissions:
   contents: read
 jobs:
@@ -27,14 +26,6 @@ jobs:
           --metadata gradle/verification-metadata.xml
           --report dependency-qualification-report.json
           --expected-count 810
-      - name: Upload dependency qualification report
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: dependency-qualification-report
-          path: dependency-qualification-report.json
-          if-no-files-found: error
-          retention-days: 14
   strict-release-build:
     name: Strict unsigned release and disposable-key upgrade
     needs: verify-dependencies
@@ -49,7 +40,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: Scripted27/nuvia-design
-          ref: 5a457c8942027ff132c79f0d0b9e84d6051e671f
+          ref: 8b3859389a6080cbd9b0756c1849781b00ae44a4
           path: nuvia-design
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
@@ -61,7 +52,7 @@ jobs:
 
       - name: Verify engine pin and committed metadata
         run: |
-          test "$(git -C nuvia-design rev-parse HEAD)" = 5a457c8942027ff132c79f0d0b9e84d6051e671f
+          test "$(git -C nuvia-design rev-parse HEAD)" = 8b3859389a6080cbd9b0756c1849781b00ae44a4
           test -s nuvia-tv/gradle/verification-metadata.xml
           git -C nuvia-tv ls-files --error-unmatch gradle/verification-metadata.xml
           test -z "$(git -C nuvia-tv status --porcelain -- gradle/verification-metadata.xml)"
@@ -89,14 +80,14 @@ jobs:
           check_resolved 'org\.apache\.httpcomponents:httpmime' '4\.5\.14' '4\.5\.6'
           check_resolved 'org\.checkerframework:checker-qual' '3\.43\.0' '2\.5\.8'
           echo "buildEnvironment resolves the 10 pinned coordinates at exact reviewed versions"
-      - name: Upload buildEnvironment proof
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: build-environment-proof
-          path: nuvia-tv/build-environment.txt
-          if-no-files-found: error
-          retention-days: 14
+      - name: Scan resolved build and APK runtime configurations (no source or private data sent)
+        working-directory: nuvia-tv
+        run: |
+          set -euo pipefail
+          python3 tools/test_scan_resolved_graph.py
+          ./gradlew --no-daemon --console=plain --dependency-verification strict -PandroidBuild=true :app:dependencies --configuration releaseRuntimeClasspath > runtime-release.txt
+          ./gradlew --no-daemon --console=plain --dependency-verification strict -PandroidBuild=true :app:dependencies --configuration debugRuntimeClasspath > runtime-debug.txt
+          python3 tools/scan_resolved_graph.py --graph build-environment.txt --graph runtime-release.txt --graph runtime-debug.txt --report resolved-osv-report.json
       - name: Assemble both unsigned validation versions with strict verification (no secrets)
         working-directory: nuvia-tv
         run: bash scripts/build-validation-apks.sh
@@ -212,14 +203,6 @@ jobs:
           bash scripts/test-validation-upgrade.sh validation-ephemeral/nuvia-validation-1.apk validation-ephemeral/nuvia-validation-2.apk | tee ../validation-evidence/upgrade.txt
           adb logcat -b crash -d > ../validation-evidence/crashes.txt
           if grep -Fq 'Process: io.nuvia.tv,' ../validation-evidence/crashes.txt; then exit 1; fi
-      - name: Save ephemeral upgrade evidence (no APK or key)
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: ephemeral-upgrade-evidence
-          path: validation-evidence/
-          if-no-files-found: warn
-          retention-days: 7
       - name: Remove disposable APKs
         if: always()
         run: rm -rf nuvia-tv/validation-ephemeral nuvia-tv/validation-unsigned
