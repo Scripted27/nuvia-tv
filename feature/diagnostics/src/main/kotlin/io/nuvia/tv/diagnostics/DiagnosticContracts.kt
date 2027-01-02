@@ -151,10 +151,10 @@ class StructuredLogBuffer(private val capacity: Int) {
     init { require(capacity > 0) { "capacité invalide" } }
 
     private val events = ArrayDeque<DiagnosticEvent>()
-    var droppedCount: Long = 0
+    @Volatile var droppedCount: Long = 0
         private set
 
-    fun add(event: DiagnosticEvent) {
+    @Synchronized fun add(event: DiagnosticEvent) {
         if (events.size == capacity) {
             events.removeFirst()
             droppedCount++
@@ -162,9 +162,14 @@ class StructuredLogBuffer(private val capacity: Int) {
         events.addLast(event)
     }
 
-    fun snapshot(): List<DiagnosticEvent> = events.toList()
-    fun clear() { events.clear() }
-    val size: Int get() = events.size
+    @Synchronized fun snapshot(): List<DiagnosticEvent> = events.toList()
+    @Synchronized fun clear() { events.clear() }
+    @Synchronized fun purgeExpired(policy: RetentionPolicy, nowMillis: Long) {
+        val retained = events.filterNot { policy.isExpired(it, nowMillis) }
+        events.clear()
+        events.addAll(retained)
+    }
+    val size: Int @Synchronized get() = events.size
 }
 
 /** Rétention locale : bornes explicites, purge à la charge de la plateforme. */
