@@ -33,6 +33,8 @@ jobs:
         run: |
           test "$(git -C nuvia-design rev-parse HEAD)" = 1959598d8b672a09da9836e9af07f983fc9087a8
           test -s nuvia-tv/gradle/verification-metadata.xml
+          git -C nuvia-tv ls-files --error-unmatch gradle/verification-metadata.xml
+          test -z "$(git -C nuvia-tv status --porcelain -- gradle/verification-metadata.xml)"
       - name: Build and verify signed validation APKs
         working-directory: nuvia-tv
         env:
