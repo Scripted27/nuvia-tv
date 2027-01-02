@@ -12,6 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: nuvia-tv
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: Scripted27/nuvia-design
