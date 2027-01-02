@@ -46,9 +46,9 @@ jobs:
           grep -q '<key-servers enabled="false"/>' gradle/verification-metadata.xml
           grep -q '<keyring-format>armored</keyring-format>' gradle/verification-metadata.xml
           test "$(grep -c '<sha256 ' gradle/verification-metadata.xml)" = 793
-          test "$(grep -c '<trusted-key ' gradle/verification-metadata.xml)" = 17
-          test "$(grep -c '<ignored-key ' gradle/verification-metadata.xml)" = 35
-          echo "PGP config: 793 SHA-256, 17 trusted keys, 35 ignored keys, key servers disabled"
+          test "$(grep -c '<trusted-key ' gradle/verification-metadata.xml)" = 23
+          test "$(grep -c '<ignored-key ' gradle/verification-metadata.xml)" = 29
+          echo "PGP config: 793 SHA-256, 23 trusted keys, 29 ignored keys, key servers disabled"
       - name: Diagnostic strict JVM core test (PGP, no Android)
         working-directory: nuvia-tv
         run: |
