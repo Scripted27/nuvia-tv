@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: Scripted27/nuvia-design
-          ref: 1959598d8b672a09da9836e9af07f983fc9087a8
+          ref: aef6fd35041a2bb116c7d3a166ce417ee5aaabac
           path: nuvia-design
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
@@ -31,7 +31,7 @@ jobs:
         with:
           gradle-version: '9.9.4'
       - name: Verify engine pin
-        run: test "$(git -C nuvia-design rev-parse HEAD)" = 1959598d8b672a09da9836e9af07f983fc9087a8
+        run: test "$(git -C nuvia-design rev-parse HEAD)" = aef6fd35041a2bb116c7d3a166ce417ee5aaabac
       - name: Test contracts, platform, UI and graphical host
         working-directory: nuvia-tv
         run: >-
