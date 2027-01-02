@@ -152,75 +152,23 @@ jobs:
       - name: diag jdom2-2.0.6.1
         continue-on-error: true
         run: grep -E 'jdom2:[^ ]*2\.0\.6\.1' "$RUNNER_TEMP/benv.txt"
-      - name: collect strict core log
-        continue-on-error: true
-        run: ./gradlew --no-daemon --dependency-verification strict :core:model:test > "$RUNNER_TEMP/strict.txt" 2>&1; echo done
-      - name: probe-0-dependency_verification
-        continue-on-error: true
-        run: grep -qi 'dependency verification' "$RUNNER_TEMP/strict.txt"
-      - name: probe-1-Could_not_resolve
-        continue-on-error: true
-        run: grep -qi 'Could not resolve' "$RUNNER_TEMP/strict.txt"
-      - name: probe-2-Could_not_find
-        continue-on-error: true
-        run: grep -qi 'Could not find' "$RUNNER_TEMP/strict.txt"
-      - name: probe-3-checksum
-        continue-on-error: true
-        run: grep -qi 'checksum' "$RUNNER_TEMP/strict.txt"
-      - name: probe-4-No_cached_version
-        continue-on-error: true
-        run: grep -qi 'No cached version' "$RUNNER_TEMP/strict.txt"
-      - name: probe-5-Failed_to_apply_plugin
-        continue-on-error: true
-        run: grep -qi 'Failed to apply plugin' "$RUNNER_TEMP/strict.txt"
-      - name: probe-6-org.bouncycastle
-        continue-on-error: true
-        run: grep -qi 'org.bouncycastle' "$RUNNER_TEMP/strict.txt"
-      - name: probe-7-com.google.guava
-        continue-on-error: true
-        run: grep -qi 'com.google.guava' "$RUNNER_TEMP/strict.txt"
-      - name: probe-8-httpclient
-        continue-on-error: true
-        run: grep -qi 'httpclient' "$RUNNER_TEMP/strict.txt"
-      - name: probe-9-jose4j
-        continue-on-error: true
-        run: grep -qi 'jose4j' "$RUNNER_TEMP/strict.txt"
-      - name: probe-10-commons-lang3
-        continue-on-error: true
-        run: grep -qi 'commons-lang3' "$RUNNER_TEMP/strict.txt"
-      - name: probe-11-jdom2
-        continue-on-error: true
-        run: grep -qi 'jdom2' "$RUNNER_TEMP/strict.txt"
-      - name: probe-12-slf4j
-        continue-on-error: true
-        run: grep -qi 'slf4j' "$RUNNER_TEMP/strict.txt"
-      - name: probe-13-checker
-        continue-on-error: true
-        run: grep -qi 'checker' "$RUNNER_TEMP/strict.txt"
-      - name: probe-14-error_prone
-        continue-on-error: true
-        run: grep -qi 'error_prone' "$RUNNER_TEMP/strict.txt"
-      - name: probe-15-failureaccess
-        continue-on-error: true
-        run: grep -qi 'failureaccess' "$RUNNER_TEMP/strict.txt"
-      - name: probe-16-jspecify
-        continue-on-error: true
-        run: grep -qi 'jspecify' "$RUNNER_TEMP/strict.txt"
-      - name: probe-17-j2objc
-        continue-on-error: true
-        run: grep -qi 'j2objc' "$RUNNER_TEMP/strict.txt"
-      - name: probe-18-commons-parent
-        continue-on-error: true
-        run: grep -qi 'commons-parent' "$RUNNER_TEMP/strict.txt"
-      - name: probe-19-BUILD_FAILED
-        continue-on-error: true
-        run: grep -qi 'BUILD FAILED' "$RUNNER_TEMP/strict.txt"
-      - name: probe-20-verification-metadata
-        continue-on-error: true
-        run: grep -qi 'verification-metadata' "$RUNNER_TEMP/strict.txt"
-      - name: probe-21-not_in_verification
-        continue-on-error: true
-        run: grep -qi 'not in verification' "$RUNNER_TEMP/strict.txt"
-      - name: probe-22-missing
-        continue-on-error: true
-        run: grep -qi 'missing' "$RUNNER_TEMP/strict.txt"
+  diag-probes:
+    name: probe ${{ matrix.pattern }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        pattern: ['dependency verification', 'Could not find', 'checksum', 'bouncycastle', 'guava', 'httpclient', 'jose4j', 'commons-lang3', 'jdom2', 'slf4j', 'checker', 'failureaccess', 'jspecify', 'error_prone', 'j2objc', 'Failed to apply']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: strict core then grep pattern
+        run: |
+          ./gradlew --no-daemon --dependency-verification strict :core:model:test > "$RUNNER_TEMP/strict.txt" 2>&1 || true
+          grep -qi '${{ matrix.pattern }}' "$RUNNER_TEMP/strict.txt"
