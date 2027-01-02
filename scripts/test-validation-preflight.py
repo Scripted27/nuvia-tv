@@ -1,6 +1,7 @@
 """Offline checks for ADB safety and real Compose accessibility labels."""
 import importlib.util
 import os
+import subprocess
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -29,6 +30,13 @@ class ProbeTests(unittest.TestCase):
             probe.preflight(fresh=True)
         with patch.object(probe, "adb", side_effect=["device", "1", OSError("offline")]), self.assertRaises(OSError):
             probe.preflight(fresh=True)
+
+    def test_fresh_preflight_retries_transient_adb_transport_only(self):
+        with patch.object(probe, "adb", side_effect=[
+            subprocess.CalledProcessError(1, ["adb"]), "device", "1", "package:android"
+        ]) as adb, patch.object(probe.time, "sleep"):
+            probe.preflight(fresh=True)
+            self.assertEqual(adb.call_count, 4)
 
     def test_focused_card_preserves_commas_and_package_scope(self):
         root = ET.fromstring('<hierarchy><node package="other" text="Favori" />'

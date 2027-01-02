@@ -5,3 +5,5 @@
 - CI non privilégiée: signature des versions 1/2 avec clé PKCS12 aléatoire jetable générée après le build strict, vérification du certificat et test réel de persistance sur émulateur frais via D-pad. Clé supprimée; seuls les journaux de qualification sont retenus, pas les APK de test.
 - M6 propriétaire: imposer le check final exact des deux dépôts, revue propriétaire et branche à jour, pas de bypass; nuvia-validation limité à main, Imad approbateur, auto-approbation désactivée si disponible. Aucune valeur de secret à consulter. Aucun réglage modifié.
 - PGP: 793/720 empreintes SHA-256 ne sont pas des signatures cryptographiques PGP; verify-signatures=false. Notice tierce transitive incomplète. Aucun ajout produit, aucune fusion, publication, signature durable ou installation MiBox; aucune dépense engagée.
+
+- Première CI TV 53289976067 : build et signature jetable validés ; transport ADB disparu avant installation. Correctif : endpoint unique 5037, contrôle transport et nouvelle tentative bornée uniquement dans le préflight frais, sans réduire les assertions de sécurité/persistance.

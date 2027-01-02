@@ -50,8 +50,20 @@ def focused_label(root):
 def preflight(fresh=False):
     if not re.fullmatch(r"emulator-[0-9]+", SERIAL):
         raise RuntimeError("Dedicated emulator required")
-    if adb("get-state").strip() != "device" or adb("shell", "getprop", "ro.kernel.qemu").strip() != "1":
-        raise RuntimeError("Emulator not available")
+    # Only a transient transport exception at fresh preflight is retried.
+    # A non-emulator assertion still fails immediately.
+    for attempt in range(12 if fresh else 1):
+        try:
+            state = adb("get-state").strip()
+            qemu = adb("shell", "getprop", "ro.kernel.qemu").strip()
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            if not fresh or attempt == 11:
+                raise
+            time.sleep(2)
+            continue
+        if state != "device" or qemu != "1":
+            raise RuntimeError("Emulator not available")
+        break
     if fresh:
         packages = adb("shell", "pm", "list", "packages", "-u").splitlines()
         if "package:android" not in packages or any(

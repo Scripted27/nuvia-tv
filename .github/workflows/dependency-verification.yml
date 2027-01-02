@@ -95,17 +95,16 @@ jobs:
           echo "no" | avdmanager create avd --force --name nuvia-tv-ci --package "system-images;android-36;android-tv;x86_64" --device "tv_1080p"
           test -x "$ANDROID_HOME/emulator/emulator"
           mkdir -p "$HOME/.android"
-          # Give the isolated TV ADB server an explicit, job-local identity.
-          # Reusing an implicit/default host key can leave the TV transport
-          # unauthorized when this workflow runs after the API 35 smoke test.
-          export ADB_SERVER_PORT=5038
+          # Each job owns a fresh runner and a single emulator. Use the same
+          # default ADB server endpoint for shell, emulator and Python.
+          unset ADB_SERVER_PORT ANDROID_ADB_SERVER_PORT ADB_SERVER_SOCKET
+          export ADB_SERVER_SOCKET=tcp:127.0.0.1:5037
           export ANDROID_SERIAL=emulator-5556
           TV_ADB_KEY="$HOME/.android/adbkey-tv-ci"
           rm -f "$TV_ADB_KEY" "$TV_ADB_KEY.pub"
           adb keygen "$TV_ADB_KEY"
           export ADB_VENDOR_KEYS="$TV_ADB_KEY"
-          # This server is isolated on port 5038; restart only that instance
-          # so it loads the explicit key before the emulator connects.
+          # Restart the dedicated runner-local server before boot.
           adb kill-server >/dev/null 2>&1 || true
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -avd nuvia-tv-ci -port 5556 -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 1536 > validation-evidence/tv-emulator.log 2>&1 &
@@ -151,6 +150,10 @@ jobs:
             echo "Android TV PackageManager remained unavailable." >&2
             exit 1
           fi
+          # Reconfirm transport after package manager readiness; fail closed.
+          timeout 90s adb -s "$ANDROID_SERIAL" wait-for-device
+          test "$(adb -s "$ANDROID_SERIAL" get-state)" = device
+          test "$(adb -s "$ANDROID_SERIAL" shell getprop ro.kernel.qemu | tr -d '\r')" = 1
           cd nuvia-tv
           adb logcat -c
           bash scripts/test-validation-upgrade.sh validation-ephemeral/nuvia-validation-1.apk validation-ephemeral/nuvia-validation-2.apk | tee ../validation-evidence/upgrade.txt
