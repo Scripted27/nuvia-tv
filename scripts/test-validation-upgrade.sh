@@ -2,9 +2,14 @@
 set -euo pipefail
 [[ $# == 2 ]] || { echo "Usage: test-validation-upgrade.sh OLD.apk NEW.apk" >&2; exit 2; }
 bash scripts/verify-validation-apks.sh "$1" "$2"
-: "${NUVIA_UPGRADE_PROBE:?Path to reviewed product-level probe required}"
-[[ -f "$NUVIA_UPGRADE_PROBE" && -r "$NUVIA_UPGRADE_PROBE" ]]
-bash -n "$NUVIA_UPGRADE_PROBE"
+probe="$(dirname "$0")/validation-upgrade-probe.py"
+test -r "$probe"
+command -v python3 >/dev/null
+command -v adb >/dev/null
+umask 077
+state_dir="$(mktemp -d)"
+trap 'rm -rf "$state_dir"' EXIT
+export NUVIA_PROBE_STATE="$state_dir/favorite"
 : "${ANDROID_SERIAL:?Dedicated emulator serial required}"
 [[ "$ANDROID_SERIAL" =~ ^emulator-[0-9]+$ ]]
 export ANDROID_SERIAL
@@ -39,18 +44,20 @@ launch() {
   if grep -Eiq 'error:|exception|status: timeout' <<< "$result"; then return 1; fi
   adb shell pidof io.nuvia.tv >/dev/null
 }
+python3 "$probe" preflight
 adb install "$1"
 assert_version "$old_version"
 launch
-bash "$NUVIA_UPGRADE_PROBE" seed
-bash "$NUVIA_UPGRADE_PROBE" verify
+python3 "$probe" seed
+python3 "$probe" verify
 adb shell am force-stop io.nuvia.tv
+if adb shell pidof io.nuvia.tv; then echo "Process did not stop" >&2; exit 1; fi
 launch
-bash "$NUVIA_UPGRADE_PROBE" verify
+python3 "$probe" verify
 adb shell am force-stop io.nuvia.tv
 adb install -r "$2"
 assert_version "$new_version"
 launch
-bash "$NUVIA_UPGRADE_PROBE" verify
+python3 "$probe" verify
 adb shell pidof io.nuvia.tv >/dev/null
 echo "Upgrade and product-level persistence probe passed"
