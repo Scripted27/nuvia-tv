@@ -1,0 +1,182 @@
+LICENCE PROPRIÉTAIRE — TOUS DROITS RÉSERVÉS
+PROPRIETARY LICENSE — ALL RIGHTS RESERVED
+
+Copyright © 2026–2027 Belkacem BENSMAÏNE. Tous droits réservés.
+Copyright © 2026–2027 Belkacem BENSMAÏNE. All rights reserved.
+
+VERSION FRANÇAISE — VERSION FAISANT FOI
+
+1. Propriété intellectuelle et nom
+Le présent dépôt et l'ensemble de son contenu, notamment le code source,
+les fichiers de conception, la documentation et les ressources (le
+« Logiciel »), sont protégés par les droits de propriété intellectuelle
+et demeurent la propriété de Belkacem BENSMAÏNE, sous réserve des droits de tiers
+identifiés dans le fichier NOTICE. Le nom « Nuvia TV », ses signes
+distinctifs et logos éventuels sont réservés à leur titulaire. Aucune
+disposition n'autorise leur utilisation, leur reproduction ou leur
+enregistrement par un tiers, ni ne suggère une affiliation, approbation
+ou association avec le titulaire. Sauf accord écrit préalable, aucun droit
+ou licence, exprès ou implicite, n'est concédé sur le Logiciel ou son nom.
+
+2. Interdictions, rétro-ingénierie et résiliation
+Sans autorisation écrite préalable du titulaire, il est interdit d'utiliser,
+d'exécuter, de copier, reproduire, modifier, adapter, traduire, créer des
+œuvres dérivées, désassembler, décompiler, effectuer de l'ingénierie inverse,
+tenter de reconstituer le code source, contourner les protections techniques,
+distribuer, publier, transmettre, sous-licencier, commercialiser ou vendre
+tout ou partie du Logiciel, ou d'en permettre l'accomplissement par un tiers.
+Les interdictions relatives à la rétro-ingénierie s'appliquent dans les
+limites permises par la loi et ne restreignent aucune exception légale
+impérative. Toute autorisation accordée peut être résiliée de plein droit
+en cas de violation de ses conditions ou de la présente licence, après
+notification écrite demandant la cessation du manquement, sauf si la loi
+ou la gravité du manquement justifie une résiliation immédiate. La résiliation
+met fin aux droits accordés, sans préjudice des recours légalement ouverts.
+
+3. Consultation du dépôt public — absence de tolérance
+Le caractère public du dépôt autorise uniquement sa consultation via la
+plateforme d'hébergement, dans les limites des conditions de cette plateforme.
+Les droits accordés par les conditions de GitHub, notamment la consultation et le fork au sein du service, ainsi que les exceptions légales impératives, restent applicables. En dehors de ces droits, il ne confère aucun droit d'utilisation, d'exécution, de copie, de reproduction,
+de modification, de distribution ou d'exploitation, commerciale ou non.
+Le téléchargement technique nécessaire à la consultation ne constitue pas
+une autorisation d'exploiter le Logiciel. Aucune tolérance, absence de
+réaction ou pratique antérieure ne saurait valoir renonciation à un droit,
+autorisation tacite ou licence implicite.
+
+4. Contributions
+Aucune contribution, proposition, pull request ou autre soumission ne
+confère de droit sur le Logiciel ni n'oblige le titulaire à l'examiner,
+à y répondre, à l'accepter ou à l'intégrer. Toute contribution ne peut être
+acceptée ou intégrée que dans le cadre d'un accord écrit préalable définissant
+les droits et conditions applicables. La soumission seule ne vaut ni accord,
+ni cession, ni licence, ni acceptation.
+
+5. Composants tiers et NOTICE
+Les composants tiers identifiés dans NOTICE restent soumis à leurs licences,
+avis de copyright et conditions propres. La présente licence ne les remplace
+ni ne les modifie et ne confère aucun droit supplémentaire sur ces composants.
+Les droits sur les éléments originaux du Logiciel restent soumis à la présente
+licence. Les avis et textes de licence tiers applicables doivent être conservés
+et fournis lorsque requis, notamment lors de toute distribution autorisée.
+
+6. Absence de garantie
+Le Logiciel est fourni « en l'état » et « selon disponibilité », sans garantie
+d'aucune sorte, expresse ou implicite, dans les limites permises par la loi.
+Cela inclut notamment les garanties de qualité marchande, d'adéquation à un
+usage particulier, d'absence de contrefaçon, de disponibilité, de sécurité,
+d'exactitude ou de fonctionnement sans interruption. Aucune disposition
+n'exclut une garantie qui ne peut légalement être écartée.
+
+7. Limitation de responsabilité
+Dans les limites maximales autorisées par la loi, le titulaire ne pourra
+être tenu responsable des dommages indirects, accessoires, spéciaux ou
+consécutifs, ni des pertes de données, bénéfices, revenus, activité,
+opportunités, disponibilité ou sécurité, quelle qu'en soit la cause,
+même s'il a été informé de leur possibilité. Aucune disposition n'exclut
+une responsabilité qui ne peut l'être en vertu d'une règle impérative.
+Lorsque la loi autorise une limitation, la responsabilité éventuelle du
+titulaire est limitée au montant effectivement payé, le cas échéant,
+au titre de l'autorisation écrite concernée pendant les douze mois
+précédant le fait générateur.
+
+8. Divisibilité, droit applicable, juridiction et langue
+Si une disposition est jugée invalide ou inapplicable, elle sera limitée
+au minimum nécessaire ou écartée, sans affecter les autres dispositions.
+La présente licence est régie par le droit français. Tout litige relatif
+à sa validité, son interprétation ou son exécution relève des juridictions
+compétentes en France, sous réserve des règles impératives de compétence
+et de procédure applicables. En cas de divergence d'interprétation entre
+les versions française et anglaise, la version française prévaut.
+
+9. Autorisations et contact
+Toute demande d'autorisation doit être adressée au titulaire via le compte
+GitHub « Scripted27 ». Aucune demande n'est acceptée par silence ou
+implication. Seul un accord écrit préalable émanant de Belkacem BENSMAÏNE et
+précisant le périmètre, la durée et les conditions de l'autorisation
+peut accorder des droits. Tous les droits non expressément accordés
+restent réservés.
+
+ENGLISH VERSION
+
+1. Intellectual property and name
+This repository and all its contents, including source code, design files,
+documentation, and resources (the "Software"), are protected by intellectual
+property rights and remain the property of Belkacem BENSMAÏNE, subject to third-party
+rights identified in the NOTICE file. The name "Nuvia TV", any associated
+distinctive signs, and logos are reserved to their rights holder. Nothing
+authorizes a third party to use, reproduce, or register them, or suggests
+any affiliation, endorsement, or association with the rights holder.
+Unless prior written permission is granted, no express or implied right
+or license is granted in the Software or its name.
+
+2. Restrictions, reverse engineering, and termination
+Without the rights holder's prior written permission, no person may use,
+run, copy, reproduce, modify, adapt, translate, create derivative works,
+disassemble, decompile, reverse engineer, attempt to derive the source code,
+circumvent technical protections, distribute, publish, transmit, sublicense,
+commercialize, or sell any part of the Software, or permit any third party
+to do so. Restrictions concerning reverse engineering apply to the fullest
+extent permitted by law and do not limit mandatory statutory exceptions.
+Any permission granted may be terminated upon breach of its terms or this
+license, following written notice requiring the breach to be remedied,
+unless applicable law or the seriousness of the breach justifies immediate
+termination. Termination ends the granted rights without prejudice to
+any remedies available under applicable law.
+
+3. Public repository access — no tolerance
+The public status of this repository permits viewing it through its hosting
+platform only, subject to that platform's terms. Rights granted under GitHub's terms, including viewing and forking within the service, and mandatory statutory exceptions remain applicable. Outside those rights, it grants no right to use,
+run, copy, reproduce, modify, distribute, or exploit the Software, whether
+commercially or otherwise. Technical downloading required for viewing does
+not constitute permission to exploit the Software. No tolerance, failure
+to act, or prior practice shall constitute a waiver, implied permission,
+or implied license.
+
+4. Contributions
+No contribution, proposal, pull request, or other submission grants any
+rights in the Software or obliges the rights holder to review, respond to,
+accept, or incorporate it. A contribution may be accepted or incorporated
+only under a prior written agreement defining the applicable rights and
+conditions. Submission alone constitutes no agreement, assignment, license,
+or acceptance.
+
+5. Third-party components and NOTICE
+Third-party components identified in NOTICE remain subject to their own
+licenses, copyright notices, and terms. This license neither replaces nor
+modifies those terms and grants no additional rights in those components.
+Rights in the Software's original materials remain subject to this license.
+Applicable third-party notices and license texts must be retained and
+provided where required, including with any authorized distribution.
+
+6. Disclaimer of warranty
+The Software is provided "AS IS" and "AS AVAILABLE", without warranties
+of any kind, express or implied, to the fullest extent permitted by law.
+This includes warranties of merchantability, fitness for a particular
+purpose, non-infringement, availability, security, accuracy, or uninterrupted
+operation. Nothing excludes a warranty that cannot lawfully be excluded.
+
+7. Limitation of liability
+To the maximum extent permitted by law, the rights holder shall not be
+liable for indirect, incidental, special, or consequential damages, or for
+loss of data, profits, revenue, business, opportunities, availability, or
+security, however caused, even if advised of their possibility. Nothing
+excludes liability that cannot be excluded under mandatory law. Where
+permitted by law, any liability of the rights holder shall be limited to
+the amount actually paid, if any, for the relevant written permission
+during the twelve months preceding the event giving rise to the claim.
+
+8. Severability, governing law, jurisdiction, and language
+If any provision is held invalid or unenforceable, it shall be limited
+to the minimum extent necessary or severed without affecting the remaining
+provisions. This license is governed by the laws of France. Any dispute
+concerning its validity, interpretation, or performance shall fall within
+the jurisdiction of the competent courts in France, subject to mandatory
+rules of jurisdiction and procedure. In the event of any discrepancy
+between the French and English versions, the French version shall prevail.
+
+9. Permissions and contact
+Requests for permission must be sent to the rights holder through the
+GitHub account "Scripted27". No request is accepted by silence or
+implication. Only a prior written agreement issued by Belkacem BENSMAÏNE
+and specifying the scope, duration, and conditions of permission may
+grant rights. All rights not expressly granted are reserved.
