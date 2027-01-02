@@ -888,12 +888,10 @@ fun DiagnosticsSection(
                 val reviewComplete = lines.isNotEmpty() && page == lastPage
                 if (lastPage > 0) {
                     EngineText("Page ${page + 1} sur ${lastPage + 1}")
-                }
-                lines.subList(start, end).forEach { line ->
-                    Spacer(Modifier.height(4.dp))
-                    EngineText(line, style = MaterialTheme.typography.bodyMedium)
-                }
-                if (lastPage > 0) {
+                    // Pagination controls stay before the preview lines:
+                    // with a full page of lines they would otherwise sit
+                    // below the fold on TV and be unreachable by D-pad
+                    // focus order and by instrumented clicks alike.
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         EngineButton(
                             label = "Page précédente",
@@ -908,6 +906,10 @@ fun DiagnosticsSection(
                             focusTokens = focusTokens,
                         )
                     }
+                }
+                lines.subList(start, end).forEach { line ->
+                    Spacer(Modifier.height(4.dp))
+                    EngineText(line, style = MaterialTheme.typography.bodyMedium)
                 }
                 // Périmètres de consentement présentés tels que
                 // projetés par l'hôte (NUV-AMA-006) : l'interface
