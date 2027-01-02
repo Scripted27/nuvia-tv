@@ -11,5 +11,13 @@ if adb shell pm path io.nuvia.tv | grep -q '^package:'; then
 fi
 adb install "$1"
 adb shell am start -W -n io.nuvia.tv/.MainActivity
-echo "Initial installation complete. Create and verify a real persisted favorite before upgrade."
-echo "This script intentionally does not claim data retention without a product-level assertion."
+# A product-specific assertion must create and verify persisted user data.
+: "${NUVIA_UPGRADE_PROBE:?Path to reviewed product-level probe required}"
+test -f "$NUVIA_UPGRADE_PROBE"
+bash "$NUVIA_UPGRADE_PROBE" seed
+bash "$NUVIA_UPGRADE_PROBE" verify
+adb shell am force-stop io.nuvia.tv
+adb install -r "$2"
+adb shell am start -W -n io.nuvia.tv/.MainActivity
+bash "$NUVIA_UPGRADE_PROBE" verify
+echo "Upgrade and product-level persistence probe passed"
