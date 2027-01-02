@@ -112,7 +112,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pattern: ['kotlin-stdlib', 'kotlin-test', 'kotlin-gradle', 'kotlin-compiler', 'kotlin-daemon', 'kotlin-reflect', 'junit:junit', 'junit-jupiter', 'hamcrest', '2.5.0', '4.13.2', 'One artifact', '2 artifacts', '3 artifacts', '4 artifacts', '5 artifacts', 'artifacts failed']
+        pattern: ['4.12', '4.11', '4.10', '4.13', '3.8.1', '3.8.2', 'junit-4', 'org.hamcrest', 'hamcrest-core', 'MavenRepo', 'Google', 'Gradle Central', '\.jar', '\.pom', '\.module', '\.aar']
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
