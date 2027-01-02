@@ -100,6 +100,20 @@ class DiagnosticContractsTest {
         assertEquals("42", out["count"])
     }
 
+    @Test fun compoundCredentialKeysAreRedactedInTextAndAttributes() {
+        val sentinel = "fixture-sensitive-value"
+        val names = listOf("access_token", "refreshToken", "client-secret", "X-API-Key",
+            "session.id", "DEVICE_SERIAL", "set cookie", "idToken", "private_key")
+        for (name in names) {
+            assertFalse(sentinel in DiagnosticRedactor.redactText("\"$name\": \"$sentinel\""), name)
+            assertEquals(DiagnosticRedactor.MASK, DiagnosticRedactor.redactAttributes(mapOf(name to sentinel))[name], name)
+            val built = bundle(listOf(event("$name=$sentinel", mapOf(name to sentinel))))
+            assertFalse(built.preview().lines.any { sentinel in it }, name)
+        }
+        assertEquals("event_count=42", DiagnosticRedactor.redactText("event_count=42"))
+        assertEquals("42", DiagnosticRedactor.redactAttributes(mapOf("event_count" to "42"))["event_count"])
+    }
+
     @Test fun personalPathAndUrlQueryAreRedacted() {
         val out = DiagnosticRedactor.redactText(
             "fichier /storage/emulated/0/Download/secret.txt via https://exemple.fr/a?token=1",
