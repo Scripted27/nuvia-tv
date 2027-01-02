@@ -112,7 +112,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pattern: ['checker', 'jsr305|findbugs', 'listenablefuture|failureaccess', 'annotations', 'slf4j|commons-logging', 'kotlin', 'com.android', 'org.jetbrains', 'gson', 'protobuf', 'grpc|netty', 'asm|ow2', 'trove|fastutil', 'javax|jakarta', 'junit|hamcrest', 'dependency verification', 'failed verification', 'bouncycastle|guava|httpclient|jose4j|jdom|commons-lang']
+        pattern: ['kotlin-stdlib', 'kotlin-test', 'kotlin-gradle', 'kotlin-compiler', 'kotlin-daemon', 'kotlin-reflect', 'junit:junit', 'junit-jupiter', 'hamcrest', '2.5.0', '4.13.2', 'One artifact', '2 artifacts', '3 artifacts', '4 artifacts', '5 artifacts', 'artifacts failed']
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
