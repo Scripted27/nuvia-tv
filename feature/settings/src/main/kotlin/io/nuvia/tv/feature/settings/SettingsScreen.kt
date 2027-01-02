@@ -145,6 +145,7 @@ fun SettingsScreen(
     diagnosticsConsentScopes: List<DiagnosticsConsentScopeUi> = emptyList(),
     onDiagnosticsConsentScopeChange: ((String, Boolean) -> Unit)? = null,
     onExportDiagnosticsRequest: ((DiagnosticsExportRequest) -> Unit)? = null,
+    canShareDiagnosticFile: Boolean = true,
     adbState: AdbIntegrationUiState = AdbIntegrationUiState.NotOffered,
     onRequestAdbConsent: () -> Unit = {},
     onRevokeAdb: () -> Unit = {},
@@ -502,6 +503,7 @@ fun SettingsScreen(
                     consentScopes = diagnosticsConsentScopes,
                     onConsentScopeChange = onDiagnosticsConsentScopeChange,
                     onExportRequest = onExportDiagnosticsRequest,
+                    canShareDiagnosticFile = canShareDiagnosticFile,
                         material = effectiveMaterial,
                         renderCapabilities = renderCaps,
                         modifier = Modifier
@@ -803,6 +805,7 @@ fun DiagnosticsSection(
     consentScopes: List<DiagnosticsConsentScopeUi> = emptyList(),
     onConsentScopeChange: ((String, Boolean) -> Unit)? = null,
     onExportRequest: ((DiagnosticsExportRequest) -> Unit)? = null,
+    canShareDiagnosticFile: Boolean = true,
     modifier: Modifier = Modifier,
     focusTokens: EngineFocusTokens = EngineFocusTokens(),
     /** Matériau premium résolu ; null = profil du thème résolu ici. */
@@ -1120,7 +1123,7 @@ fun DiagnosticsSection(
                                 enabled = exportEnabled,
                                 focusTokens = focusTokens,
                             )
-                            EngineButton(
+                            if (canShareDiagnosticFile) EngineButton(
                                 label = "Partager le rapport",
                                 onClick = {
                                     armedExport = armDiagnosticsExport(
