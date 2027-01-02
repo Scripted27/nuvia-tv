@@ -60,6 +60,26 @@ jobs:
           upload: never
           upload-database: false
           output: codeql-results
+      - name: "Diagnostic category present: kotlin daemon"
+        if: always()
+        run: |
+          if grep -qiE "kotlin.*daemon|daemon.*kotlin" "$RUNNER_TEMP/codeql-build.log" 2>/dev/null; then echo "CATEGORY PRESENT: kotlin daemon"; grep -hiE "kotlin.*daemon|daemon.*kotlin" "$RUNNER_TEMP/codeql-build.log" | head -n 20; exit 1; else echo "category absent: kotlin daemon"; fi
+      - name: "Diagnostic category present: codeql extractor"
+        if: always()
+        run: |
+          if grep -qiE "codeql|extractor" "$RUNNER_TEMP/codeql-build.log" 2>/dev/null; then echo "CATEGORY PRESENT: codeql extractor"; grep -hiE "codeql|extractor" "$RUNNER_TEMP/codeql-build.log" | head -n 20; exit 1; else echo "category absent: codeql extractor"; fi
+      - name: "Diagnostic category present: dependency verification"
+        if: always()
+        run: |
+          if grep -qiE "dependency verification failed" "$RUNNER_TEMP/codeql-build.log" 2>/dev/null; then echo "CATEGORY PRESENT: dependency verification"; grep -hiE "dependency verification failed" "$RUNNER_TEMP/codeql-build.log" | head -n 20; exit 1; else echo "category absent: dependency verification"; fi
+      - name: "Diagnostic category present: oom"
+        if: always()
+        run: |
+          if grep -qiE "outofmemory|out of memory" "$RUNNER_TEMP/codeql-build.log" 2>/dev/null; then echo "CATEGORY PRESENT: oom"; grep -hiE "outofmemory|out of memory" "$RUNNER_TEMP/codeql-build.log" | head -n 20; exit 1; else echo "category absent: oom"; fi
+      - name: "Diagnostic category present: compile error"
+        if: always()
+        run: |
+          if grep -qiE "^e: |compilation error|error: cannot find symbol" "$RUNNER_TEMP/codeql-build.log" 2>/dev/null; then echo "CATEGORY PRESENT: compile error"; grep -hiE "^e: |compilation error|error: cannot find symbol" "$RUNNER_TEMP/codeql-build.log" | head -n 20; exit 1; else echo "category absent: compile error"; fi
       - name: Report build failures
         if: failure()
         run: |
