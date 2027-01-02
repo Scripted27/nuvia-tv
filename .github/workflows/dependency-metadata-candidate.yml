@@ -1,0 +1,48 @@
+name: Dependency metadata candidate
+# Manual regeneration only. The committed gradle/verification-metadata.xml
+# is the qualified source of truth; a candidate produced here is untrusted
+# until every fingerprint is independently re-qualified against the
+# official repositories (see dependency-verification.yml).
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: nuvia-tv
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Scripted27/nuvia-design
+          ref: fc77635def47e3821da1abc111d05f2fad1b9a3f
+          path: nuvia-design
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+      - run: sdkmanager "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0"
+      - name: Collect untrusted candidate only
+        working-directory: nuvia-tv
+        run: |
+          mkdir -p candidate
+          if [ -e gradle/verification-metadata.xml ]; then
+            mv gradle/verification-metadata.xml candidate/committed-verification-metadata.xml
+          fi
+          ./gradlew --no-daemon --write-verification-metadata sha256 -PandroidBuild=true :core:model:test :feature:updates:test :feature:diagnostics:test :feature:provisioning:test :platform:android:testDebugUnitTest :feature:home:testDebugUnitTest :feature:apps:testDebugUnitTest :feature:settings:testDebugUnitTest :feature:live:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest :platform:android:assembleDebugAndroidTest :feature:home:assembleDebugAndroidTest :feature:settings:assembleDebugAndroidTest
+          test -s gradle/verification-metadata.xml
+          mv gradle/verification-metadata.xml candidate/UNTRUSTED-verification-metadata.xml
+          git rev-parse HEAD > candidate/source-commit.txt
+          git -C ../nuvia-design rev-parse HEAD > candidate/design-commit.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: untrusted-dependency-metadata-candidate
+          path: nuvia-tv/candidate/
+          if-no-files-found: error
+          retention-days: 7
