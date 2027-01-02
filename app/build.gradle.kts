@@ -65,6 +65,8 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation(project(":core:model"))
     implementation(project(":platform:android"))
+    implementation(project(":feature:diagnostics"))
+    implementation(project(":feature:provisioning"))
     implementation(libs.kotlinx.coroutines.android)
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit:${libs.versions.kotlin.get()}")
     testImplementation("junit:junit:4.13.2")
