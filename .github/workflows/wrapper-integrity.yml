@@ -51,24 +51,33 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          # Native nonzero exits are expected for the sentinel and tampered wrapper.
           $PSNativeCommandUseErrorActionPreference = $false
-          $jar = "gradle/wrapper/gradle-wrapper.jar"
-          $original = [IO.File]::ReadAllBytes((Resolve-Path $jar))
+          $jar = (Resolve-Path "gradle/wrapper/gradle-wrapper.jar").Path
+          $original = [IO.File]::ReadAllBytes($jar)
+          $previousJava = $env:JAVA_HOME
+          $fake = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
           try {
-            $fake = Join-Path $env:RUNNER_TEMP "wrapper-fake-java"
             New-Item -ItemType Directory -Force "$fake/bin" | Out-Null
-            Copy-Item "$env:SystemRoot/System32/whoami.exe" "$fake/bin/java.exe"
+            # Compile a deterministic native launcher sentinel with the installed .NET Framework compiler.
+            $compiler = Join-Path $env:SystemRoot "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+            if (-not (Test-Path $compiler)) { throw "Sentinel compiler unavailable" }
+            $env:NUVIA_WRAPPER_SENTINEL = Join-Path $fake "executed"
+            $source = Join-Path $fake "Sentinel.cs"
+            Set-Content -Path $source -Encoding ascii -Value 'class Sentinel { static int Main(string[] args) { System.IO.File.WriteAllText(System.Environment.GetEnvironmentVariable("NUVIA_WRAPPER_SENTINEL"), "executed"); return 0; } }'
+            & $compiler /nologo /target:exe "/out:$fake/bin/java.exe" $source
+            if ($LASTEXITCODE -ne 0) { throw "Sentinel compilation failed" }
             $env:JAVA_HOME = $fake
-            $positive = & .\gradlew.bat 2>&1
-            $positiveExit = $LASTEXITCODE
-            # whoami rejects Java arguments; compare its output with the direct invocation.
-            $direct = & "$fake/bin/java.exe" -classpath (Join-Path $PWD $jar) org.gradle.wrapper.GradleWrapperMain 2>&1
-            $directExit = $LASTEXITCODE
-            if ($positiveExit -ne $directExit -or -not $positive -or ($positive -join "`n") -ne ($direct -join "`n")) { throw "Positive sentinel failed" }
-            [IO.File]::AppendAllText((Resolve-Path $jar), "tampered")
-            $negative = & .\gradlew.bat 2>&1
-            if ($LASTEXITCODE -ne 1 -or $negative) { throw "Tampered JAR accepted or Java invoked" }
+            & .\gradlew.bat
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path $env:NUVIA_WRAPPER_SENTINEL)) { throw "Positive sentinel failed" }
+            Remove-Item $env:NUVIA_WRAPPER_SENTINEL
+            [IO.File]::AppendAllText($jar, "tampered")
+            & .\gradlew.bat
+            if ($LASTEXITCODE -ne 1 -or (Test-Path $env:NUVIA_WRAPPER_SENTINEL)) { throw "Tampered JAR accepted or Java invoked" }
+            Write-Output "Tampered wrapper rejected before Java execution"
+            $global:LASTEXITCODE = 0
           } finally {
-            [IO.File]::WriteAllBytes((Resolve-Path $jar), $original)
+            [IO.File]::WriteAllBytes($jar, $original)
+            $env:JAVA_HOME = $previousJava
+            Remove-Item Env:NUVIA_WRAPPER_SENTINEL -ErrorAction SilentlyContinue
+            Remove-Item $fake -Recurse -Force
           }
