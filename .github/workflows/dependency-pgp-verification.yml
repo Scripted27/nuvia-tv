@@ -1,0 +1,105 @@
+name: Dependency PGP verification
+# NUV-SEC-001: unprivileged proof that strict checksum + PGP
+# verification passes with the committed keyring and key servers
+# disabled. No signing secret, no environment, read-only token.
+on:
+  pull_request:
+    branches: [integration/lum-016-tv-candidate]
+    paths:
+      - '.github/workflows/dependency-pgp-verification.yml'
+      - 'gradle/verification-metadata.xml'
+      - 'gradle/verification-keyring.keys'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-signatures:
+    name: Strict checksum and PGP verification (unprivileged, unsigned)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: nuvia-tv
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: Scripted27/nuvia-design
+          ref: f78037eabee2b3111798c424fce91a8cd59665d6
+          path: nuvia-design
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - run: sdkmanager "platforms;android-36" "platforms;android-37.1"
+      - name: Verify engine pin and committed PGP configuration
+        working-directory: nuvia-tv
+        run: |
+          set -euo pipefail
+          test "$(git -C ../nuvia-design rev-parse HEAD)" = f78037eabee2b3111798c424fce91a8cd59665d6
+          test -s gradle/verification-metadata.xml
+          test -s gradle/verification-keyring.keys
+          git ls-files --error-unmatch gradle/verification-metadata.xml gradle/verification-keyring.keys
+          grep -q '<verify-signatures>true</verify-signatures>' gradle/verification-metadata.xml
+          grep -q '<key-servers enabled="false"/>' gradle/verification-metadata.xml
+          grep -q '<keyring-format>armored</keyring-format>' gradle/verification-metadata.xml
+          test "$(grep -c '<sha256 ' gradle/verification-metadata.xml)" = 793
+          test "$(grep -c '<trusted-key ' gradle/verification-metadata.xml)" = 23
+          test "$(grep -c '<ignored-key ' gradle/verification-metadata.xml)" = 29
+          echo "PGP config: 793 SHA-256, 23 trusted keys, 29 ignored keys, key servers disabled"
+      - name: Diagnostic strict JVM core test (PGP, no Android)
+        working-directory: nuvia-tv
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --dependency-verification strict :core:model:test 2>&1 | tee "$RUNNER_TEMP/pgp-core.log"
+      - name: Diagnostic lenient assemble release (build sanity)
+        if: always()
+        working-directory: nuvia-tv
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon -PandroidBuild=true --dependency-verification lenient :app:assembleRelease 2>&1 | tee "$RUNNER_TEMP/pgp-lenient.log"
+      - name: Assemble release with strict checksum and PGP verification (no signing secrets)
+        if: always()
+        working-directory: nuvia-tv
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon -PandroidBuild=true --dependency-verification strict :app:assembleRelease 2>&1 | tee "$RUNNER_TEMP/pgp-build.log"
+      - name: "Diagnostic category present: untrusted key"
+        if: always()
+        run: |
+          if grep -qiE "isn't in your trusted keys|not in your trusted|is not trusted" "$RUNNER_TEMP/pgp-core.log" "$RUNNER_TEMP/pgp-build.log" 2>/dev/null; then echo "CATEGORY PRESENT: untrusted key"; grep -hiE "isn't in your trusted keys|not in your trusted|is not trusted" "$RUNNER_TEMP/pgp-core.log" "$RUNNER_TEMP/pgp-build.log" | head -n 20; exit 1; else echo "category absent: untrusted key"; fi
+      - name: "Diagnostic category present: missing key"
+        if: always()
+        run: |
+          if grep -qiE "could not (download|find).*key|key.*not found|missing key|no public key" "$RUNNER_TEMP/pgp-core.log" "$RUNNER_TEMP/pgp-build.log" 2>/dev/null; then echo "CATEGORY PRESENT: missing key"; grep -hiE "could not (download|find).*key|key.*not found|missing key|no public key" "$RUNNER_TEMP/pgp-core.log" "$RUNNER_TEMP/pgp-build.log" | head -n 20; exit 1; else echo "category absent: missing key"; fi
+      - name: "Diagnostic category present: bad signature"
+        if: always()
+        run: |
+          if grep -qiE "failed to verify|signature verification failed|invalid signature|bad signature" "$RUNNER_TEMP/pgp-core.log" "$RUNNER_TEMP/pgp-build.log" 2>/dev/null; then echo "CATEGORY PRESENT: bad signature"; grep -hiE "failed to verify|signature verification failed|invalid signature|bad signature" "$RUNNER_TEMP/pgp-core.log" "$RUNNER_TEMP/pgp-build.log" | head -n 20; exit 1; else echo "category absent: bad signature"; fi
+      - name: "Diagnostic category present: missing checksum"
+        if: always()
+        run: |
+          if grep -qiE "checksum is missing" "$RUNNER_TEMP/pgp-core.log" "$RUNNER_TEMP/pgp-build.log" 2>/dev/null; then echo "CATEGORY PRESENT: missing checksum"; grep -hiE "checksum is missing" "$RUNNER_TEMP/pgp-core.log" "$RUNNER_TEMP/pgp-build.log" | head -n 20; exit 1; else echo "category absent: missing checksum"; fi
+      - name: "Diagnostic category present: expired key"
+        if: always()
+        run: |
+          if grep -qiE "expired" "$RUNNER_TEMP/pgp-core.log" "$RUNNER_TEMP/pgp-build.log" 2>/dev/null; then echo "CATEGORY PRESENT: expired key"; grep -hiE "expired" "$RUNNER_TEMP/pgp-core.log" "$RUNNER_TEMP/pgp-build.log" | head -n 20; exit 1; else echo "category absent: expired key"; fi
+      - name: "Diagnostic category present: parse or config error"
+        if: always()
+        run: |
+          if grep -qiE "could not parse|verification-metadata.*(error|invalid)|unknown element|unexpected element" "$RUNNER_TEMP/pgp-core.log" "$RUNNER_TEMP/pgp-build.log" 2>/dev/null; then echo "CATEGORY PRESENT: parse or config error"; grep -hiE "could not parse|verification-metadata.*(error|invalid)|unknown element|unexpected element" "$RUNNER_TEMP/pgp-core.log" "$RUNNER_TEMP/pgp-build.log" | head -n 20; exit 1; else echo "category absent: parse or config error"; fi
+      - name: Report verification failures
+        if: failure()
+        run: |
+          grep -A 30 -i "dependency verification failed" "$RUNNER_TEMP/pgp-build.log" | head -n 120 || tail -n 80 "$RUNNER_TEMP/pgp-build.log"
+          { echo '## PGP verification failure'; echo '```'; grep -A 30 -i "dependency verification failed" "$RUNNER_TEMP/pgp-build.log" | head -n 120 || tail -n 80 "$RUNNER_TEMP/pgp-build.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload PGP build log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pgp-verification-log
+          path: ${{ runner.temp }}/pgp-*.log
+          if-no-files-found: warn
+          retention-days: 14
