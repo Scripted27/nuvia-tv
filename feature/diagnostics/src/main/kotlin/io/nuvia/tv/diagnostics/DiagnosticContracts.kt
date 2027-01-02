@@ -109,8 +109,13 @@ object DiagnosticRedactor {
     private val PERSONAL_PATH = Regex("""(?i)(/storage/emulated/\d+|/sdcard|/home/[^/\s]+|/data/user/\d+)[^\s]*""")
     private val URL_QUERY = Regex("""(https?://[^\s?]+)\?[^\s]*""")
 
+    private val PRIVATE_KEY = Regex("""(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)""")
+    private val KNOWN_TOKEN = Regex("""\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b""")
+
     fun redactText(text: String): String {
-        var out = SENSITIVE_FIELD.replace(text) { it.groupValues[1] + "=" + MASK }
+        var out = PRIVATE_KEY.replace(text, MASK)
+        out = KNOWN_TOKEN.replace(out, MASK)
+        out = SENSITIVE_FIELD.replace(out) { it.groupValues[1] + "=" + MASK }
         out = BEARER.replace(out) { "${it.groupValues[1]} $MASK" }
         out = EMAIL.replace(out, MASK)
         out = IPV4.replace(out, MASK)
