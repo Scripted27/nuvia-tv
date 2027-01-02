@@ -121,16 +121,57 @@ def check(item):
 
 
 def read_pins(root):
-    """Review the current checksum-only policy before any network access."""
+    """Review the checksum + strict PGP policy before any network access.
+
+    NUV-SEC-001 reviewed policy: SHA-256 for every artifact, PGP
+    signatures verified only for 17 publisher-provenance keys
+    restricted by group, 35 keyserver-only keys ignored by long key
+    id (checksum mandatory), key servers disabled, armored keyring,
+    and no trusted-artifacts exemption of any kind.
+    """
     tag = lambda name: "{" + NS["v"] + "}" + name
     if root.tag != tag("verification-metadata") or [n.tag for n in root] != [
             tag("configuration"), tag("components")]:
         raise ValueError("Unexpected verification metadata layout")
     config, components = root
-    # A future PGP rollout must review its key scope and exclusions explicitly.
-    if [(n.tag, (n.text or "").strip()) for n in config] != [
-            (tag("verify-metadata"), "true"), (tag("verify-signatures"), "false")]:
+    if [n.tag for n in config] != [
+            tag("verify-metadata"), tag("verify-signatures"),
+            tag("keyring-format"), tag("key-servers"),
+            tag("ignored-keys"), tag("trusted-keys")]:
         raise ValueError("Unreviewed verification policy or trust exception")
+    verify_metadata, verify_signatures, keyring_format, key_servers, \
+        ignored_keys, trusted_keys = config
+    if ((verify_metadata.text or "").strip() != "true"
+            or (verify_signatures.text or "").strip() != "true"
+            or (keyring_format.text or "").strip() != "armored"
+            or key_servers.get("enabled") != "false" or len(key_servers)):
+        raise ValueError("Unreviewed verification policy or trust exception")
+    ignored_ids = []
+    for node in ignored_keys:
+        key_id = node.get("id", "")
+        if (node.tag != tag("ignored-key") or len(node)
+                or not re.fullmatch(r"[0-9A-F]{16}", key_id)
+                or "keyserver-only" not in node.get("reason", "")):
+            raise ValueError("Unreviewed ignored key")
+        ignored_ids.append(key_id)
+    trusted_ids = []
+    for node in trusted_keys:
+        key_id = node.get("id", "")
+        if (node.tag != tag("trusted-key")
+                or not re.fullmatch(r"[0-9A-F]{40}", key_id)
+                or "official:" not in node.get("reason", "")
+                or not len(node)
+                or any(child.tag != tag("trusting") or len(child)
+                       or set(child.attrib) != {"group"}
+                       or not re.fullmatch(
+                           r"[A-Za-z0-9_.-]+", child.get("group", ""))
+                       for child in node)):
+            raise ValueError("Unreviewed trusted key")
+        trusted_ids.append(key_id)
+    if (len(ignored_ids) != 35 or len(set(ignored_ids)) != 35
+            or len(trusted_ids) != 17 or len(set(trusted_ids)) != 17
+            or set(ignored_ids) & {key_id[-16:] for key_id in trusted_ids}):
+        raise ValueError("Unreviewed PGP key scope")
     items = []
     seen = set()
     for comp in components:
