@@ -7,6 +7,7 @@ import io.nuvia.tv.model.AppId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,10 +17,8 @@ import kotlin.test.assertTrue
 private class FakeDataStore : DataStore<Preferences> {
     private val state = MutableStateFlow(emptyPreferences())
     var reads = 0
-    override val data: Flow<Preferences> get() {
-        reads++
-        return state
-    }
+    // Count actual collections. Building the repository captures a cold flow once.
+    override val data: Flow<Preferences> = state.onStart { reads++ }
     override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
         val updated = transform(state.value)
         state.value = updated
@@ -175,6 +174,7 @@ class StaleRefreshApplyTest {
         repeat(100) { repo.toggleFavourite(alpha) }
         assertEquals(0, store.reads)
         assertEquals(listOf(beta), repo.preferences.first().favouriteOrder)
+        assertEquals(1, store.reads)
         repo.toggleFavourite(alpha)
         repo.setFavouriteOrder(listOf(alpha, beta, alpha))
         assertEquals(listOf(alpha, beta), repo.preferences.first().favouriteOrder)
