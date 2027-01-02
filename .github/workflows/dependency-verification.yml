@@ -11,15 +11,15 @@ jobs:
     name: Independent fingerprint verification (unprivileged)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838278e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Verify 807 pinned SHA-256 fingerprints against official repositories
+      - name: Verify 827 pinned SHA-256 fingerprints against official repositories
         run: >-
           python3 scripts/verify-dependency-fingerprints.py
           --metadata gradle/verification-metadata.xml
           --report dependency-qualification-report.json
-          --expected-count 807
+          --expected-count 827
       - name: Upload dependency qualification report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -34,11 +34,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838278e36cf38b85af677262 # v4
         with:
           path: nuvia-tv
           persist-credentials: false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838278e36cf38b85af677262 # v4
         with:
           repository: Scripted27/nuvia-design
           ref: f78037eabee2b3111798c424fce91a8cd59665d6
@@ -189,7 +189,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@11d5960a326750d5838278e36cf38b85af677262
         with:
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
