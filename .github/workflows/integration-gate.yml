@@ -18,10 +18,18 @@ jobs:
     uses: ./.github/workflows/core-model.yml
   regressions:
     uses: ./.github/workflows/validation-script-tests.yml
+  quality:
+    uses: ./.github/workflows/static-coverage-candidate.yml
+  pgp:
+    uses: ./.github/workflows/dependency-pgp-verification.yml
+  metadata:
+    uses: ./.github/workflows/dependency-metadata-candidate.yml
+  codeql:
+    uses: ./.github/workflows/codeql.yml
   integration-gate:
     name: NUVIA Integration Gate
     if: ${{ always() }}
-    needs: [wrapper, dependencies, android, core, regressions]
+    needs: [wrapper, dependencies, android, core, regressions, quality, pgp, metadata, codeql]
     runs-on: ubuntu-latest
     steps:
       - name: Require every mandatory job to have succeeded
@@ -31,16 +39,20 @@ jobs:
           ANDROID: ${{ needs.android.result }}
           CORE: ${{ needs.core.result }}
           REGRESSIONS: ${{ needs.regressions.result }}
+          QUALITY: ${{ needs.quality.result }}
+          PGP: ${{ needs.pgp.result }}
+          METADATA: ${{ needs.metadata.result }}
+          CODEQL: ${{ needs.codeql.result }}
         run: |
           set -euo pipefail
           require_success() {
-            [[ $# -eq 5 ]] || return 1
+            [[ $# -eq 9 ]] || return 1
             for result in "$@"; do [[ "$result" == success ]] || return 1; done
           }
-          require_success success success success success success
+          require_success success success success success success success success success success
           for bad in failure cancelled skipped ''; do
-            if require_success "$bad" success success success success; then exit 1; fi
+            if require_success "$bad" success success success success success success success success; then exit 1; fi
           done
-          if require_success success success success success; then exit 1; fi
-          require_success "$WRAPPER" "$DEPENDENCIES" "$ANDROID" "$CORE" "$REGRESSIONS"
+          if require_success success success success success success success success success; then exit 1; fi
+          require_success "$WRAPPER" "$DEPENDENCIES" "$ANDROID" "$CORE" "$REGRESSIONS" "$QUALITY" "$PGP" "$METADATA" "$CODEQL"
           echo "All mandatory checks passed"

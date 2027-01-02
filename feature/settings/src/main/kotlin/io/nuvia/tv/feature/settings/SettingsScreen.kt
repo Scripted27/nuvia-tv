@@ -181,6 +181,9 @@ fun SettingsScreen(
     renderCapabilities: RenderCapabilities? = null,
     onBack: () -> Unit = {},
     modifier: Modifier = Modifier,
+    recommendationsEnabled: Boolean? = null,
+    onRecommendationsEnabledChange: (Boolean) -> Unit = {},
+    localTimingLabel: String? = null,
 ) {
     val backGuard = remember { BackKeyGuard() }
     // Profil brut (hôte ou thème) résolu avant tout usage : un
@@ -399,6 +402,16 @@ fun SettingsScreen(
                         }
                     },
             )
+            recommendationsEnabled?.let { enabled ->
+                Spacer(Modifier.height(12.dp))
+                EngineText("Suggestions locales : dernière application ouverte uniquement, sans envoi externe.")
+                EngineButton(label = if (enabled) "Désactiver les suggestions" else "Activer les suggestions",
+                    onClick = { onRecommendationsEnabledChange(!enabled) }, focusTokens = focusTokens)
+            }
+            localTimingLabel?.let { timing ->
+                Spacer(Modifier.height(12.dp))
+                EngineText("Mesures de cette session (pas un benchmark) : $timing")
+            }
             Spacer(Modifier.height(20.dp))
             if (twoColumns) {
                 Row(

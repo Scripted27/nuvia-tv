@@ -1,9 +1,8 @@
 name: Static analysis and coverage (candidate)
 # Strict evidence: a missing report or failed task must fail the job.
 on:
+  workflow_call:
   workflow_dispatch:
-  pull_request:
-    branches: [integration/lum-016-tv-candidate]
 permissions:
   contents: read
 jobs:

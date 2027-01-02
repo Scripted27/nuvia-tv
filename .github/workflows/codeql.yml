@@ -6,16 +6,7 @@ name: CodeQL
 # code scanning stays off until it is enabled for this repository, so
 # this workflow needs no security-events write permission.
 on:
-  pull_request:
-    branches: [integration/lum-016-tv-candidate]
-    paths:
-      - '.github/workflows/codeql.yml'
-      - '.github/workflows/**'
-      - 'app/**'
-      - 'core/**'
-      - 'feature/**'
-      - 'platform/**'
-      - 'design/**'
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read

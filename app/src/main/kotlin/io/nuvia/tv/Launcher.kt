@@ -54,13 +54,14 @@ internal data class CatalogUi(
     val home: HomeUiState = HomeUiState.Loading,
     val apps: AppsUiState = AppsUiState.Loading,
     val stale: Boolean = false,
+    val lastLaunched: AppId? = null,
 )
 
-internal fun catalogUi(entries: List<LauncherCatalogEntry>): CatalogUi {
+internal fun catalogUi(entries: List<LauncherCatalogEntry>, lastLaunched: AppId? = null): CatalogUi {
     val snapshot = CatalogSnapshot.Ready(entries.map { it.app })
     val favorites = entries.filter { it.isFavourite }.map { it.app.stableKey() }.toSet()
     val tv = entries.filter { it.isTvApp }.map { it.app.stableKey() }.toSet()
-    return CatalogUi(resolveHomeState(snapshot, favorites, tv), resolveAppsState(snapshot, favorites, tvAppKeys = tv))
+    return CatalogUi(resolveHomeState(snapshot, favorites, tv), resolveAppsState(snapshot, favorites, tvAppKeys = tv), lastLaunched = lastLaunched)
 }
 
 /** One bounded cache per launcher; revisions replace stale package artwork. */
@@ -104,6 +105,7 @@ internal fun Launcher(
     page: Page, navigate: (Page) -> Unit, catalog: CatalogUi, discovery: TvDiscoveryResult,
     foreground: Boolean, revision: Int, launch: (LauncherApp) -> Unit,
     toggle: (LauncherApp) -> Unit, refresh: () -> Unit,
+    firstFrameMs: Long? = null, catalogueRefreshMs: Long? = null,
 ) {
     val context = LocalContext.current
     val iconCache = remember(context.applicationContext, revision) { LauncherIconCache(context.applicationContext) }
@@ -235,14 +237,17 @@ internal fun Launcher(
         } else when (page) {
             Page.HOME -> {
                 val favorite = (catalog.home as? HomeUiState.Ready)?.favorites?.firstOrNull()
-                val hero = remember(favorite, catalog.stale) {
+                val suggestion = LocalRecommendations.suggest(choices.recommendationsEnabled,
+                    (catalog.apps as? AppsUiState.Ready)?.apps.orEmpty(), catalog.lastLaunched, catalog.stale)
+                val featured = suggestion?.app ?: favorite
+                val hero = remember(featured, suggestion, catalog.stale) {
                     HeroContentState.Ready(listOf(HeroItem(
                         id = "local", artwork = HeroArtwork("local", "nuvia://home"),
-                        title = favorite?.label ?: "Bienvenue sur Nuvia",
-                        metadata = HeroMetadata(description = if (catalog.stale) "Catalogue mémorisé : actualisation indisponible." else if (favorite == null)
+                        title = featured?.label ?: "Bienvenue sur Nuvia",
+                        metadata = HeroMetadata(description = if (catalog.stale) "Catalogue mémorisé : actualisation indisponible." else if (suggestion != null) "Suggestion locale : dernière application ouverte." else if (favorite == null)
                             "Dans Applications, utilisez la touche Menu pour ajouter vos favoris."
                             else "Votre premier favori"),
-                        actions = listOf(HeroAction("open", if (favorite == null) "Explorer les applications" else "Ouvrir"))
+                        actions = listOf(HeroAction("open", if (featured == null) "Explorer les applications" else "Ouvrir"))
                     )))
                 }
                 HomeScreen(focusTokens = focus, state = catalog.home, heroState = hero, tokens = tokens,
@@ -256,7 +261,7 @@ internal fun Launcher(
                     },
                     onAppClick = { homeKey = it.stableKey(); launch(it) },
                     onOpenApps = { navigate(Page.APPS) }, onOpenSettings = { navigate(Page.SETTINGS) },
-                    onHeroAction = { _, _ -> if (favorite == null) navigate(Page.APPS) else launch(favorite) },
+                    onHeroAction = { _, _ -> if (featured == null) navigate(Page.APPS) else launch(featured) },
                     onRetry = refresh, capabilities = capabilities,
                     liveSection = { EngineButton(label = "Sources TV", onClick = { navigate(Page.LIVE) }) },
                     artworkContent = { _, modifier ->
@@ -266,7 +271,7 @@ internal fun Launcher(
                             ))))
                         }) {
                           Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
-                            favorite?.let { AppIcon(it, Modifier.fillMaxHeight().fillMaxWidth(.32f), revision, iconCache) }
+                            featured?.let { AppIcon(it, Modifier.fillMaxHeight().fillMaxWidth(.32f), revision, iconCache) }
                           }
                         }
                     },
@@ -281,6 +286,12 @@ internal fun Launcher(
                 appArtwork = { app, modifier -> AppIcon(app, modifier, revision, iconCache) })
             Page.SETTINGS -> LocalReportControls(choices.tier) { controls, export ->
                 SettingsScreen(focusTokens = focus, tokens = tokens, appearance = appearance,
+                recommendationsEnabled = choices.recommendationsEnabled,
+                onRecommendationsEnabledChange = { updateChoices(choices.copy(recommendationsEnabled = it)) },
+                localTimingLabel = listOfNotNull(
+                    firstFrameMs?.let { "Premier signal de frame : $it ms" },
+                    catalogueRefreshMs?.let { "Dernière actualisation réussie : $it ms" },
+                ).joinToString(" · ").ifBlank { null },
                 rememberedEntryId = settingsKey, onEntryFocused = { settingsKey = it },
                 diagnosticsState = controls.state,
                 diagnosticsConsentScopes = listOfNotNull(controls.report?.scope),

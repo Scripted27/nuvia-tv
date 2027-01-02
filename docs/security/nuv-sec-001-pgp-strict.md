@@ -122,3 +122,13 @@ Total : 35 clés, 130 artefacts. Les 4 premières clés couvrent
   restriction par groupe, test négatif, revue croisée).
 - 65 artefacts signés par une clé aujourd'hui expirée, tous signés
   avant expiration, 0 après, 0 clé révoquée (audit 2027-01-02).
+
+
+## Rapprochement des lots CVE et PGP (finalisation)
+
+La CI 53320335500 sur `535e4c1` a refusé quatre fichiers lors de la résolution du classpath. Les 4 fichiers ont été téléchargés directement depuis Maven Central, leurs SHA-256 recalculés (tous concordants) et leurs signatures inspectées avec GnuPG dans un trousseau public isolé.
+
+- `com.google.j2objc:j2objc-annotations:3.1` JAR et POM : deux GOODSIG/VALIDSIG, empreinte `C3259D20DAEC4ACE6D57CC83340B090F727518D8`, clé publique publiée et explicitement annoncée par [le projet éditeur](https://github.com/google/j2objc/blob/master/README.md#artifact-signatures). Expiration 2028-08-12. Confiance exclusivement sur cette coordonnée/version. Porte contrôlant cette portée.
+- `org.jdom:jdom2:2.0.6.1` JAR et POM : empreinte `78DF98EF7F95578FD545B9A159A7C2A1BD98C013`, signatures cryptographiquement valides du 2021-12-06, clé expirée le 2023-12-06 (EXPKEYSIG et VALIDSIG). La publication indépendante de cette empreinte par l'éditeur n'a pas été établie. Pas de promotion en clé de confiance générale. Selon l'option A, deux exceptions strictement localisées à ces artefacts/version/identifiant, avec leurs SHA-256 inchangés obligatoires. `tools/verify_legacy_jdom_signatures.py` exige de nouveau les octets officiels, le SHA-256 exact, le signataire historique exact et la date dans la période de validité, rejette les signatures mauvaises/révoquées. Déconnexion des serveurs de clés Gradle, `verify-signatures=true` conservé. Cette exception n'est pas une attestation de provenance éditeur.
+
+État XML : 810 SHA-256, 18 clés de confiance, 35 exceptions globales héritées de #47 + 2 exceptions exactes JDOM. Nouvelle qualification stricte et revue de provenance requises.

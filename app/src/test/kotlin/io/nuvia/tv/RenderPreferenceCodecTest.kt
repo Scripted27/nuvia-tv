@@ -18,6 +18,7 @@ class RenderPreferenceCodecTest {
             tabs = TabPresentationTokens(placement = TabBarPlacement.BOTTOM, widthDp = 500f),
             menu = MenuPresentationTokens(placement = MenuPlacement.FLOATING, widthDp = 360f),
             reduced = true,
+            recommendationsEnabled = true,
         )
         RenderChoiceCodec.encode(preferences, choices)
         assertEquals(choices, RenderChoiceCodec.decode(preferences))

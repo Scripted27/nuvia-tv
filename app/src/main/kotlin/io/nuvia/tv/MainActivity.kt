@@ -2,6 +2,7 @@ package io.nuvia.tv
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -23,17 +24,23 @@ class MainActivity : ComponentActivity() {
     private var inputs by mutableStateOf<TvDiscoveryResult>(TvDiscoveryResult.Unsupported)
     private var foreground by mutableStateOf(false)
     private var revision by mutableIntStateOf(0)
+    private var firstFrameMs by mutableStateOf<Long?>(null)
+    private var catalogueRefreshMs by mutableStateOf<Long?>(null)
     private var observers: Job? = null
     private val refreshGate = RefreshGate()
     private var refreshJob: Job? = null
     private val scope get() = lifecycleScope
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val activityStart = SystemClock.elapsedRealtime()
         super.onCreate(savedInstanceState)
         screen = restoredLauncherPage(savedInstanceState?.getString("nuvia.page"))
         setContent {
+            LaunchedEffect(Unit) {
+                withFrameNanos { firstFrameMs = (SystemClock.elapsedRealtime() - activityStart).coerceAtLeast(0) }
+            }
             Launcher(screen, { screen = it }, catalog, inputs, foreground, revision,
-                ::launchApp, ::toggleFavourite, ::refresh)
+                ::launchApp, ::toggleFavourite, ::refresh, firstFrameMs, catalogueRefreshMs)
         }
     }
 
@@ -86,6 +93,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refresh() {
+        val started = SystemClock.elapsedRealtime()
         val token = refreshGate.begin()
         refreshJob?.cancel()
         refreshJob = scope.launch {
@@ -97,7 +105,10 @@ class MainActivity : ComponentActivity() {
                 val result = app.catalog.discovered()
                 val fresh = CatalogueRefreshApplier(app.catalogCache, app.preferences)
                     .apply(refreshGate, token, result)
-                if (fresh != null) present(fresh, token)
+                if (fresh != null) {
+                    present(fresh, token)
+                    if (refreshGate.isCurrent(token)) catalogueRefreshMs = SystemClock.elapsedRealtime() - started
+                }
                 else if (result.isFailure && refreshGate.isCurrent(token)) unavailable()
             } catch (e: IOException) {
                 if (refreshGate.isCurrent(token)) unavailable()
@@ -107,7 +118,7 @@ class MainActivity : ComponentActivity() {
 
     private suspend fun present(entries: List<DiscoveredApp>, token: Long, stale: Boolean = false) {
         val prefs = app.preferences.preferences.first()
-        val ui = withContext(Dispatchers.Default) { catalogUi(entries.toCatalogEntries(prefs)) }
+        val ui = withContext(Dispatchers.Default) { catalogUi(entries.toCatalogEntries(prefs), prefs.lastLaunched) }
         if (refreshGate.isCurrent(token)) catalog = ui.copy(stale = stale)
     }
 

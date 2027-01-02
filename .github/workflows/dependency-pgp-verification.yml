@@ -3,12 +3,7 @@ name: Dependency PGP verification
 # verification passes with the committed keyring and key servers
 # disabled. No signing secret, no environment, read-only token.
 on:
-  pull_request:
-    branches: [integration/lum-016-tv-candidate]
-    paths:
-      - '.github/workflows/dependency-pgp-verification.yml'
-      - 'gradle/verification-metadata.xml'
-      - 'gradle/verification-keyring.keys'
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
@@ -47,9 +42,9 @@ jobs:
           grep -q '<key-servers enabled="false"/>' gradle/verification-metadata.xml
           grep -q '<keyring-format>armored</keyring-format>' gradle/verification-metadata.xml
           test "$(grep -c '<sha256 ' gradle/verification-metadata.xml)" = 810
-          test "$(grep -c '<trusted-key ' gradle/verification-metadata.xml)" = 17
-          test "$(grep -c '<ignored-key ' gradle/verification-metadata.xml)" = 35
-          echo "PGP config: 810 SHA-256, 17 trusted keys, 35 ignored keys, key servers disabled"
+          test "$(grep -c '<trusted-key ' gradle/verification-metadata.xml)" = 18
+          test "$(grep -c '<ignored-key ' gradle/verification-metadata.xml)" = 37
+          echo "PGP config: 810 SHA-256, 18 trusted keys, 35 global ignored keys + 2 exact historical JDOM exceptions, key servers disabled"
       - name: Diagnostic strict JVM core test (PGP, no Android)
         working-directory: nuvia-tv
         run: |

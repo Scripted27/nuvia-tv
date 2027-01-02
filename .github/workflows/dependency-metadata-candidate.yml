@@ -7,14 +7,7 @@ name: Dependency metadata candidate
 # artifact is not committed with the same hash (included Design
 # Design lot NUV-SEC-001 landed, pre-fix pins removed). No secrets, no signing, no publication.
 on:
-  pull_request:
-    branches: [integration/lum-016-tv-candidate]
-    paths:
-      - build.gradle.kts
-      - settings.gradle.kts
-      - gradle/libs.versions.toml
-      - gradle/verification-metadata.xml
-      - .github/workflows/dependency-metadata-candidate.yml
+  workflow_call:
 permissions:
   contents: read
 jobs:

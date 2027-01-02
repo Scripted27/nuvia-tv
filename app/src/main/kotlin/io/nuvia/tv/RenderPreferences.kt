@@ -12,6 +12,7 @@ internal data class RenderChoices(
     val material: EngineMaterialKind? = null,
     val transition: EngineTransitionKind = EngineTransitionTokens().kind,
     val reduced: Boolean = false,
+    val recommendationsEnabled: Boolean = false,
     val appearance: ThemeAppearanceTokens = ThemeAppearanceTokens(),
     val palette: ColorPaletteTokens = ColorPalettes.dark,
     val typography: TypographyCustomizationTokens = TypographyCustomizationTokens(),
@@ -43,6 +44,7 @@ internal object RenderChoiceCodec {
             material = material,
             transition = EngineTransitionKind.entries.find { it.name == prefs[transitionKey] } ?: d.transition,
             reduced = prefs[reducedKey] ?: d.reduced,
+            recommendationsEnabled = prefs[booleanPreferencesKey("recommendations.enabled")] ?: false,
             appearance = recover(oldAppearance) { ThemeAppearanceTokens(
                 blurRadiusDp = prefs[floatPreferencesKey("render.appearance.blurRadiusDp")] ?: oldAppearance.blurRadiusDp,
                 materialOpacity = prefs[floatPreferencesKey("render.appearance.materialOpacity")] ?: oldAppearance.materialOpacity,
@@ -111,6 +113,7 @@ internal object RenderChoiceCodec {
         prefs[tierKey] = value.tier.name
         prefs[transitionKey] = value.transition.name
         prefs[reducedKey] = value.reduced
+        prefs[booleanPreferencesKey("recommendations.enabled")] = value.recommendationsEnabled
         if (value.material == null) prefs.remove(materialKey) else prefs[materialKey] = value.material.name
         val themeId = activeThemePreset(value.palette, value.appearance)?.themeId
         if (themeId == null) prefs.remove(themeIdKey) else prefs[themeIdKey] = themeId
