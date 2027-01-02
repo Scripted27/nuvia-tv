@@ -1,6 +1,8 @@
 name: Core model
 on:
+  workflow_call:
   pull_request:
+    branches-ignore: [main]
   push:
     branches: [foundation/muses-bootstrap]
 permissions:

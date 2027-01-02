@@ -26,7 +26,20 @@ class SigningIsolationTests(unittest.TestCase):
         self.assertIn("sha256sum --strict -c SHA256SUMS", sign)
         self.assertIn('"$tools/apksigner" sign', sign)
         self.assertNotIn("./gradlew", sign)
-        self.assertNotIn("scripts/build-validation-apks.sh", sign)
+        self.assertNotIn("scripts/", sign)
+        self.assertNotIn("actions/checkout@", sign)
+        self.assertIn("nuvia-inline-upgrade-probe.py", sign)
+        self.assertIn('gpg --homedir "$ring" --batch --import', sign)
+
+    def test_ephemeral_upgrade_has_no_durable_credentials(self):
+        workflow = (ROOT / ".github/workflows/dependency-verification.yml").read_text()
+        self.assertNotIn("secrets.", workflow)
+        self.assertNotIn("environment: nuvia-validation", workflow)
+        self.assertIn("keytool -genkeypair", workflow)
+        self.assertIn("scripts/test-validation-upgrade.sh", workflow)
+        self.assertIn("ephemeral-upgrade-evidence", workflow)
+        self.assertIn("rm -rf nuvia-tv/validation-ephemeral", workflow)
+        self.assertNotIn("path: nuvia-tv/validation-ephemeral", workflow)
 
     def test_unsigned_build_rejects_signing_environment(self):
         for name in ("NUVIA_KEYSTORE_BASE64", "NUVIA_KEYSTORE_PATH", "NUVIA_KEYSTORE_PASSWORD",

@@ -1,10 +1,8 @@
 name: Validation script regressions
 on:
+  workflow_call:
   pull_request:
-    paths:
-      - 'scripts/**'
-      - '.github/workflows/validation-script-tests.yml'
-      - '.github/workflows/durable-validation-signing.yml'
+    branches-ignore: [main]
 permissions:
   contents: read
 jobs:
