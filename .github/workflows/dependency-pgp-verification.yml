@@ -49,7 +49,19 @@ jobs:
           test "$(grep -c '<trusted-key ' gradle/verification-metadata.xml)" = 17
           test "$(grep -c '<ignored-key ' gradle/verification-metadata.xml)" = 35
           echo "PGP config: 793 SHA-256, 17 trusted keys, 35 ignored keys, key servers disabled"
+      - name: Diagnostic strict JVM core test (PGP, no Android)
+        working-directory: nuvia-tv
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --dependency-verification strict :core:model:test 2>&1 | tee "$RUNNER_TEMP/pgp-core.log"
+      - name: Diagnostic lenient assemble release (build sanity)
+        if: always()
+        working-directory: nuvia-tv
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon -PandroidBuild=true --dependency-verification lenient :app:assembleRelease 2>&1 | tee "$RUNNER_TEMP/pgp-lenient.log"
       - name: Assemble release with strict checksum and PGP verification (no signing secrets)
+        if: always()
         working-directory: nuvia-tv
         run: |
           set -o pipefail
@@ -64,6 +76,6 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: pgp-verification-log
-          path: ${{ runner.temp }}/pgp-build.log
+          path: ${{ runner.temp }}/pgp-*.log
           if-no-files-found: warn
           retention-days: 14
