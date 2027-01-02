@@ -9,6 +9,14 @@ import io.nuvia.tv.platform.tvinput.*
 import kotlin.test.*
 
 class LauncherTest {
+    @Test fun onlyRestorablePagesReturnAfterRecreation() {
+        assertEquals(Page.APPS, restoredLauncherPage("APPS"))
+        assertEquals(Page.SETTINGS, restoredLauncherPage("SETTINGS"))
+        for (invalid in listOf(null, "LIVE", "HOME", "unknown")) {
+            assertEquals(Page.HOME, restoredLauncherPage(invalid))
+        }
+    }
+
     @Test fun emptyIsDistinctFromLoading() {
         assertEquals(HomeUiState.Loading, CatalogUi().home)
         assertEquals(AppsUiState.Empty, catalogUi(emptyList()).apps)

@@ -87,6 +87,7 @@ fun AppsScreen(
     renderProfile: EngineRenderProfileTokens? = null,
     renderCapabilities: RenderCapabilities? = null,
     modifier: Modifier = Modifier,
+    onAppFocused: (String) -> Unit = {},
 ) {
     val initialFocusTarget = appsInitialFocusTarget(
         state,
@@ -189,6 +190,7 @@ fun AppsScreen(
                     haloWidthDp = haloWidthDp,
                     rememberedKey = rememberedKey,
                     rememberedIndex = rememberedIndex,
+                    onAppFocused = onAppFocused,
                     onAppClick = onAppClick,
                     onToggleFavorite = onToggleFavorite,
                     appArtwork = appArtwork,
@@ -230,6 +232,7 @@ private fun AppsGrid(
     haloWidthDp: Float = 6f,
     rememberedKey: String?,
     rememberedIndex: Int,
+    onAppFocused: (String) -> Unit,
     onAppClick: (LauncherApp) -> Unit,
     onToggleFavorite: (LauncherApp) -> Unit,
     appArtwork: @Composable (LauncherApp, Modifier) -> Unit,
@@ -283,7 +286,10 @@ private fun AppsGrid(
                 ),
                 modifier = Modifier
                     .onFocusChanged { focusState ->
-                        if (focusState.isFocused) initialFocusDone = true
+                        if (focusState.isFocused) {
+                            initialFocusDone = true
+                            onAppFocused(key)
+                        }
                     }
                     .onPreviewKeyEvent { event ->
                         // Touche Menu : bascule favori sans quitter la

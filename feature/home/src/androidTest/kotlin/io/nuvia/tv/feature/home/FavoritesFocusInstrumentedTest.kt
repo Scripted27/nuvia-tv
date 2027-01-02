@@ -34,6 +34,8 @@ class FavoritesFocusInstrumentedTest {
     private fun app(name: String) =
         LauncherApp(AppId("test.$name", ".Main"), name)
 
+    private var focusedFavorite: String? = null
+
     private fun setHome(initial: List<LauncherApp>): (List<LauncherApp>) -> Unit {
         var favorites by mutableStateOf(initial)
         composeRule.setContent {
@@ -44,6 +46,7 @@ class FavoritesFocusInstrumentedTest {
                         appCount = favorites.size,
                     ),
                     heroState = HeroContentState.Empty,
+                    onFavoriteFocused = { focusedFavorite = it },
                     onAppClick = {},
                     onOpenApps = {},
                     onOpenSettings = {},
@@ -72,6 +75,7 @@ class FavoritesFocusInstrumentedTest {
         composeRule.onNodeWithText("Alpha").assertIsFocused()
         composeRule.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
         composeRule.onNodeWithText("Beta").assertIsFocused()
+        composeRule.runOnIdle { check(focusedFavorite == app("Beta").stableKey()) }
         composeRule.runOnIdle { update(listOf(app("Alpha"), app("Gamma"))) }
         composeRule.onNodeWithText("Gamma").assertIsFocused()
     }
