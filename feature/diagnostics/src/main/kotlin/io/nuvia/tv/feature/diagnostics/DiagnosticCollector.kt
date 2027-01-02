@@ -62,18 +62,18 @@ data class PerfSample(val label: String, val durationMs: Long, val atMs: Long)
 class PerfRecorder(private val capacity: Int = 200) {
     init { require(capacity > 0) { "capacité invalide" } }
     private val samples = ArrayDeque<PerfSample>()
-    var dropped: Long = 0; private set
-    fun record(label: String, durationMs: Long, atMs: Long) {
+    @Volatile var dropped: Long = 0; private set
+    @Synchronized fun record(label: String, durationMs: Long, atMs: Long) {
         if (samples.size >= capacity) { samples.removeFirst(); dropped++ }
         samples.addLast(PerfSample(label, durationMs, atMs))
     }
-    fun summary(): Map<String, Long> {
+    @Synchronized fun summary(): Map<String, Long> {
         if (samples.isEmpty()) return emptyMap()
         val d = samples.map { it.durationMs }.sorted()
         return mapOf("count" to d.size.toLong(), "p50" to d[d.size / 2],
             "p95" to d[(d.size * 95 / 100).coerceAtMost(d.size - 1)], "max" to d.last())
     }
-    fun all(): List<PerfSample> = samples.toList()
+    @Synchronized fun all(): List<PerfSample> = samples.toList()
 }
 
 enum class LogcatAccess { OWN_PROCESS, FULL_WITH_PERMISSION, UNAVAILABLE }
