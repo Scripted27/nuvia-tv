@@ -51,6 +51,8 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+          # Native nonzero exits are expected for the sentinel and tampered wrapper.
+          $PSNativeCommandUseErrorActionPreference = $false
           $jar = "gradle/wrapper/gradle-wrapper.jar"
           $original = [IO.File]::ReadAllBytes((Resolve-Path $jar))
           try {
@@ -59,9 +61,11 @@ jobs:
             Copy-Item "$env:SystemRoot/System32/whoami.exe" "$fake/bin/java.exe"
             $env:JAVA_HOME = $fake
             $positive = & .\gradlew.bat 2>&1
+            $positiveExit = $LASTEXITCODE
             # whoami rejects Java arguments; compare its output with the direct invocation.
             $direct = & "$fake/bin/java.exe" -classpath (Join-Path $PWD $jar) org.gradle.wrapper.GradleWrapperMain 2>&1
-            if (-not $positive -or ($positive -join "`n") -ne ($direct -join "`n")) { throw "Positive sentinel failed" }
+            $directExit = $LASTEXITCODE
+            if ($positiveExit -ne $directExit -or -not $positive -or ($positive -join "`n") -ne ($direct -join "`n")) { throw "Positive sentinel failed" }
             [IO.File]::AppendAllText((Resolve-Path $jar), "tampered")
             $negative = & .\gradlew.bat 2>&1
             if ($LASTEXITCODE -ne 1 -or $negative) { throw "Tampered JAR accepted or Java invoked" }
