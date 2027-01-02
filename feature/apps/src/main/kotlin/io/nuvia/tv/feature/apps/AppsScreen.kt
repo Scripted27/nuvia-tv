@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,6 +46,7 @@ import io.nuvia.design.ui.EngineUnavailableState
 import io.nuvia.design.ui.rememberEngineRenderCapabilities
 import io.nuvia.tv.model.CatalogFailure
 import io.nuvia.tv.model.LauncherApp
+import io.nuvia.tv.model.LocalAppSearch
 
 /**
  * Grille des applications installées (NUV-AMA-001), adaptée aux
@@ -89,6 +91,12 @@ fun AppsScreen(
     modifier: Modifier = Modifier,
     onAppFocused: (String) -> Unit = {},
 ) {
+    var query by remember { mutableStateOf("") }
+    val filteredApps = remember(state, query) {
+        if (state is AppsUiState.Ready && query.isNotBlank())
+            LocalAppSearch.find(state.apps, query, state.apps.size)
+        else (state as? AppsUiState.Ready)?.apps.orEmpty()
+    }
     val initialFocusTarget = appsInitialFocusTarget(
         state,
         requestInitialFocus,
@@ -180,8 +188,20 @@ fun AppsScreen(
                     )
                     onBack?.let { BackButton(effectiveFocusTokens, initialFocusTarget, it) }
                 }
-                is AppsUiState.Ready -> AppsGrid(
-                    state = state,
+                is AppsUiState.Ready -> {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        label = { EngineText(text = "Rechercher une application") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    if (filteredApps.isEmpty()) {
+                        EngineEmptyState(title = "Aucun résultat")
+                        EngineButton(label = "Effacer la recherche", onClick = { query = "" })
+                    } else AppsGrid(
+                    state = state.copy(apps = filteredApps),
                     columns = columns,
                     cellWidth = cellWidth,
                     requestInitialFocus = initialFocusTarget ==
@@ -195,6 +215,7 @@ fun AppsScreen(
                     onToggleFavorite = onToggleFavorite,
                     appArtwork = appArtwork,
                 )
+                }
             }
         }
     }
