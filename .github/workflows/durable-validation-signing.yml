@@ -1,0 +1,43 @@
+name: Durable validation signing
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sign:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: nuvia-validation
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: nuvia-tv
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Scripted27/nuvia-design
+          ref: 1959598d8b672a09da9836e9af07f983fc9087a8
+          path: nuvia-design
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+      - run: sdkmanager "platforms;android-37.1" "build-tools;36.0.0"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          gradle-version: '9.9.4'
+          cache-disabled: true
+      - name: Verify engine and dependency metadata
+        run: |
+          test "$(git -C nuvia-design rev-parse HEAD)" = 1959598d8b672a09da9836e9af07f983fc9087a8
+          test -s nuvia-tv/gradle/verification-metadata.xml
+      - name: Build and verify signed validation APKs
+        working-directory: nuvia-tv
+        env:
+          NUVIA_KEYSTORE_BASE64: ${{ secrets.NUVIA_KEYSTORE_BASE64 }}
+          NUVIA_KEYSTORE_PASSWORD: ${{ secrets.NUVIA_KEYSTORE_PASSWORD }}
+          NUVIA_KEY_ALIAS: ${{ secrets.NUVIA_KEY_ALIAS }}
+          NUVIA_EXPECTED_CERT_SHA256: ${{ vars.NUVIA_EXPECTED_CERT_SHA256 }}
+        run: bash scripts/build-validation-apks.sh
