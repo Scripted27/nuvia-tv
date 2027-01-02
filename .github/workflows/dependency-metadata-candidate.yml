@@ -54,14 +54,22 @@ jobs:
             --expected-count "$count"
       - name: Strict build and tests with committed metadata
         working-directory: nuvia-tv
-        run: >-
-          ./gradlew --no-daemon --dependency-verification strict -PandroidBuild=true --stacktrace --continue
-          :core:model:test :feature:updates:test :feature:diagnostics:test :feature:provisioning:test
-          :platform:android:testDebugUnitTest :feature:home:testDebugUnitTest :feature:apps:testDebugUnitTest
-          :feature:settings:testDebugUnitTest :feature:live:testDebugUnitTest :app:testDebugUnitTest
-          :app:assembleDebug :app:assembleRelease
-          :app:assembleDebugAndroidTest :platform:android:assembleDebugAndroidTest
-          :feature:home:assembleDebugAndroidTest :feature:settings:assembleDebugAndroidTest
+        run: |
+          set -uo pipefail
+          ./gradlew --no-daemon --dependency-verification strict -PandroidBuild=true --stacktrace --continue \
+            :core:model:test :feature:updates:test :feature:diagnostics:test :feature:provisioning:test \
+            :platform:android:testDebugUnitTest :feature:home:testDebugUnitTest :feature:apps:testDebugUnitTest \
+            :feature:settings:testDebugUnitTest :feature:live:testDebugUnitTest :app:testDebugUnitTest \
+            :app:assembleDebug :app:assembleRelease \
+            :app:assembleDebugAndroidTest :platform:android:assembleDebugAndroidTest \
+            :feature:home:assembleDebugAndroidTest :feature:settings:assembleDebugAndroidTest \
+            2>&1 | tee "$RUNNER_TEMP/strict-build.log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            tail -n 60 "$RUNNER_TEMP/strict-build.log" | sed 's/%/%25/g; s/\r/%0D/g' | awk '{printf "%s%%0A", $0}' > "$RUNNER_TEMP/strict-tail.txt"
+            echo "::error title=Strict build failure tail::$(cat "$RUNNER_TEMP/strict-tail.txt")"
+            exit "$status"
+          fi
       - name: Regenerate metadata from scratch and fail on any diff
         working-directory: nuvia-tv
         run: |
