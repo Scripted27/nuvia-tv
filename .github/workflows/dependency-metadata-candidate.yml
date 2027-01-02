@@ -16,6 +16,7 @@ on:
       - .github/workflows/dependency-metadata-candidate.yml
 permissions:
   contents: read
+  pull-requests: write # temporary diagnostic, removed before final head
 jobs:
   metadata-candidate:
     name: Strict build and metadata regeneration diff (candidate)
@@ -54,6 +55,9 @@ jobs:
             --expected-count "$count"
       - name: Strict build and tests with committed metadata
         working-directory: nuvia-tv
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -uo pipefail
           ./gradlew --no-daemon --dependency-verification strict -PandroidBuild=true --stacktrace --continue \
@@ -68,6 +72,16 @@ jobs:
           if [ "$status" -ne 0 ]; then
             tail -n 60 "$RUNNER_TEMP/strict-build.log" | sed 's/%/%25/g; s/\r/%0D/g' | awk '{printf "%s%%0A", $0}' > "$RUNNER_TEMP/strict-tail.txt"
             echo "::error title=Strict build failure tail::$(cat "$RUNNER_TEMP/strict-tail.txt")"
+            python3 - <<'PYEOF'
+          import json, os, urllib.request
+          tail = open(os.environ["RUNNER_TEMP"] + "/strict-build.log").read().splitlines()[-80:]
+          body = "Diagnostic strict-build tail (temporary):\n\n```\n" + "\n".join(tail) + "\n```"
+          req = urllib.request.Request(
+              "https://api.github.com/repos/" + os.environ["GITHUB_REPOSITORY"] + "/issues/" + os.environ["PR_NUMBER"] + "/comments",
+              data=json.dumps({"body": body}).encode(),
+              headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"], "Accept": "application/vnd.github+json"})
+          urllib.request.urlopen(req, timeout=30).read()
+          PYEOF
             exit "$status"
           fi
       - name: Regenerate metadata from scratch and fail on any diff
