@@ -143,13 +143,35 @@ fun homeInitialFocusTarget(
 }
 
 /**
- * MUSE-DEV-001 : clé de garde unique pour Retour et Échap. Les deux
- * touches déclenchent la même action ; les garder séparément
- * permettait un double déclenchement si les deux étaient maintenues.
- * Constante dupliquée par module feature faute de module partagé
- * (MUSE-DEV-010, décision architecte : settings.gradle.kts).
+ * MUSE-DEV-001 qualification : garde Retour/Échap comptant les
+ * touches physiques maintenues. Une clé unique ne suffit pas :
+ * relâcher Retour pendant qu'Échap reste maintenue réarmait la
+ * garde et la répétition d'Échap redéclenchait l'action. Ici,
+ * l'action ne part qu'au premier appui de l'ensemble {Retour,
+ * Échap} et la garde ne se réarme qu'après relâchement de toutes
+ * les touches, ou [reset] après perte du focus (KeyUp perdu).
+ * Dupliquée par module feature faute de module partagé
+ * (MUSE-DEV-010, ADR-001 non arbitré).
  */
-const val BACK_GUARD_KEY: String = "back"
+class BackKeyGuard {
+    private val held = mutableSetOf<String>()
+
+    /** Vrai seulement pour le premier appui de l'ensemble. */
+    fun onKeyDown(key: String): Boolean {
+        val first = held.isEmpty()
+        held.add(key)
+        return first
+    }
+
+    fun onKeyUp(key: String) {
+        held.remove(key)
+    }
+
+    /** Réarmement après perte du focus / KeyUp perdu. */
+    fun reset() {
+        held.clear()
+    }
+}
 
 /**
  * Anti-répétition télécommande : un appui maintenu (Back/Menu) ne

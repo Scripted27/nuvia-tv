@@ -336,14 +336,26 @@ class HomeAma004Test {
         assertTrue(guard.onKeyDown("back"))
     }
 
-    @Test fun backAndEscapeShareOneGuardKey() {
-        // MUSE-DEV-001 : Retour et Échap mappent sur BACK_GUARD_KEY,
-        // donc les maintenir ensemble ne déclenche qu'une fois.
-        val guard = RemoteKeyRepeatGuard()
-        assertTrue(guard.onKeyDown(BACK_GUARD_KEY))
-        assertFalse(guard.onKeyDown(BACK_GUARD_KEY))
-        guard.onKeyUp(BACK_GUARD_KEY)
-        assertTrue(guard.onKeyDown(BACK_GUARD_KEY))
+    @Test fun backAndEscapeHeldTogetherTriggerOnce() {
+        // Qualification MUSE-DEV-001 : Retour + Échap maintenus
+        // ensemble, relâcher l'une pendant que l'autre reste
+        // maintenue ne doit pas réarmer la garde.
+        val guard = BackKeyGuard()
+        assertTrue(guard.onKeyDown("Back"))
+        assertFalse(guard.onKeyDown("Escape"))
+        assertFalse(guard.onKeyDown("Back")) // répétition
+        guard.onKeyUp("Back")
+        assertFalse(guard.onKeyDown("Escape")) // toujours maintenue
+        guard.onKeyUp("Escape")
+        assertTrue(guard.onKeyDown("Escape"))
+    }
+
+    @Test fun backGuardRearmsAfterFocusLossReset() {
+        val guard = BackKeyGuard()
+        assertTrue(guard.onKeyDown("Back"))
+        // Perte du focus sans KeyUp : l'écran appelle reset().
+        guard.reset()
+        assertTrue(guard.onKeyDown("Back"))
     }
 
     @Test fun heroCappedOnLowViewport() {

@@ -92,3 +92,18 @@ data class OnboardingState(
             OnboardingOutcome.Skipped(currentStep)
         }
 }
+
+/**
+ * Reprise après interruption (ADR-003 proposé, non arbitré) :
+ * reconstruit l'état depuis l'index d'étape sauvegardé par
+ * l'écran (`rememberSaveable`) ou, plus tard, par le contrat
+ * plateforme `initialSetupCompleted` proposé par Noisette —
+ * aucune écriture plateforme ici. Index hors bornes borné,
+ * jamais d'étape inventée ; si `showLive` a disparu entre
+ * temps, l'index est reborné sur les étapes restantes.
+ */
+fun onboardingStateFromSaved(showLive: Boolean, savedStepIndex: Int): OnboardingState =
+    OnboardingState(
+        showLive = showLive,
+        stepIndex = savedStepIndex.coerceIn(0, onboardingSteps(showLive).lastIndex),
+    )

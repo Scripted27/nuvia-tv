@@ -21,12 +21,21 @@ import io.nuvia.design.core.ThemeAppearanceTokens
  * durable reste le contrat hôte documenté en NUV-AMA-008, à arbitrer
  * par l'architecte/Lumo, pas inventé dans la feature.
  */
-enum class ThemePreset(val label: String) {
-    SOMBRE("Sombre"),
-    CLAIR("Clair"),
-    CONTRASTE_ELEVE("Contraste élevé"),
-    VERRE("Verre"),
+enum class ThemePreset(val label: String, val themeId: String) {
+    SOMBRE("Sombre", "sombre"),
+    CLAIR("Clair", "clair"),
+    CONTRASTE_ELEVE("Contraste élevé", "contraste-eleve"),
+    VERRE("Verre", "verre"),
 }
+
+/**
+ * Résolution du `themeId` opaque persisté côté plateforme
+ * (contrat Noisette `LauncherPreferencesRepository`, interface
+ * consommatrice seulement) : identifiant inconnu ou absent =
+ * `null`, jamais un préréglage forcé.
+ */
+fun themePresetFromId(themeId: String?): ThemePreset? =
+    ThemePreset.entries.firstOrNull { it.themeId == themeId }
 
 /** Application complète d'un préréglage : palette + apparence. */
 data class ThemePresetSelection(
@@ -80,11 +89,14 @@ fun themePresetSelection(preset: ThemePreset): ThemePresetSelection =
             ),
             materialKind = EngineMaterialKind.SOLID,
         )
+        // Opacité 0,80 (qualification contraste) : à 0,72, le
+        // texte secondaire sur fond clair composite tombait à
+        // 3,61:1 (< AA 4,5:1) ; à 0,80 il remonte à 4,79:1.
         ThemePreset.VERRE -> ThemePresetSelection(
             palette = ColorPalettes.dark,
             appearance = ThemeAppearanceTokens(
                 blurRadiusDp = 24f,
-                materialOpacity = 0.72f,
+                materialOpacity = 0.80f,
                 lightDarkBalance = 0.5f,
                 brightness = 0f,
                 contrast = 1.1f,

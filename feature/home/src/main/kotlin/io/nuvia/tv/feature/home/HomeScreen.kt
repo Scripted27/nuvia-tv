@@ -136,7 +136,7 @@ fun HomeScreen(
     val headerOnEntry = remember(state is HomeUiState.Ready, requestInitialFocus) {
         initialFocusTarget == HomeInitialFocusTarget.HEADER
     }
-    val backGuard = remember { RemoteKeyRepeatGuard() }
+    val backGuard = remember { BackKeyGuard() }
     // Cibles explicites de la remontée D-pad depuis les favoris.
     val applicationsFocusRequester = remember { FocusRequester() }
     val settingsFocusRequester = remember { FocusRequester() }
@@ -189,8 +189,10 @@ fun HomeScreen(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            // KeyUp perdu (lancement d'app) : réarmer au retour du focus.
-            .onFocusChanged { if (it.hasFocus) backGuard.reset() }
+            // Réarmement après perte du focus : un KeyUp perdu
+            // (lancement d'app, changement de fenêtre) ne doit
+            // pas laisser Retour mort (qualification MUSE-DEV-001).
+            .onFocusChanged { if (!it.hasFocus) backGuard.reset() }
             .onPreviewKeyEvent { event ->
                 if (event.key == Key.Back || event.key == Key.Escape) {
                     when (event.type) {
@@ -201,14 +203,14 @@ fun HomeScreen(
                             if (back == null) {
                                 false
                             } else {
-                                if (backGuard.onKeyDown(BACK_GUARD_KEY)) {
+                                if (backGuard.onKeyDown(event.key.toString())) {
                                     back()
                                 }
                                 true
                             }
                         }
                         KeyEventType.KeyUp -> {
-                            backGuard.onKeyUp(BACK_GUARD_KEY)
+                            backGuard.onKeyUp(event.key.toString())
                             // Sans action Retour réelle, ne pas
                             // consommer la touche (MUSE-DEV-001).
                             onBack != null

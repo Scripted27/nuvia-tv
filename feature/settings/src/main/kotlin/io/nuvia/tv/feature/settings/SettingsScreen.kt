@@ -182,7 +182,7 @@ fun SettingsScreen(
     onBack: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val backGuard = remember { RemoteKeyRepeatGuard() }
+    val backGuard = remember { BackKeyGuard() }
     // Profil brut (hôte ou thème) résolu avant tout usage : un
     // REDUCED non résolu garderait verre et flou.
     val measuredCaps = rememberEngineRenderCapabilities()
@@ -269,18 +269,21 @@ fun SettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .onFocusChanged { if (it.hasFocus) backGuard.reset() }
+            // Réarmement après perte du focus : un KeyUp perdu
+            // (lancement d'app, changement de fenêtre) ne doit
+            // pas laisser Retour mort (qualification MUSE-DEV-001).
+            .onFocusChanged { if (!it.hasFocus) backGuard.reset() }
             .onPreviewKeyEvent { event ->
                 if (event.key == Key.Back || event.key == Key.Escape) {
                     when (event.type) {
                         KeyEventType.KeyDown -> {
-                            if (backGuard.onKeyDown(BACK_GUARD_KEY)) {
+                            if (backGuard.onKeyDown(event.key.toString())) {
                                 onBack()
                             }
                             true
                         }
                         KeyEventType.KeyUp -> {
-                            backGuard.onKeyUp(BACK_GUARD_KEY)
+                            backGuard.onKeyUp(event.key.toString())
                             true
                         }
                         else -> false
