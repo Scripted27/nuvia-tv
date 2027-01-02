@@ -4,3 +4,16 @@
 local.properties
 .idea/
 *.iml
+
+# Local signing material and secrets
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.key
+*.pem
+keystore.properties
+signing.properties
+.env
+.env.*
+!.env.example
