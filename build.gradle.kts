@@ -18,6 +18,9 @@ buildscript {
                 "org.apache.commons:commons-lang3:3.18.0",
                 "org.apache.httpcomponents:httpclient:4.5.14",
                 "org.apache.httpcomponents:httpmime:4.5.14",
+                // Prevent checker-qual downgrade to 2.5.8 once
+                // error_prone_annotations 2.50.0 no longer pulls 3.43.0.
+                "org.checkerframework:checker-qual:3.43.0",
             )
         }
     }
@@ -45,6 +48,9 @@ allprojects {
                 "org.apache.commons:commons-lang3:3.18.0",
                 "org.apache.httpcomponents:httpclient:4.5.14",
                 "org.apache.httpcomponents:httpmime:4.5.14",
+                // Prevent checker-qual downgrade to 2.5.8 once
+                // error_prone_annotations 2.50.0 no longer pulls 3.43.0.
+                "org.checkerframework:checker-qual:3.43.0",
             )
         }
     }
