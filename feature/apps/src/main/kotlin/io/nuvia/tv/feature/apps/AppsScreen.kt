@@ -70,7 +70,13 @@ fun AppsScreen(
     onAppClick: (LauncherApp) -> Unit,
     onToggleFavorite: (LauncherApp) -> Unit = {},
     onRetry: (() -> Unit)? = null,
-    onBack: () -> Unit = {},
+    /**
+     * Action Retour réelle fournie par l'hôte ; `null` = aucun
+     * bouton Retour composé dans les états non prêts et touche
+     * Retour non consommée (NUV-AMA-008 : jamais de bouton
+     * focalisé sans action).
+     */
+    onBack: (() -> Unit)? = null,
     /** Arbitrage hôte : un seul demandeur de focus initial. */
     requestInitialFocus: Boolean = true,
     appArtwork: @Composable (LauncherApp, Modifier) -> Unit = { _, _ -> },
@@ -82,7 +88,11 @@ fun AppsScreen(
     renderCapabilities: RenderCapabilities? = null,
     modifier: Modifier = Modifier,
 ) {
-    val initialFocusTarget = appsInitialFocusTarget(state, requestInitialFocus)
+    val initialFocusTarget = appsInitialFocusTarget(
+        state,
+        requestInitialFocus,
+        hasStateAction = onBack != null,
+    )
     val measuredCaps = rememberEngineRenderCapabilities()
     val renderCaps = renderCapabilities ?: measuredCaps
     val effectiveFocusTokens = appsPremiumFocusTokens(
@@ -101,10 +111,15 @@ fun AppsScreen(
                 if (event.key == Key.Back || event.key == Key.Escape) {
                     when (event.type) {
                         KeyEventType.KeyDown -> {
-                            if (backGuard.onKeyDown(event.key.toString())) {
-                                onBack()
+                            val back = onBack
+                            if (back == null) {
+                                false
+                            } else {
+                                if (backGuard.onKeyDown(event.key.toString())) {
+                                    back()
+                                }
+                                true
                             }
-                            true
                         }
                         KeyEventType.KeyUp -> {
                             backGuard.onKeyUp(event.key.toString())
@@ -140,11 +155,11 @@ fun AppsScreen(
                     EngineLoadingState(
                         title = "Chargement des applications…",
                     )
-                    BackButton(effectiveFocusTokens, initialFocusTarget, onBack)
+                    onBack?.let { BackButton(effectiveFocusTokens, initialFocusTarget, it) }
                 }
                 AppsUiState.Empty -> {
                     EngineEmptyState(title = "Aucune application installée à afficher.")
-                    BackButton(effectiveFocusTokens, initialFocusTarget, onBack)
+                    onBack?.let { BackButton(effectiveFocusTokens, initialFocusTarget, it) }
                 }
                 is AppsUiState.Unavailable -> {
                     EngineUnavailableState(
@@ -154,7 +169,7 @@ fun AppsScreen(
                                 "Catalogue indisponible sur cet appareil."
                         },
                     )
-                    BackButton(effectiveFocusTokens, initialFocusTarget, onBack)
+                    onBack?.let { BackButton(effectiveFocusTokens, initialFocusTarget, it) }
                 }
                 is AppsUiState.Error -> {
                     EngineErrorState(
@@ -162,7 +177,7 @@ fun AppsScreen(
                         message = state.message,
                         onRetry = onRetry,
                     )
-                    BackButton(effectiveFocusTokens, initialFocusTarget, onBack)
+                    onBack?.let { BackButton(effectiveFocusTokens, initialFocusTarget, it) }
                 }
                 is AppsUiState.Ready -> AppsGrid(
                     state = state,
