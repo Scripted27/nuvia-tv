@@ -1,0 +1,127 @@
+name: Dependency metadata candidate
+# NUV-SEC-001 candidate gate: on pull requests targeting the integrated
+# candidate branch, (1) independently re-verify every pinned fingerprint
+# against the official repositories, (2) build and test with strict
+# dependency verification, then (3) regenerate the verification metadata
+# from scratch with the same task set and fail if any regenerated
+# artifact is not committed with the same hash (included Design
+# Design lot NUV-SEC-001 landed, pre-fix pins removed). No secrets, no signing, no publication.
+on:
+  pull_request:
+    branches: [integration/lum-016-tv-candidate]
+    paths:
+      - build.gradle.kts
+      - settings.gradle.kts
+      - gradle/libs.versions.toml
+      - gradle/verification-metadata.xml
+      - .github/workflows/dependency-metadata-candidate.yml
+permissions:
+  contents: read
+jobs:
+  metadata-candidate:
+    name: Strict build and metadata regeneration subset gate (candidate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: nuvia-tv
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: Scripted27/nuvia-design
+          ref: 100176b583a5625b85a4cba17d622e72c9700c82
+          path: nuvia-design
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - run: sdkmanager "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0"
+      - name: Verify engine pin and committed metadata
+        run: |
+          test "$(git -C nuvia-design rev-parse HEAD)" = 100176b583a5625b85a4cba17d622e72c9700c82
+          test -s nuvia-tv/gradle/verification-metadata.xml
+          git -C nuvia-tv ls-files --error-unmatch gradle/verification-metadata.xml
+      - name: Independently verify pinned fingerprints against official repositories
+        working-directory: nuvia-tv
+        run: |
+          count="$(grep -c '<sha256' gradle/verification-metadata.xml)"
+          echo "pinned fingerprints: $count"
+          python3 scripts/verify-dependency-fingerprints.py \
+            --metadata gradle/verification-metadata.xml \
+            --report dependency-qualification-report.json \
+            --expected-count "$count"
+      - name: Strict build and tests with committed metadata
+        working-directory: nuvia-tv
+        run: |
+          set -uo pipefail
+          ./gradlew --no-daemon --dependency-verification strict -PandroidBuild=true --stacktrace --continue \
+            :core:model:test :feature:updates:test :feature:diagnostics:test :feature:provisioning:test \
+            :platform:android:testDebugUnitTest :feature:home:testDebugUnitTest :feature:apps:testDebugUnitTest \
+            :feature:settings:testDebugUnitTest :feature:live:testDebugUnitTest :app:testDebugUnitTest \
+            :app:assembleDebug :app:assembleRelease \
+            :app:assembleDebugAndroidTest :platform:android:assembleDebugAndroidTest \
+            :feature:home:assembleDebugAndroidTest :feature:settings:assembleDebugAndroidTest \
+            2>&1 | tee "$RUNNER_TEMP/strict-build.log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            tail -n 60 "$RUNNER_TEMP/strict-build.log" | sed 's/%/%25/g; s/\r/%0D/g' | awk '{printf "%s%%0A", $0}' > "$RUNNER_TEMP/strict-tail.txt"
+            echo "::error title=Strict build failure tail::$(cat "$RUNNER_TEMP/strict-tail.txt")"
+            exit "$status"
+          fi
+      - name: Regenerate metadata from scratch and fail on uncommitted artifacts
+        working-directory: nuvia-tv
+        run: |
+          set -uo pipefail
+          mv gradle/verification-metadata.xml "$RUNNER_TEMP/committed-verification-metadata.xml"
+          ./gradlew --no-daemon -PandroidBuild=true clean
+          ./gradlew --no-daemon --write-verification-metadata sha256 -PandroidBuild=true --stacktrace --continue \
+            :core:model:test :feature:updates:test :feature:diagnostics:test :feature:provisioning:test \
+            :platform:android:testDebugUnitTest :feature:home:testDebugUnitTest :feature:apps:testDebugUnitTest \
+            :feature:settings:testDebugUnitTest :feature:live:testDebugUnitTest :app:testDebugUnitTest \
+            :app:assembleDebug :app:assembleRelease \
+            :app:assembleDebugAndroidTest :platform:android:assembleDebugAndroidTest \
+            :feature:home:assembleDebugAndroidTest :feature:settings:assembleDebugAndroidTest
+          test -s gradle/verification-metadata.xml
+          cp gradle/verification-metadata.xml "$RUNNER_TEMP/regenerated-verification-metadata.xml"
+          python3 - <<'PYEOF'
+          import os, re, sys
+          from pathlib import Path
+          def pins(path):
+              txt = Path(path).read_text()
+              out = {}
+              for comp in re.finditer(r'<component group="([^"]+)" name="([^"]+)" version="([^"]+)">(.*?)</component>', txt, re.S):
+                  for art in re.finditer(r'<artifact name="([^"]+)">\s*<sha256 value="([0-9a-f]{64})"', comp.group(4)):
+                      out[(comp.group(1), comp.group(2), comp.group(3), art.group(1))] = art.group(2)
+              return out
+          committed = pins(os.environ["RUNNER_TEMP"] + "/committed-verification-metadata.xml")
+          regenerated = pins("gradle/verification-metadata.xml")
+          print(f"committed fingerprints: {len(committed)}")
+          print(f"regenerated fingerprints: {len(regenerated)}")
+          problems = []
+          for key, digest in sorted(regenerated.items()):
+              if key not in committed:
+                  problems.append(f"regenerated artifact not committed: {key}")
+              elif committed[key] != digest:
+                  problems.append(f"hash mismatch: {key}")
+          only_committed = sorted({k[:3] for k in committed} - {k[:3] for k in regenerated})
+          print("components only in committed (not resolved by this task set):", only_committed)
+          if problems:
+              print("\n".join(problems), file=sys.stderr)
+              sys.exit(1)
+          print("Regenerated artifacts are a subset of committed pins")
+          PYEOF
+      - name: Upload regenerated metadata and qualification report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dependency-metadata-candidate
+          path: |
+            nuvia-tv/dependency-qualification-report.json
+            ${{ runner.temp }}/regenerated-verification-metadata.xml
+            ${{ runner.temp }}/metadata.diff
+          if-no-files-found: warn
+          retention-days: 14
+
