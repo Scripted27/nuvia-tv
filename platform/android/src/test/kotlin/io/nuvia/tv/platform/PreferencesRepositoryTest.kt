@@ -15,7 +15,11 @@ import kotlin.test.assertTrue
 /** In-memory DataStore: repository behaviour without Android or files. */
 private class FakeDataStore : DataStore<Preferences> {
     private val state = MutableStateFlow(emptyPreferences())
-    override val data: Flow<Preferences> = state
+    var reads = 0
+    override val data: Flow<Preferences> get() {
+        reads++
+        return state
+    }
     override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
         val updated = transform(state.value)
         state.value = updated
@@ -162,5 +166,24 @@ class StaleRefreshApplyTest {
         }
         assertEquals(1, prunedLatest)
         assertEquals(setOf(alpha), repo.preferences.first().favourites)
+    }
+
+    @Test fun rapidTogglesUseOnlyAtomicEditsAndKeepUniqueOrder() = runBlocking {
+        val store = FakeDataStore()
+        val repo = LauncherPreferencesRepository(store)
+        repo.setFavourite(beta, true)
+        repeat(100) { repo.toggleFavourite(alpha) }
+        assertEquals(0, store.reads)
+        assertEquals(listOf(beta), repo.preferences.first().favouriteOrder)
+        repo.toggleFavourite(alpha)
+        repo.setFavouriteOrder(listOf(alpha, beta, alpha))
+        assertEquals(listOf(alpha, beta), repo.preferences.first().favouriteOrder)
+        repo.toggleFavourite(alpha)
+        assertEquals(setOf(beta), repo.preferences.first().favourites)
+    }
+
+    @Test fun invalidPersistentIdentifiersAreIgnored() {
+        assertEquals(null, decodeAppId("a.app/A/B"))
+        assertEquals(null, decodeAppId("a.app/A\nb.app/B"))
     }
 }
