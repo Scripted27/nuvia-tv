@@ -102,12 +102,15 @@ fun AppsScreen(
         focusTokens,
     )
     val haloWidthDp = appsPremiumHaloWidthDp(renderProfile, renderCaps)
-    val backGuard = remember { RemoteKeyRepeatGuard() }
+    val backGuard = remember { BackKeyGuard() }
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .onFocusChanged { if (it.hasFocus) backGuard.reset() }
+            // Réarmement après perte du focus : un KeyUp perdu
+            // (lancement d'app, changement de fenêtre) ne doit
+            // pas laisser Retour mort (qualification MUSE-DEV-001).
+            .onFocusChanged { if (!it.hasFocus) backGuard.reset() }
             .onPreviewKeyEvent { event ->
                 if (event.key == Key.Back || event.key == Key.Escape) {
                     when (event.type) {
@@ -124,7 +127,9 @@ fun AppsScreen(
                         }
                         KeyEventType.KeyUp -> {
                             backGuard.onKeyUp(event.key.toString())
-                            true
+                            // Sans action Retour réelle, ne pas
+                            // consommer la touche (MUSE-DEV-001).
+                            onBack != null
                         }
                         else -> false
                     }

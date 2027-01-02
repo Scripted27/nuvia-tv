@@ -35,6 +35,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import io.nuvia.design.core.ColorPaletteTokens
+import io.nuvia.design.core.ColorPalettes
 import io.nuvia.design.core.EngineFocusTokens
 import io.nuvia.design.core.EngineMaterialKind
 import io.nuvia.design.core.EngineMaterialTokens
@@ -70,6 +72,9 @@ fun PremiumPersonalizationSection(
     onProfileChange: (EngineRenderProfileTokens) -> Unit,
     onAppearanceChange: (ThemeAppearanceTokens) -> Unit = {},
     onTransitionChange: (EngineTransitionTokens) -> Unit = {},
+    // MUSE-DEV-003 : préréglages nommés (palette + apparence), état hôte.
+    palette: ColorPaletteTokens = ColorPalettes.dark,
+    onPaletteChange: (ColorPaletteTokens) -> Unit = {},
     focusTokens: EngineFocusTokens = EngineFocusTokens(),
     firstTileFocusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier,
@@ -110,6 +115,30 @@ fun PremiumPersonalizationSection(
                         focusRequester = if (index == 0) firstTileFocusRequester else null,
                         onSelect = { onProfileChange(rawProfile.withProfile(profile)) },
                         modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            EngineText("Thème", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            // MUSE-DEV-003/010 : même rangée de choix réutilisable que
+            // matériau/transitions ; sélection déduite de l'état hôte,
+            // aucune sélection forcée si personnalisé (null).
+            val activePreset = activeThemePreset(palette, appearance)
+            ScrollableChoiceRow {
+                ThemePreset.entries.forEach { preset ->
+                    EngineButton(
+                        label = preset.label,
+                        onClick = {
+                            val selection = themePresetSelection(preset)
+                            onPaletteChange(selection.palette)
+                            onAppearanceChange(selection.appearance)
+                            onProfileChange(
+                                rawProfile.withMaterialKind(selection.materialKind),
+                            )
+                        },
+                        selected = activePreset == preset,
+                        focusTokens = focusTokens,
                     )
                 }
             }

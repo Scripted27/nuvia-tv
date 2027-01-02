@@ -244,4 +244,16 @@ class AppsAma004Test {
         assertEquals(12, appsGridContentPaddingDp(12, 6f))
     }
 
+
+    @Test fun backAndEscapeHeldTogetherTriggerOnce() {
+        val guard = BackKeyGuard()
+        assertTrue(guard.onKeyDown("Back"))
+        assertFalse(guard.onKeyDown("Escape"))
+        guard.onKeyUp("Back")
+        assertFalse(guard.onKeyDown("Escape"))
+        guard.onKeyUp("Escape")
+        assertTrue(guard.onKeyDown("Back"))
+        guard.reset()
+        assertTrue(guard.onKeyDown("Back"))
+    }
 }
