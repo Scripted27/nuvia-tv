@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: Scripted27/nuvia-design
-          ref: f78037eabee2b3111798c424fce91a8cd59665d6
+          ref: 5a457c8942027ff132c79f0d0b9e84d6051e671f
           path: nuvia-design
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
@@ -33,7 +33,7 @@ jobs:
       - run: sdkmanager "platforms;android-37.1" "build-tools;36.0.0"
       - name: Verify engine and dependency metadata
         run: |
-          test "$(git -C nuvia-design rev-parse HEAD)" = f78037eabee2b3111798c424fce91a8cd59665d6
+          test "$(git -C nuvia-design rev-parse HEAD)" = 5a457c8942027ff132c79f0d0b9e84d6051e671f
           test -s nuvia-tv/gradle/verification-metadata.xml
           git -C nuvia-tv ls-files --error-unmatch gradle/verification-metadata.xml
           test -z "$(git -C nuvia-tv status --porcelain -- gradle/verification-metadata.xml)"

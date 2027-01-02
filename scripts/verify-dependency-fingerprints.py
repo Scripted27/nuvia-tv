@@ -121,18 +121,62 @@ def check(item):
 
 
 def read_pins(root):
-    """Review the current checksum-only policy before any network access."""
+    """Review the checksum + strict PGP policy before any network access.
+
+    NUV-SEC-001 reviewed policy: SHA-256 for every artifact, PGP
+    signatures verified only for 18 publisher-provenance keys
+    restricted by group, 35 keyserver-only keys ignored by long key
+    id (checksum mandatory), key servers disabled, armored keyring,
+    and no trusted-artifacts exemption of any kind.
+    """
     tag = lambda name: "{" + NS["v"] + "}" + name
     if root.tag != tag("verification-metadata") or [n.tag for n in root] != [
             tag("configuration"), tag("components")]:
         raise ValueError("Unexpected verification metadata layout")
     config, components = root
-    # A future PGP rollout must review its key scope and exclusions explicitly.
-    if [(n.tag, (n.text or "").strip()) for n in config] != [
-            (tag("verify-metadata"), "true"), (tag("verify-signatures"), "false")]:
+    if [n.tag for n in config] != [
+            tag("verify-metadata"), tag("verify-signatures"),
+            tag("keyring-format"), tag("key-servers"),
+            tag("ignored-keys"), tag("trusted-keys")]:
         raise ValueError("Unreviewed verification policy or trust exception")
+    verify_metadata, verify_signatures, keyring_format, key_servers, \
+        ignored_keys, trusted_keys = config
+    if ((verify_metadata.text or "").strip() != "true"
+            or (verify_signatures.text or "").strip() != "true"
+            or (keyring_format.text or "").strip() != "armored"
+            or key_servers.get("enabled") != "false" or len(key_servers)):
+        raise ValueError("Unreviewed verification policy or trust exception")
+    ignored_ids = []
+    for node in ignored_keys:
+        key_id = node.get("id", "")
+        if (node.tag != tag("ignored-key") or len(node)
+                or not re.fullmatch(r"[0-9A-F]{16}", key_id)
+                or "keyserver-only" not in node.get("reason", "")):
+            raise ValueError("Unreviewed ignored key")
+        ignored_ids.append(key_id)
+    trusted_ids = []
+    j2objc_key = "C3259D20DAEC4ACE6D57CC83340B090F727518D8"
+    for node in trusted_keys:
+        key_id = node.get("id", "")
+        if (node.tag != tag("trusted-key")
+                or not re.fullmatch(r"[0-9A-F]{40}", key_id)
+                or "official:" not in node.get("reason", "")
+                or not len(node)
+                or any(child.tag != tag("trusting") or len(child)
+                       or (child.attrib != {"group": "com.google.j2objc", "name": "j2objc-annotations", "version": "3.1"}
+                           if key_id == j2objc_key else set(child.attrib) != {"group"})
+                       or not re.fullmatch(
+                           r"[A-Za-z0-9_.-]+", child.get("group", ""))
+                       for child in node)):
+            raise ValueError("Unreviewed trusted key")
+        trusted_ids.append(key_id)
+    if (len(ignored_ids) != 35 or len(set(ignored_ids)) != 35
+            or len(trusted_ids) != 18 or len(set(trusted_ids)) != 18 or j2objc_key not in trusted_ids
+            or set(ignored_ids) & {key_id[-16:] for key_id in trusted_ids}):
+        raise ValueError("Unreviewed PGP key scope")
     items = []
     seen = set()
+    scoped_jdom = set()
     for comp in components:
         coord = tuple(comp.get(key, "") for key in ("group", "name", "version"))
         if comp.tag != tag("component") or not len(comp) or coord in seen:
@@ -147,12 +191,28 @@ def read_pins(root):
             if any(not re.fullmatch(r"[A-Za-z0-9_+-][A-Za-z0-9_.+-]*", part)
                    or ".." in part for part in (*coord, name)):
                 raise ValueError("Invalid Maven path segment")
-            if len(art) != 1 or art[0].tag != tag("sha256") or len(art[0]):
+            if len(art) == 2:
+                # Explicit historical exception: only these two exact artifacts,
+                # no global trust, no additional digest, no other signer.
+                ignored = art[1]
+                if (coord != ("org.jdom", "jdom2", "2.0.6.1")
+                        or name not in {"jdom2-2.0.6.1.jar", "jdom2-2.0.6.1.pom"}
+                        or ignored.tag != tag("ignored-keys") or len(ignored) != 1
+                        or ignored[0].tag != tag("ignored-key") or len(ignored[0])
+                        or ignored[0].get("id") != "59A7C2A1BD98C013"
+                        or "keyserver-only historical" not in ignored[0].get("reason", "")):
+                    raise ValueError("Unreviewed artifact-scoped exception")
+                scoped_jdom.add(name)
+            elif len(art) != 1:
                 raise ValueError("Expected one SHA-256 without alternate trust entries")
+            if art[0].tag != tag("sha256") or len(art[0]):
+                raise ValueError("Expected SHA-256 without alternate digests")
             digest = art[0].get("value", "").lower()
             if not re.fullmatch(r"[0-9a-f]{64}", digest):
                 raise ValueError("Invalid SHA-256 pin")
             items.append((*coord, name, digest))
+    if scoped_jdom != {"jdom2-2.0.6.1.jar", "jdom2-2.0.6.1.pom"}:
+        raise ValueError("Historical JDOM policy missing or altered")
     return items
 
 
@@ -160,7 +220,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--metadata", default="gradle/verification-metadata.xml")
     parser.add_argument("--report", default="dependency-qualification-report.json")
-    parser.add_argument("--expected-count", type=int, default=793)
+    parser.add_argument("--expected-count", type=int, default=810)
     parser.add_argument("--workers", type=int, default=16)
     args = parser.parse_args()
 

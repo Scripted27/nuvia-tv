@@ -125,10 +125,11 @@ class PassthroughTvViewSession(
      * gate — the API-36 call is unreachable on older devices.
      */
     private fun setFrozen(frozen: Boolean) {
-        when (videoFreezeMode(Build.VERSION.SDK_INT)) {
-            VideoFreezeMode.NATIVE_API36 -> view.setVideoFrozen(frozen)
-            VideoFreezeMode.HIDE_AND_MUTE_FALLBACK ->
-                view.visibility = if (frozen) View.INVISIBLE else View.VISIBLE
+        // Keep the API guard directly at the call site for Lint and older devices.
+        if (Build.VERSION.SDK_INT >= 36) {
+            view.setVideoFrozen(frozen)
+        } else {
+            view.visibility = if (frozen) View.INVISIBLE else View.VISIBLE
         }
     }
 

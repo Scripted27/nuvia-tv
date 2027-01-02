@@ -2,7 +2,7 @@ name: Wrapper integrity
 on:
   workflow_call:
   pull_request:
-    branches-ignore: [main]
+    branches-ignore: [main, integration/lum-016-tv-candidate]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,6 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ github.base_ref == 'integration/lum-016-tv-candidate' && github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
         with:

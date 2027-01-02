@@ -46,6 +46,13 @@ class HostManifestInstrumentedTest {
         activity.finish()
     }
 
+    @Test fun previewToolingActivitiesAreNotRegistered() {
+        val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_ACTIVITIES)
+        val activities = info.activities.orEmpty().map { it.name }
+        assertTrue("Preview tooling must not be a registered component", "androidx.compose.ui.tooling.PreviewActivity" !in activities)
+        assertTrue("Generic activity must not be registered", "androidx.activity.ComponentActivity" !in activities)
+    }
+
     @Test fun noDangerousPermissionRequested() {
         val info = context.packageManager.getPackageInfo(
             context.packageName, PackageManager.GET_PERMISSIONS,

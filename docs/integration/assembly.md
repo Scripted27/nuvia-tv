@@ -1,4 +1,4 @@
-# État d'assemblage INT-V34
+# État d'assemblage INT-V34 — historique et candidate technique
 
 Branche : `integration/architect-v34` — [PR #19](https://github.com/Scripted27/nuvia-tv/pull/19). Socle : `850a323eac567c91c1e6d11e3cfbb2a984bdb823`.
 
@@ -14,3 +14,7 @@ Branche : `integration/architect-v34` — [PR #19](https://github.com/Scripted27
 | Qualification physique | — | Non exécutée (0/13) |
 
 Le build JVM est disponible par défaut. `-PandroidBuild=true` active la compilation Android avec le moteur adjacent au SHA exact. Une CI verte ne suffit pas à prouver la composition produit ni la continuité de mise à jour. Aucun APK debug du workflow n'est une distribution officielle.
+
+## Candidate technique 0.1.0-rc.1-tech / 3
+
+Branche indépendante `dev/final-tv-20270102` (PR #51), moteur épinglé `8b3859389a6080cbd9b0756c1849781b00ae44a4` (Design #27). Les références du tableau précédent sont historiques. Vérifier la tête exacte de chaque PR, le build strict, l’intégration Android, la couverture et l’identité de l’APK avant validation. Aucun APK publié, aucun test physique effectué.

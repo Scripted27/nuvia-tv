@@ -2,7 +2,158 @@
 <verification-metadata xmlns="https://schema.gradle.org/dependency-verification" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="https://schema.gradle.org/dependency-verification https://schema.gradle.org/dependency-verification/dependency-verification-1.4.xsd">
    <configuration>
       <verify-metadata>true</verify-metadata>
-      <verify-signatures>false</verify-signatures>
+      <verify-signatures>true</verify-signatures>
+      <keyring-format>armored</keyring-format>
+      <key-servers enabled="false"/>
+      <ignored-keys>
+      <ignored-key id="7ECBD740FF06AEB5" reason="NUV-SEC-001 keyserver-only provenance fingerprint 04543577D6A9CC626239C50C7ECBD740FF06AEB5, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="5F69AD087600B22C" reason="NUV-SEC-001 keyserver-only provenance fingerprint A5BD02B93E7A40482EB1D66A5F69AD087600B22C, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="D364ABAA39A47320" reason="NUV-SEC-001 keyserver-only provenance fingerprint EE0CA873074092F806F59B65D364ABAA39A47320, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="F6D4A1D411E9D1AE" reason="NUV-SEC-001 keyserver-only provenance fingerprint BDB5FA4FE719D787FB3D3197F6D4A1D411E9D1AE, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="B0F3710FA64900E7" reason="NUV-SEC-001 keyserver-only provenance fingerprint C7BE5BCC9FEC15518CFDA882B0F3710FA64900E7, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="7905DE25C78AD456" reason="NUV-SEC-001 keyserver-only provenance fingerprint 1A55F091AD28C07F831FA44D7905DE25C78AD456, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="A6ADFC93EF34893E" reason="NUV-SEC-001 keyserver-only provenance fingerprint 4DB1A49729B053CAF015CEE9A6ADFC93EF34893E, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="ABE9F3126BB741C1" reason="NUV-SEC-001 keyserver-only provenance fingerprint 694621A7227D8D5289699830ABE9F3126BB741C1, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="15C71C0A4E0B8EDD" reason="NUV-SEC-001 keyserver-only provenance fingerprint FA7929F83AD44C4590F6CC6815C71C0A4E0B8EDD, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="66B50994442D2D40" reason="NUV-SEC-001 keyserver-only provenance fingerprint DBD744ACE7ADE6AA50DD591F66B50994442D2D40, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="B16698A4ADF4D638" reason="NUV-SEC-001 keyserver-only provenance fingerprint 19BEAB2D799C020F17C69126B16698A4ADF4D638, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="D908A43FB7EC07AC" reason="NUV-SEC-001 keyserver-only provenance fingerprint 6DD3B8C64EF75253BEB2C53AD908A43FB7EC07AC, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="8118B3BCDB1A5000" reason="NUV-SEC-001 keyserver-only provenance fingerprint FC411CD3CB7DCB0ABC9801058118B3BCDB1A5000, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="2C7B12F2A511E325" reason="NUV-SEC-001 keyserver-only provenance fingerprint 475F3B8E59E6E63AA78067482C7B12F2A511E325, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="BAC30622339994C4" reason="NUV-SEC-001 keyserver-only provenance fingerprint 41CD49B4EF5876F9E9F691DABAC30622339994C4, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="59A252FB1199D873" reason="NUV-SEC-001 keyserver-only provenance fingerprint 7616EB882DAF57A11477AAF559A252FB1199D873, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="296CD27F60EED12C" reason="NUV-SEC-001 keyserver-only provenance fingerprint 4BF79B8259007B566D2FCE82296CD27F60EED12C, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="34918B7D3969D2F5" reason="NUV-SEC-001 keyserver-only provenance fingerprint 4F8FEC6785F611D9A712EA2734918B7D3969D2F5, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="EE9E7DC9D92FC896" reason="NUV-SEC-001 keyserver-only provenance fingerprint 7F36E793AE3252E5D9E9B98FEE9E7DC9D92FC896, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="7FE9900F412D622E" reason="NUV-SEC-001 keyserver-only provenance fingerprint BCC135FC7ED8214F823D73E97FE9900F412D622E, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="40A3C4432BD7308C" reason="NUV-SEC-001 keyserver-only provenance fingerprint 31BAE2E51D95E0F8AD9B7BCC40A3C4432BD7308C, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="BF984B4145EA13F7" reason="NUV-SEC-001 keyserver-only provenance fingerprint 1D0A8B5E77C678A7C724445ABF984B4145EA13F7, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="80C08B1C29100955" reason="NUV-SEC-001 keyserver-only provenance fingerprint 90EE19787A7BCF6FD37A1E9180C08B1C29100955, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="0DA8A5EC02D11EAD" reason="NUV-SEC-001 keyserver-only provenance fingerprint 517B94F8D0A46317A28D8AB30DA8A5EC02D11EAD, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="280D66A55F5316C5" reason="NUV-SEC-001 keyserver-only provenance fingerprint 3051D45031E13516A6E8FAFF280D66A55F5316C5, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="153E7A3C2B4E5118" reason="NUV-SEC-001 keyserver-only provenance fingerprint AA70C7C433D501636392EC02153E7A3C2B4E5118, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="E93671C7272B7B3F" reason="NUV-SEC-001 keyserver-only provenance fingerprint 5897253BEA3046AEEA95A067E93671C7272B7B3F, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="BCF4173966770193" reason="NUV-SEC-001 keyserver-only provenance fingerprint 2E3A1AFFE42B5F53AF19F780BCF4173966770193, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="C2148900BCD3C2AF" reason="NUV-SEC-001 keyserver-only provenance fingerprint 33FD4BFD33554634053D73C0C2148900BCD3C2AF, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="EB095DA7D2F6AC0E" reason="NUV-SEC-001 keyserver-only provenance fingerprint 7440F1F7D27BAC115F953D55EB095DA7D2F6AC0E, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="5E1F79A7C298661E" reason="NUV-SEC-001 keyserver-only provenance fingerprint 6F7E5ACBCD02DB60DFD232E45E1F79A7C298661E, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="EE92349AD86DE446" reason="NUV-SEC-001 keyserver-only provenance fingerprint EB1B3DE71713C9EC2E87CC26EE92349AD86DE446, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="379CE192D401AB61" reason="NUV-SEC-001 keyserver-only provenance fingerprint 8756C4F765C9AC3CB6B85D62379CE192D401AB61, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="991EFB94DB91127D" reason="NUV-SEC-001 keyserver-only provenance fingerprint 10F3C7A02ECA55E502BADCF3991EFB94DB91127D, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      <ignored-key id="586654072EAD6677" reason="NUV-SEC-001 keyserver-only provenance fingerprint 44FBDBBC1A00FE414F1C1873586654072EAD6677, not trusted; SHA-256 pinned checksum remains mandatory (130 artifacts, 35 keys)"/>
+      </ignored-keys>
+      <trusted-keys>
+    <trusted-key id="0E225917414670F4442C250DFD533C07C264648F" reason="Google Inc. (Linux Packages Signing Authority) &lt;linux-packages-keymaster@google.com&gt; | primary EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796 | official: https://dl.google.com/linux/linux_signing_key.pub | audited 2027-01-02, 182 artifacts">
+      <trusting group="androidx.activity"/>
+      <trusting group="androidx.collection"/>
+      <trusting group="androidx.compose"/>
+      <trusting group="androidx.compose.animation"/>
+      <trusting group="androidx.compose.foundation"/>
+      <trusting group="androidx.compose.material"/>
+      <trusting group="androidx.compose.material3"/>
+      <trusting group="androidx.compose.runtime"/>
+      <trusting group="androidx.compose.ui"/>
+      <trusting group="androidx.core"/>
+      <trusting group="androidx.databinding"/>
+      <trusting group="androidx.emoji2"/>
+      <trusting group="com.android"/>
+      <trusting group="com.android.application"/>
+      <trusting group="com.android.databinding"/>
+      <trusting group="com.android.library"/>
+      <trusting group="com.android.tools"/>
+      <trusting group="com.android.tools.analytics-library"/>
+      <trusting group="com.android.tools.androidtest"/>
+      <trusting group="com.android.tools.build"/>
+      <trusting group="com.android.tools.ddms"/>
+      <trusting group="com.android.tools.external.com-intellij"/>
+      <trusting group="com.android.tools.external.org-jetbrains"/>
+      <trusting group="com.android.tools.layoutlib"/>
+      <trusting group="com.android.tools.lint"/>
+      <trusting group="com.android.tools.utp"/>
+    </trusted-key>
+    <trusted-key id="0F06FF86BEEAF4E71866EE5232EE5355A6BC6E42" reason="Google Inc. (Linux Packages Signing Authority) &lt;linux-packages-keymaster@google.com&gt; | primary EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796 | official: https://dl.google.com/linux/linux_signing_key.pub | audited 2027-01-02, 135 artifacts">
+      <trusting group="androidx.annotation"/>
+      <trusting group="androidx.core"/>
+      <trusting group="androidx.datastore"/>
+      <trusting group="androidx.graphics"/>
+      <trusting group="androidx.lifecycle"/>
+      <trusting group="androidx.navigationevent"/>
+      <trusting group="androidx.savedstate"/>
+      <trusting group="androidx.test"/>
+      <trusting group="androidx.test.espresso"/>
+      <trusting group="androidx.test.ext"/>
+      <trusting group="androidx.test.services"/>
+      <trusting group="androidx.window"/>
+    </trusted-key>
+    <trusted-key id="6F538074CCEBF35F28AF9B066A0975F8B1127B83" reason="Kotlin Release &lt;kt-a@jetbrains.com&gt; | primary 2FBA29D08D2E25EE84C132C30729A0AFF8999A87 | official: https://kotlinlang.org/docs/security.html | audited 2027-01-02, 119 artifacts">
+      <trusting group="org.jetbrains.kotlin"/>
+    </trusted-key>
+    <trusted-key id="A5F483CD733A4EBAEA378B2AE88979FB9B30ACF2" reason="Google Inc. (Linux Packages Signing Authority) &lt;linux-packages-keymaster@google.com&gt; | primary EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796 | official: https://dl.google.com/linux/linux_signing_key.pub | audited 2027-01-02, 36 artifacts">
+      <trusting group="androidx.annotation"/>
+      <trusting group="androidx.collection"/>
+      <trusting group="androidx.compose.runtime"/>
+      <trusting group="androidx.concurrent"/>
+      <trusting group="androidx.graphics"/>
+      <trusting group="androidx.profileinstaller"/>
+      <trusting group="androidx.test"/>
+      <trusting group="androidx.test.espresso"/>
+      <trusting group="androidx.test.ext"/>
+      <trusting group="androidx.test.services"/>
+    </trusted-key>
+    <trusted-key id="FF6E2C001948C5F2F38B0CC385911F425EC61B51" reason="Marc Philipp &lt;mail@marcphilipp.de&gt; | primary FF6E2C001948C5F2F38B0CC385911F425EC61B51 | official: junit-team/junit-framework KEYS | audited 2027-01-02, 30 artifacts">
+      <trusting group="junit"/>
+      <trusting group="org.apiguardian"/>
+      <trusting group="org.junit"/>
+      <trusting group="org.junit.jupiter"/>
+      <trusting group="org.junit.platform"/>
+      <trusting group="org.opentest4j"/>
+    </trusted-key>
+    <trusted-key id="E7DC75FC24FB3C8DFE8086AD3D5839A2262CBBFB" reason="Kotlin Libraries Release &lt;kt-libraries@jetbrains.com&gt; | primary BC900CD2FC9A9D906ECBA48BE3822B59020A349D | official: https://kotlinlang.org/docs/security.html | audited 2027-01-02, 27 artifacts">
+      <trusting group="org.jetbrains.kotlinx"/>
+    </trusted-key>
+    <trusted-key id="8461EFA0E74ABAE010DE66994EB27DB2A3B88B8B" reason="Google Inc. (Linux Packages Signing Authority) &lt;linux-packages-keymaster@google.com&gt; | primary EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796 | official: https://dl.google.com/linux/linux_signing_key.pub | audited 2027-01-02, 18 artifacts">
+      <trusting group="androidx.activity"/>
+      <trusting group="androidx.annotation"/>
+      <trusting group="androidx.core"/>
+      <trusting group="androidx.lifecycle"/>
+      <trusting group="androidx.tracing"/>
+    </trusted-key>
+    <trusted-key id="0785B3EFF60B1B1BEA94E0BB7C25280EAE63EBE5" reason="Oleg Kalnichevski &lt;oleg@ok2consulting.com&gt; | primary 0785B3EFF60B1B1BEA94E0BB7C25280EAE63EBE5 | official: downloads.apache.org httpcomponents/commons KEYS | audited 2027-01-02, 13 artifacts">
+      <trusting group="org.apache.httpcomponents"/>
+    </trusted-key>
+    <trusted-key id="2DB4F1EF0FA761ECC4EA935C86FDC7E2A11262CB" reason="Gary David Gregory (Code signing key) &lt;ggregory@apache.org&gt; | primary 2DB4F1EF0FA761ECC4EA935C86FDC7E2A11262CB | official: downloads.apache.org commons/httpcomponents KEYS | audited 2027-01-02, 11 artifacts">
+      <trusting group="commons-codec"/>
+      <trusting group="commons-io"/>
+      <trusting group="org.apache.commons"/>
+    </trusted-key>
+    <trusted-key id="7B121B76A7ED6CE6E60AD51784E913A8E3A748C0" reason="The Legion of the Bouncy Castle Inc. (Maven Repository Artifact Signer) &lt;bcmavensync@bouncycastle.org&gt; | primary 7B121B76A7ED6CE6E60AD51784E913A8E3A748C0 | official: bcgit/bc-java bc_maven_public_key.asc | audited 2027-01-02, 6 artifacts">
+      <trusting group="org.bouncycastle"/>
+    </trusted-key>
+    <trusted-key id="34441E504A937F43EB0DAEF96A65176A0FB1CD0B" reason="Paul King &lt;paulk@apache.org&gt; | primary 34441E504A937F43EB0DAEF96A65176A0FB1CD0B | official: downloads.apache.org groovy KEYS | audited 2027-01-02, 4 artifacts">
+      <trusting group="org.apache.groovy"/>
+    </trusted-key>
+    <trusted-key id="84789D24DF77A32433CE1F079EB80E92EB2135B1" reason="Slawomir Jaranowski &lt;sjaranowski@apache.org&gt; | primary 84789D24DF77A32433CE1F079EB80E92EB2135B1 | official: downloads.apache.org maven KEYS | audited 2027-01-02, 3 artifacts">
+      <trusting group="org.apache"/>
+    </trusted-key>
+    <trusted-key id="0CC641C3A62453AB390066C4A41F13C999945293" reason="Thomas Neidhart &lt;thomas.neidhart@gmail.com&gt; | primary 0CC641C3A62453AB390066C4A41F13C999945293 | official: downloads.apache.org commons KEYS | audited 2027-01-02, 2 artifacts">
+      <trusting group="commons-logging"/>
+    </trusted-key>
+    <trusted-key id="F254B35617DC255D9344BCFA873A8E86B4372146" reason="Olivier Lamy &lt;olamy@apache.org&gt; | primary F254B35617DC255D9344BCFA873A8E86B4372146 | official: downloads.apache.org maven KEYS | audited 2027-01-02, 1 artifacts">
+      <trusting group="org.apache"/>
+    </trusted-key>
+    <trusted-key id="190D5A957FF22273E601F7A7C92C5FEC70161C62" reason="Herve Boutemy &lt;hboutemy@apache.org&gt; | primary 190D5A957FF22273E601F7A7C92C5FEC70161C62 | official: downloads.apache.org maven KEYS | audited 2027-01-02, 1 artifacts">
+      <trusting group="org.apache"/>
+    </trusted-key>
+    <trusted-key id="FA77DCFEF2EE6EB2DEBEDD2C012579464D01C06A" reason="Herve Boutemy &lt;hboutemy@apache.org&gt; | primary FA77DCFEF2EE6EB2DEBEDD2C012579464D01C06A | official: downloads.apache.org maven KEYS | audited 2027-01-02, 1 artifacts">
+      <trusting group="org.apache"/>
+    </trusted-key>
+    <trusted-key id="D6F1BC78607808EC8E9F69437A8860944FAD5F62" reason="Sebastian Bazley (ASF CODE SIGNING KEY) &lt;sebb@apache.org&gt; | primary D6F1BC78607808EC8E9F69437A8860944FAD5F62 | official: downloads.apache.org commons KEYS | audited 2027-01-02, 1 artifacts">
+      <trusting group="org.apache.commons"/>
+    </trusted-key>
+    <trusted-key id="C3259D20DAEC4ACE6D57CC83340B090F727518D8" reason="official: https://github.com/google/j2objc/blob/master/README.md (Artifact Signatures); verified JAR/POM 3.1, expires 2028-08-12">
+      <trusting group="com.google.j2objc" name="j2objc-annotations" version="3.1"/>
+    </trusted-key>
+      </trusted-keys>
    </configuration>
    <components>
       <component group="androidx.activity" name="activity" version="1.13.0">
@@ -1961,6 +2112,14 @@
             <sha256 value="d79cfd37c85f76d6b754c7501ee1dc8447b7b2642c2382d778252166bd331e9c" origin="Generated by Gradle"/>
          </artifact>
       </component>
+      <component group="com.google.errorprone" name="error_prone_annotations" version="2.50.0">
+         <artifact name="error_prone_annotations-2.50.0.jar">
+            <sha256 value="4667724877f1d37a689202da191e23efa7657c62eef93ccdac406eccfe5cdd0a" origin="Generated by Gradle"/>
+         </artifact>
+         <artifact name="error_prone_annotations-2.50.0.pom">
+            <sha256 value="71a0680d277324bab46bec4b00f6f111c1b794a931d0d8cda79bcb9246982f92" origin="Generated by Gradle"/>
+         </artifact>
+      </component>
       <component group="com.google.errorprone" name="error_prone_parent" version="2.18.0">
          <artifact name="error_prone_parent-2.18.0.pom">
             <sha256 value="47f22e99c7bf466391def16f8377985e5d3ba6f5bbcf65853644805513e15fad" origin="Generated by Gradle"/>
@@ -1986,6 +2145,11 @@
             <sha256 value="3a4cfc8a6bed61eb48e969796fc31ea0d270b63e670599946a61883adb7094dc" origin="Generated by Gradle"/>
          </artifact>
       </component>
+      <component group="com.google.errorprone" name="error_prone_parent" version="2.50.0">
+         <artifact name="error_prone_parent-2.50.0.pom">
+            <sha256 value="abf45a019db125b50ff55134ec2af94ae3519761038adf0a60b9bd7b4b8b6254" origin="Generated by Gradle"/>
+         </artifact>
+      </component>
       <component group="com.google.flatbuffers" name="flatbuffers-java" version="1.12.0">
          <artifact name="flatbuffers-java-1.12.0.jar">
             <sha256 value="3f8c088b4dd04a9858721f2e162508c94db0dd86f961e306ee63ef2eda871bf7" origin="Generated by Gradle"/>
@@ -2002,12 +2166,20 @@
             <sha256 value="19ebc6f4bdb4edbb3d07b6ee994f846b54ef295582a9b5634719ffa9f31d03b2" origin="Generated by Gradle"/>
          </artifact>
       </component>
-      <component group="com.google.guava" name="guava" version="33.4.0-jre">
-         <artifact name="guava-33.4.0-jre.jar">
-            <sha256 value="b918c98a7e44dbe94ebd9fe3e40cddaadb5a93e6a78eb6008b42df237241e538" origin="Generated by Gradle"/>
+      <component group="com.google.guava" name="failureaccess" version="1.0.3">
+         <artifact name="failureaccess-1.0.3.jar">
+            <sha256 value="cbfc3906b19b8f55dd7cfd6dfe0aa4532e834250d7f080bd8d211a3e246b59cb" origin="Generated by Gradle"/>
          </artifact>
-         <artifact name="guava-33.4.0-jre.module">
-            <sha256 value="820e817e86c493aa7affd6cbb991ee60925b6c8b74541f742cb22070f6f20459" origin="Generated by Gradle"/>
+         <artifact name="failureaccess-1.0.3.pom">
+            <sha256 value="c54beff37f6d42d43e14722d54a522c9ad51ef97fc5b79277e62a3ebf882f3bb" origin="Generated by Gradle"/>
+         </artifact>
+      </component>
+      <component group="com.google.guava" name="guava" version="33.7.2-jre">
+         <artifact name="guava-33.7.2-jre.jar">
+            <sha256 value="b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c" origin="Generated by Gradle"/>
+         </artifact>
+         <artifact name="guava-33.7.2-jre.module">
+            <sha256 value="7170b42bdc6a9cbfd78a2142d6dfb423473503c584bedbae85d24359dca5029f" origin="Generated by Gradle"/>
          </artifact>
       </component>
       <component group="com.google.guava" name="guava-parent" version="26.0-android">
@@ -2015,9 +2187,14 @@
             <sha256 value="f8698ab46ca996ce889c1afc8ca4f25eb8ac6b034dc898d4583742360016cc04" origin="Generated by Gradle"/>
          </artifact>
       </component>
-      <component group="com.google.guava" name="guava-parent" version="33.4.0-jre">
-         <artifact name="guava-parent-33.4.0-jre.pom">
-            <sha256 value="3a499ed34a0d9ee0f1bcc39230021a1cd4e2f7dd0426ab6844f585465d41dcd7" origin="Generated by Gradle"/>
+      <component group="com.google.guava" name="guava-parent" version="33.4.0-android">
+         <artifact name="guava-parent-33.4.0-android.pom">
+            <sha256 value="7220ede61026596fbc720ee4b93246fa2d14f328058532b59ef053de397c7d83" origin="Generated by Gradle"/>
+         </artifact>
+      </component>
+      <component group="com.google.guava" name="guava-parent" version="33.7.2-jre">
+         <artifact name="guava-parent-33.7.2-jre.pom">
+            <sha256 value="a81570d53c8710355e0216a4405afa93834b17c4cdd0ed9aa8beede3a132bbbe" origin="Generated by Gradle"/>
          </artifact>
       </component>
       <component group="com.google.guava" name="listenablefuture" version="1.0">
@@ -2047,6 +2224,14 @@
          </artifact>
          <artifact name="j2objc-annotations-3.0.0.pom">
             <sha256 value="23b3d039e168ad89dd114698e6dd7be383f4a2c577b8877d82c73a6515e74a17" origin="Generated by Gradle"/>
+         </artifact>
+      </component>
+      <component group="com.google.j2objc" name="j2objc-annotations" version="3.1">
+         <artifact name="j2objc-annotations-3.1.jar">
+            <sha256 value="84d3a150518485f8140ea99b8a985656749629f6433c92b80c75b36aba3b099b" origin="Generated by Gradle"/>
+         </artifact>
+         <artifact name="j2objc-annotations-3.1.pom">
+            <sha256 value="14570838500034fc1b47c8205ce1c9d6b255c1ccdd2d1afdcdcbf75e89b24a33" origin="Generated by Gradle"/>
          </artifact>
       </component>
       <component group="com.google.jimfs" name="jimfs" version="1.1">
@@ -2299,6 +2484,11 @@
             <sha256 value="d78bd8524c5f8380a190a6525686629a95dfe512df21111383a6d8c0923a4415" origin="Generated by Gradle"/>
          </artifact>
       </component>
+      <component group="org.apache" name="apache" version="35">
+         <artifact name="apache-35.pom">
+            <sha256 value="ea297dcd114136e8b8e8b630230d52a76c2fc69f6c5db25d672b1857000728b8" origin="Generated by Gradle"/>
+         </artifact>
+      </component>
       <component group="org.apache.commons" name="commons-compress" version="1.27.1">
          <artifact name="commons-compress-1.27.1.jar">
             <sha256 value="293d80f54b536b74095dcd7ea3cf0a29bbfc3402519281332495f4420d370d16" origin="Generated by Gradle"/>
@@ -2307,12 +2497,12 @@
             <sha256 value="df8cc1a8387d4ce842363b7209fdc6d35df9763839fd3fcab558a0f83f9d841c" origin="Generated by Gradle"/>
          </artifact>
       </component>
-      <component group="org.apache.commons" name="commons-lang3" version="3.16.0">
-         <artifact name="commons-lang3-3.16.0.jar">
-            <sha256 value="08709dd74d602b705ce4017d26544210056a4ba583d5b20c09373406fe7a00f8" origin="Generated by Gradle"/>
+      <component group="org.apache.commons" name="commons-lang3" version="3.18.0">
+         <artifact name="commons-lang3-3.18.0.jar">
+            <sha256 value="4eeeae8d20c078abb64b015ec158add383ac581571cddc45c68f0c9ae0230720" origin="Generated by Gradle"/>
          </artifact>
-         <artifact name="commons-lang3-3.16.0.pom">
-            <sha256 value="e280383956c2e72c1deb3a307b3b75f05ee43649b7d43f0215f7b6c7b15eea2c" origin="Generated by Gradle"/>
+         <artifact name="commons-lang3-3.18.0.pom">
+            <sha256 value="aa254b373b6f6d46bc9dca86331b072a8ab86eb25ea9921fd439618392e98a16" origin="Generated by Gradle"/>
          </artifact>
       </component>
       <component group="org.apache.commons" name="commons-parent" version="34">
@@ -2333,6 +2523,11 @@
       <component group="org.apache.commons" name="commons-parent" version="72">
          <artifact name="commons-parent-72.pom">
             <sha256 value="4345debfc767b1aeac68abdd72fc67d18b521d4b390372a11b63ff0c586b2320" origin="Generated by Gradle"/>
+         </artifact>
+      </component>
+      <component group="org.apache.commons" name="commons-parent" version="85">
+         <artifact name="commons-parent-85.pom">
+            <sha256 value="d189ff2c0027e96bb65d31e6f227ed2af966169b36af1e973dd5ba08926dc7b5" origin="Generated by Gradle"/>
          </artifact>
       </component>
       <component group="org.apache.groovy" name="groovy" version="4.0.29">
@@ -2359,22 +2554,22 @@
             <sha256 value="f18355af4cf80a8a4ef04ebd742a47e90a7eaf080c725b2095dbc4fc5dbdefb7" origin="Generated by Gradle"/>
          </artifact>
       </component>
-      <component group="org.apache.httpcomponents" name="httpclient" version="4.5.6">
-         <artifact name="httpclient-4.5.6.jar">
-            <sha256 value="c03f813195e7a80e3608d0ddd8da80b21696a4c92a6a2298865bf149071551c7" origin="Generated by Gradle"/>
+      <component group="org.apache.httpcomponents" name="httpcomponents-client" version="4.5.6">
+         <artifact name="httpcomponents-client-4.5.6.pom">
+            <sha256 value="b042b41f2391edb00d35f7f4e509aed2123648c1d246ce58d0f7b905c9fe1f73" origin="Generated by Gradle"/>
          </artifact>
-         <artifact name="httpclient-4.5.6.pom">
-            <sha256 value="7efc1241e73e7fbb268bfd33242d11ebd3ca07061d7d85f2962dc32a0f0b8855" origin="Generated by Gradle"/>
+      </component>
+      <component group="org.apache.httpcomponents" name="httpmime" version="4.5.6">
+         <artifact name="httpmime-4.5.6.jar">
+            <sha256 value="0b2b1102c18d3c7e05a77214b9b7501a6f6056174ae5604e0e256776eda7553e" origin="Generated by Gradle"/>
+         </artifact>
+         <artifact name="httpmime-4.5.6.pom">
+            <sha256 value="dfbfd6ffe2a784ca9817c46365aa7f8a578320b805bde39d6f55a0b09d8aa8ca" origin="Generated by Gradle"/>
          </artifact>
       </component>
       <component group="org.apache.httpcomponents" name="httpcomponents-client" version="4.5.14">
          <artifact name="httpcomponents-client-4.5.14.pom">
             <sha256 value="5bad1de4f101447659f89d089868ccbad64a68cc503d2d65410b51f6904aa061" origin="Generated by Gradle"/>
-         </artifact>
-      </component>
-      <component group="org.apache.httpcomponents" name="httpcomponents-client" version="4.5.6">
-         <artifact name="httpcomponents-client-4.5.6.pom">
-            <sha256 value="b042b41f2391edb00d35f7f4e509aed2123648c1d246ce58d0f7b905c9fe1f73" origin="Generated by Gradle"/>
          </artifact>
       </component>
       <component group="org.apache.httpcomponents" name="httpcomponents-core" version="4.4.16">
@@ -2400,12 +2595,12 @@
             <sha256 value="3cbad849b35dacfe6cec31adada2c623c026c3261141b0d26eec7e399c6cd7fa" origin="Generated by Gradle"/>
          </artifact>
       </component>
-      <component group="org.apache.httpcomponents" name="httpmime" version="4.5.6">
-         <artifact name="httpmime-4.5.6.jar">
-            <sha256 value="0b2b1102c18d3c7e05a77214b9b7501a6f6056174ae5604e0e256776eda7553e" origin="Generated by Gradle"/>
+      <component group="org.apache.httpcomponents" name="httpmime" version="4.5.14">
+         <artifact name="httpmime-4.5.14.jar">
+            <sha256 value="d401243d5c6eae928a37121b6e819158c8c32ea0584793e7285bb489ab2a3d17" origin="Generated by Gradle"/>
          </artifact>
-         <artifact name="httpmime-4.5.6.pom">
-            <sha256 value="dfbfd6ffe2a784ca9817c46365aa7f8a578320b805bde39d6f55a0b09d8aa8ca" origin="Generated by Gradle"/>
+         <artifact name="httpmime-4.5.14.pom">
+            <sha256 value="e0fec4ad7ff9259c02de86e333761c9a03df9a05b646397e3a325d1c34f8feb1" origin="Generated by Gradle"/>
          </artifact>
       </component>
       <component group="org.apiguardian" name="apiguardian-api" version="1.1.2">
@@ -2416,36 +2611,36 @@
             <sha256 value="e08028131375b357d1d28734e9a4fb4216da84b240641cb3ef7e7c7d628223fc" origin="Generated by Gradle"/>
          </artifact>
       </component>
-      <component group="org.bitbucket.b_c" name="jose4j" version="0.9.5">
-         <artifact name="jose4j-0.9.5.jar">
-            <sha256 value="808fb3166f3e67dad9811c331029ab1681242fd52b735bc3f33f281167fcc72e" origin="Generated by Gradle"/>
+      <component group="org.bitbucket.b_c" name="jose4j" version="0.9.6">
+         <artifact name="jose4j-0.9.6.jar">
+            <sha256 value="7314af50cde9c99e8eaf43eee617a23edcc6bb43036221064355094999d837ef" origin="Generated by Gradle"/>
          </artifact>
-         <artifact name="jose4j-0.9.5.pom">
-            <sha256 value="bad024180a1b469cbd94e5f2db12841bcac5443d9545607f673cfde677c1d872" origin="Generated by Gradle"/>
-         </artifact>
-      </component>
-      <component group="org.bouncycastle" name="bcpkix-jdk18on" version="1.80.2">
-         <artifact name="bcpkix-jdk18on-1.80.2.jar">
-            <sha256 value="d43bacacb557e7e9dd6e03f03ca56213214a646cee584e2c657b0e0b0db4a3f5" origin="Generated by Gradle"/>
-         </artifact>
-         <artifact name="bcpkix-jdk18on-1.80.2.pom">
-            <sha256 value="2b25ccf35996649783bc78c29f4778e140e33f7cef3965c3dcac0db541474340" origin="Generated by Gradle"/>
+         <artifact name="jose4j-0.9.6.pom">
+            <sha256 value="3fb7fa713e89d42784bdf4d192ece217400040bda7e933886a9f45ce8b9b557e" origin="Generated by Gradle"/>
          </artifact>
       </component>
-      <component group="org.bouncycastle" name="bcprov-jdk18on" version="1.80.2">
-         <artifact name="bcprov-jdk18on-1.80.2.jar">
-            <sha256 value="b33227f07dce264daf1aac2e798ef109a4901f31abedac53635746dd93679d3b" origin="Generated by Gradle"/>
+      <component group="org.bouncycastle" name="bcpkix-jdk18on" version="1.85">
+         <artifact name="bcpkix-jdk18on-1.85.jar">
+            <sha256 value="c9f82b2d4e99c4bbdfccf684e52cc06ea06a0b567bfd0d08f9c5a3f417055996" origin="Generated by Gradle"/>
          </artifact>
-         <artifact name="bcprov-jdk18on-1.80.2.pom">
-            <sha256 value="12a505a717a3bc7647f7d8edea77732c9c6dcb53c4df62a3bb58b7a54228a28f" origin="Generated by Gradle"/>
+         <artifact name="bcpkix-jdk18on-1.85.pom">
+            <sha256 value="9b052b0cb85cb7d8bb0956afcc74f31c814f1c67e03498e1ca74f8fe8611d957" origin="Generated by Gradle"/>
          </artifact>
       </component>
-      <component group="org.bouncycastle" name="bcutil-jdk18on" version="1.80.2">
-         <artifact name="bcutil-jdk18on-1.80.2.jar">
-            <sha256 value="bc78d32d7ffb141ee27e4fb77df04259d842c899e7e8eaf912f990d7253bd3b4" origin="Generated by Gradle"/>
+      <component group="org.bouncycastle" name="bcprov-jdk18on" version="1.85">
+         <artifact name="bcprov-jdk18on-1.85.jar">
+            <sha256 value="20af26bf6060bb8005cc2389916812c1e0e998dc48d2ced7131b89461b54cff7" origin="Generated by Gradle"/>
          </artifact>
-         <artifact name="bcutil-jdk18on-1.80.2.pom">
-            <sha256 value="2688be1af499d525096114cc2f51c7a7a4ca23c3d27317b71e18c1c96bec03d1" origin="Generated by Gradle"/>
+         <artifact name="bcprov-jdk18on-1.85.pom">
+            <sha256 value="a48e978d6b24c183c4832f5c49d71c1f84156b99c6fa9a410aafb373a254be7c" origin="Generated by Gradle"/>
+         </artifact>
+      </component>
+      <component group="org.bouncycastle" name="bcutil-jdk18on" version="1.85">
+         <artifact name="bcutil-jdk18on-1.85.jar">
+            <sha256 value="590f55ed5d68529239898a4a5c4f730b6e37f45d1cfa3fbe51f8485abe32c42d" origin="Generated by Gradle"/>
+         </artifact>
+         <artifact name="bcutil-jdk18on-1.85.pom">
+            <sha256 value="9f1c79a12a7c03d78860e05750dcc44e855e20205c7af7cffbf29a69448d85ea" origin="Generated by Gradle"/>
          </artifact>
       </component>
       <component group="org.checkerframework" name="checker-qual" version="2.5.8">
@@ -2513,12 +2708,18 @@
             <sha256 value="6d535f94efb663bdb682c9f27a50335394688009642ba7a9677504bc1be4129b" origin="Generated by Gradle"/>
          </artifact>
       </component>
-      <component group="org.jdom" name="jdom2" version="2.0.6">
-         <artifact name="jdom2-2.0.6.jar">
-            <sha256 value="1345f11ba606d15603d6740551a8c21947c0215640770ec67271fe78bea97cf5" origin="Generated by Gradle"/>
+      <component group="org.jdom" name="jdom2" version="2.0.6.1">
+         <artifact name="jdom2-2.0.6.1.jar">
+            <sha256 value="0b20f45e3a0fd8f0d12cdc5316b06776e902b1365db00118876f9175c60f302c" origin="Generated by Gradle"/>
+            <ignored-keys>
+               <ignored-key id="59A7C2A1BD98C013" reason="keyserver-only historical JDOM signature, expired 2023-12-06; exact artifact SHA-256 mandatory, independently verify historical signature in CI"/>
+            </ignored-keys>
          </artifact>
-         <artifact name="jdom2-2.0.6.pom">
-            <sha256 value="47b23a79fe336b741b82434c6e049d68165256e405e75c10921fd72fa8a65d8d" origin="Generated by Gradle"/>
+         <artifact name="jdom2-2.0.6.1.pom">
+            <sha256 value="55795e1018b8ae647b937967cf810a99b08582c2374e7873c128734c8c914bf3" origin="Generated by Gradle"/>
+            <ignored-keys>
+               <ignored-key id="59A7C2A1BD98C013" reason="keyserver-only historical JDOM signature, expired 2023-12-06; exact artifact SHA-256 mandatory, independently verify historical signature in CI"/>
+            </ignored-keys>
          </artifact>
       </component>
       <component group="org.jetbrains" name="annotations" version="13.0">
@@ -3166,6 +3367,14 @@
             <sha256 value="d307ca77a54e18ac1ef1aaed4e5bbe014bd2f49f29e1d2f813e47c278283195b" origin="Generated by Gradle"/>
          </artifact>
       </component>
+      <component group="org.jspecify" name="jspecify" version="1.0.1">
+         <artifact name="jspecify-1.0.1.jar">
+            <sha256 value="070d75f261fe4c5b8202508366715f7f2d4660f88c8ef7e6d3575e48c9683b66" origin="Generated by Gradle"/>
+         </artifact>
+         <artifact name="jspecify-1.0.1.module">
+            <sha256 value="6835d6ac762a99c85e6c3ba6c942be2c6997aaec98f07dedfe9917dae22bda96" origin="Generated by Gradle"/>
+         </artifact>
+      </component>
       <component group="org.junit" name="junit-bom" version="5.10.1">
          <artifact name="junit-bom-5.10.1.module">
             <sha256 value="21b0afcfffe2ecb3770f5eb00ae7a19feaee94e771fa3918173850dae78067b7" origin="Generated by Gradle"/>
@@ -3188,6 +3397,14 @@
          </artifact>
          <artifact name="junit-bom-5.11.0-M2.pom">
             <sha256 value="4a3ffc4a4edcfec2cb5d619922706a9407161798571939f854dfda73e4e17cc8" origin="Generated by Gradle"/>
+         </artifact>
+      </component>
+      <component group="org.junit" name="junit-bom" version="5.13.1">
+         <artifact name="junit-bom-5.13.1.module">
+            <sha256 value="33c07ab9724790a6e5859ba07d69117ac530439724545a81c4179e3272c75de8" origin="Generated by Gradle"/>
+         </artifact>
+         <artifact name="junit-bom-5.13.1.pom">
+            <sha256 value="fa68451ea830572ed43ffe51d75b6a05f7a5e665a602a51f49d6be02063a65f3" origin="Generated by Gradle"/>
          </artifact>
       </component>
       <component group="org.junit" name="junit-bom" version="5.13.3">
@@ -3347,9 +3564,22 @@
             <sha256 value="7e0747751e9b67e19dcb5206f04ea22cc03d250c422426402eadd03513f2c314" origin="Generated by Gradle"/>
          </artifact>
       </component>
+      <component group="org.slf4j" name="slf4j-api" version="1.7.36">
+         <artifact name="slf4j-api-1.7.36.jar">
+            <sha256 value="d3ef575e3e4979678dc01bf1dcce51021493b4d11fb7f1be8ad982877c16a1c0" origin="Generated by Gradle"/>
+         </artifact>
+         <artifact name="slf4j-api-1.7.36.pom">
+            <sha256 value="fb046a9c229437928bb11c2d27c8b5d773eb8a25e60cbd253d985210dedc2684" origin="Generated by Gradle"/>
+         </artifact>
+      </component>
       <component group="org.slf4j" name="slf4j-parent" version="1.7.30">
          <artifact name="slf4j-parent-1.7.30.pom">
             <sha256 value="11647956e48a0c5bfb3ac33f6da7e83f341002b6857efd335a505b687be34b75" origin="Generated by Gradle"/>
+         </artifact>
+      </component>
+      <component group="org.slf4j" name="slf4j-parent" version="1.7.36">
+         <artifact name="slf4j-parent-1.7.36.pom">
+            <sha256 value="bb388d37fbcdd3cde64c3cede21838693218dc451f04040c5df360a78ed7e812" origin="Generated by Gradle"/>
          </artifact>
       </component>
       <component group="org.sonatype.oss" name="oss-parent" version="7">

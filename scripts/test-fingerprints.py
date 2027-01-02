@@ -23,7 +23,7 @@ class FingerprintTests(unittest.TestCase):
     def test_committed_metadata_and_policy_regressions(self):
         path = pathlib.Path(__file__).resolve().parents[1] / "gradle/verification-metadata.xml"
         root = verify.ET.parse(path).getroot()
-        self.assertEqual(len(verify.read_pins(root)), 793)
+        self.assertEqual(len(verify.read_pins(root)), 810)
         import copy
         for mutation in ("duplicate", "alternate", "exception", "path", "short", "component"):
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
@@ -41,6 +41,22 @@ class FingerprintTests(unittest.TestCase):
                     art[0].set("value", "abc")
                 else:
                     doc[1].append(copy.deepcopy(doc[1][0]))
+                verify.read_pins(doc)
+
+    def test_scoped_pgp_exception_and_publisher_key_cannot_expand(self):
+        import copy
+        root = verify.ET.parse(pathlib.Path(__file__).resolve().parents[1] / "gradle/verification-metadata.xml").getroot()
+        for mutation in ("jdom-scope", "google-scope", "jdom-remove"):
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                doc = copy.deepcopy(root)
+                if mutation == "google-scope":
+                    for node in doc[0][-1]:
+                        if node.get("id") == "C3259D20DAEC4ACE6D57CC83340B090F727518D8":
+                            node[0].set("version", "4.0")
+                else:
+                    jdom = next(c for c in doc[1] if c.get("name") == "jdom2")
+                    if mutation == "jdom-scope": jdom[0][1][0].set("id", "0" * 16)
+                    else: jdom[0].remove(jdom[0][1])
                 verify.read_pins(doc)
 
     def test_repository_scope(self):

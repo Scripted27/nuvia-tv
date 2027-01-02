@@ -37,7 +37,11 @@ class SigningIsolationTests(unittest.TestCase):
         self.assertNotIn("environment: nuvia-validation", workflow)
         self.assertIn("keytool -genkeypair", workflow)
         self.assertIn("scripts/test-validation-upgrade.sh", workflow)
-        self.assertIn("ephemeral-upgrade-evidence", workflow)
+        self.assertIn("validation-evidence/upgrade.txt", workflow)
+        self.assertIn("tee ../validation-evidence/upgrade.txt", workflow)
+        # Evidence stays in the job log; no APK, log archive or key is uploaded.
+        self.assertNotIn("actions/upload-artifact@", workflow)
+        self.assertIn("trap 'rm -rf \"$keydir\"' EXIT", workflow)
         self.assertIn("rm -rf nuvia-tv/validation-ephemeral", workflow)
         self.assertNotIn("path: nuvia-tv/validation-ephemeral", workflow)
 

@@ -336,6 +336,28 @@ class HomeAma004Test {
         assertTrue(guard.onKeyDown("back"))
     }
 
+    @Test fun backAndEscapeHeldTogetherTriggerOnce() {
+        // Qualification MUSE-DEV-001 : Retour + Échap maintenus
+        // ensemble, relâcher l'une pendant que l'autre reste
+        // maintenue ne doit pas réarmer la garde.
+        val guard = BackKeyGuard()
+        assertTrue(guard.onKeyDown("Back"))
+        assertFalse(guard.onKeyDown("Escape"))
+        assertFalse(guard.onKeyDown("Back")) // répétition
+        guard.onKeyUp("Back")
+        assertFalse(guard.onKeyDown("Escape")) // toujours maintenue
+        guard.onKeyUp("Escape")
+        assertTrue(guard.onKeyDown("Escape"))
+    }
+
+    @Test fun backGuardRearmsAfterFocusLossReset() {
+        val guard = BackKeyGuard()
+        assertTrue(guard.onKeyDown("Back"))
+        // Perte du focus sans KeyUp : l'écran appelle reset().
+        guard.reset()
+        assertTrue(guard.onKeyDown("Back"))
+    }
+
     @Test fun heroCappedOnLowViewport() {
         assertEquals(280, homeHeroHeightDp(540, 0.60f))
         assertEquals(200, homeHeroHeightDp(360, 0.52f))
