@@ -32,6 +32,11 @@ android {
             storeType = "PKCS12"
         }
     }
+    val validationVersion = providers.gradleProperty("nuviaValidationVersionCode").orNull
+    if (validationVersion != null) {
+        require(validationRequested) { "Validation version requires signing" }
+        defaultConfig.versionCode = validationVersion.toInt().also { require(it > 0) }
+    }
     buildTypes {
         release {
             if (validationRequested) signingConfig = signingConfigs.getByName("validation")
