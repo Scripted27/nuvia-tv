@@ -14,12 +14,12 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Verify 793 pinned SHA-256 fingerprints against official repositories
+      - name: Verify 805 pinned SHA-256 fingerprints against official repositories
         run: >-
           python3 scripts/verify-dependency-fingerprints.py
           --metadata gradle/verification-metadata.xml
           --report dependency-qualification-report.json
-          --expected-count 793
+          --expected-count 805
       - name: Upload dependency qualification report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
