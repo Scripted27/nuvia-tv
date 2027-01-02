@@ -10,10 +10,10 @@ on:
 permissions:
   contents: read
 jobs:
-  sign:
+  build-unsigned:
     if: github.ref == 'refs/heads/main' && inputs.owner_approved == true
     runs-on: ubuntu-latest
-    environment: nuvia-validation
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: Scripted27/nuvia-design
-          ref: aef6fd35041a2bb116c7d3a166ce417ee5aaabac
+          ref: 79c585bab27c31432d19178314c58a5b572b9fa9
           path: nuvia-design
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
@@ -33,10 +33,51 @@ jobs:
       - run: sdkmanager "platforms;android-37.1" "build-tools;36.0.0"
       - name: Verify engine and dependency metadata
         run: |
-          test "$(git -C nuvia-design rev-parse HEAD)" = aef6fd35041a2bb116c7d3a166ce417ee5aaabac
+          test "$(git -C nuvia-design rev-parse HEAD)" = 79c585bab27c31432d19178314c58a5b572b9fa9
           test -s nuvia-tv/gradle/verification-metadata.xml
           git -C nuvia-tv ls-files --error-unmatch gradle/verification-metadata.xml
           test -z "$(git -C nuvia-tv status --porcelain -- gradle/verification-metadata.xml)"
+      - name: Assemble unsigned validation pair (no signing secrets)
+        working-directory: nuvia-tv
+        run: bash scripts/build-validation-apks.sh
+      - name: Transfer unsigned pair within this run
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: unsigned-validation-pair
+          path: nuvia-tv/validation-unsigned/
+          if-no-files-found: error
+          retention-days: 1
+  sign:
+    needs: build-unsigned
+    if: github.ref == 'refs/heads/main' && inputs.owner_approved == true
+    runs-on: ubuntu-latest
+    environment: nuvia-validation
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: nuvia-tv
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+      - run: sdkmanager "platforms;android-37.1" "build-tools;36.0.0"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: unsigned-validation-pair
+          path: nuvia-tv/validation-unsigned
+      - name: Verify artifact provenance and unsigned pair
+        working-directory: nuvia-tv/validation-unsigned
+        run: |
+          set -euo pipefail
+          test "$(cat source-commit.txt)" = "$GITHUB_SHA"
+          test "$(wc -l < SHA256SUMS)" = 2
+          grep -Eq '^[0-9a-f]{64}  nuvia-unsigned-1\.apk$' SHA256SUMS
+          grep -Eq '^[0-9a-f]{64}  nuvia-unsigned-2\.apk$' SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+          test "$(find . -maxdepth 1 -type f | wc -l)" = 4
       - name: Validate owner encryption key before signing
         env:
           PUBLIC_KEY: ${{ vars.NUVIA_VALIDATION_RECIPIENT_PUBLIC_KEY }}
@@ -47,14 +88,37 @@ jobs:
           ring="$(mktemp -d)"
           printf '%s\n' "GNUPGHOME=$ring" >> "$GITHUB_ENV"
           bash nuvia-tv/scripts/validate-recipient-key.sh "$ring"
-      - name: Build and verify signed validation APKs
+      - name: Sign on isolated runner (no Gradle or candidate build scripts)
         working-directory: nuvia-tv
         env:
           NUVIA_KEYSTORE_BASE64: ${{ secrets.NUVIA_KEYSTORE_BASE64 }}
           NUVIA_KEYSTORE_PASSWORD: ${{ secrets.NUVIA_KEYSTORE_PASSWORD }}
           NUVIA_KEY_ALIAS: ${{ secrets.NUVIA_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          : "${NUVIA_KEYSTORE_BASE64:?}"
+          : "${NUVIA_KEYSTORE_PASSWORD:?}"
+          : "${NUVIA_KEY_ALIAS:?}"
+          umask 077
+          keydir="$(mktemp -d)"
+          trap 'rm -rf "$keydir"' EXIT
+          printf '%s' "$NUVIA_KEYSTORE_BASE64" | base64 --decode > "$keydir/validation.p12"
+          unset NUVIA_KEYSTORE_BASE64
+          test -s "$keydir/validation.p12"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p validation-output
+          for version in 1 2; do
+            "$tools/zipalign" -P 16 -f 4 "validation-unsigned/nuvia-unsigned-$version.apk" "$keydir/aligned.apk"
+            "$tools/apksigner" sign --ks "$keydir/validation.p12" --ks-type PKCS12 \
+              --ks-key-alias "$NUVIA_KEY_ALIAS" --ks-pass env:NUVIA_KEYSTORE_PASSWORD \
+              --key-pass env:NUVIA_KEYSTORE_PASSWORD --v2-signing-enabled true \
+              --out "validation-output/nuvia-validation-$version.apk" "$keydir/aligned.apk"
+          done
+      - name: Verify signed package, certificate and versions
+        working-directory: nuvia-tv
+        env:
           NUVIA_EXPECTED_CERT_SHA256: ${{ secrets.NUVIA_EXPECTED_CERT_SHA256 }}
-        run: bash scripts/build-validation-apks.sh
+        run: bash scripts/verify-validation-apks.sh validation-output/nuvia-validation-1.apk validation-output/nuvia-validation-2.apk
       - name: Start dedicated Android TV emulator and verify signed upgrade
         env:
           NUVIA_EXPECTED_CERT_SHA256: ${{ secrets.NUVIA_EXPECTED_CERT_SHA256 }}
@@ -154,5 +218,5 @@ jobs:
       - name: Remove temporary signing output
         if: always()
         run: |
-          rm -rf nuvia-tv/validation-output nuvia-tv/app/build/outputs/apk/release
+          rm -rf nuvia-tv/validation-output nuvia-tv/validation-unsigned
           if [[ -n "${GNUPGHOME:-}" ]]; then rm -rf "$GNUPGHOME"; fi

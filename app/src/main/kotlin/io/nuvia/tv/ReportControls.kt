@@ -14,6 +14,8 @@ import io.nuvia.tv.feature.settings.*
 import kotlinx.coroutines.*
 import java.io.IOException
 
+internal enum class ReportLaunchResult { STARTED, REFUSED, UNAVAILABLE }
+
 internal class ReportControls {
     var report by mutableStateOf<LocalReport?>(null)
     var pending by mutableStateOf<DiagnosticsExportRequest?>(null)
@@ -23,6 +25,24 @@ internal class ReportControls {
         pending = null
         report = null
         asking = false
+    }
+    /** Does not start a picker unless an unexpired, confirmed snapshot is present. */
+    fun requestSave(request: DiagnosticsExportRequest, now: Long, launch: (String) -> Unit): ReportLaunchResult {
+        val bytes = report?.checkedBytes(request, now)
+        if (pending != null || bytes == null) {
+            bytes?.fill(0)
+            clear()
+            return ReportLaunchResult.REFUSED
+        }
+        bytes.fill(0)
+        pending = request
+        return try {
+            launch("nuvia-diagnostics.txt")
+            ReportLaunchResult.STARTED
+        } catch (_: RuntimeException) {
+            clear()
+            ReportLaunchResult.UNAVAILABLE
+        }
     }
     val state: DiagnosticsUiState get() =
         if (pending != null) DiagnosticsUiState.Sharing else report?.ui ?: DiagnosticsUiState.Idle
@@ -100,20 +120,10 @@ internal fun LocalReportControls(
         }
     }
     content(controls) { request ->
-        val report = controls.report
-        if (controls.pending == null && report != null &&
-            report.checkedBytes(request, System.currentTimeMillis())?.also { it.fill(0) } != null
-        ) {
-            controls.pending = request
-            try {
-                save.launch("nuvia-diagnostics.txt")
-            } catch (_: RuntimeException) {
-                controls.clear()
-                notifyUser("Sélecteur de documents indisponible")
-            }
-        } else {
-            controls.clear()
-            notifyUser("Enregistrement refusé")
+        when (controls.requestSave(request, System.currentTimeMillis()) { save.launch(it) }) {
+            ReportLaunchResult.STARTED -> Unit
+            ReportLaunchResult.REFUSED -> notifyUser("Enregistrement refusé")
+            ReportLaunchResult.UNAVAILABLE -> notifyUser("Sélecteur de documents indisponible")
         }
     }
 }

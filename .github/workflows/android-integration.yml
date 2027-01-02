@@ -3,7 +3,7 @@ on:
   push:
     branches: [integration/android-foundation, integration/architect-v34]
   pull_request:
-    branches: [integration/architect-v34, integration/host-ui-consolidation-v34, security/lum-014-validation-v34, security/diagnostic-redaction-v34, security/lum-015-cumulative-v34]
+    branches: [main, integration/architect-v34, integration/host-ui-consolidation-v34, security/lum-014-validation-v34, security/diagnostic-redaction-v34, security/lum-015-cumulative-v34]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: Scripted27/nuvia-design
-          ref: aef6fd35041a2bb116c7d3a166ce417ee5aaabac
+          ref: 79c585bab27c31432d19178314c58a5b572b9fa9
           path: nuvia-design
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
@@ -29,7 +29,7 @@ jobs:
       - run: sdkmanager "platforms;android-36" "platforms;android-37.1"
 
       - name: Verify engine pin
-        run: test "$(git -C nuvia-design rev-parse HEAD)" = aef6fd35041a2bb116c7d3a166ce417ee5aaabac
+        run: test "$(git -C nuvia-design rev-parse HEAD)" = 79c585bab27c31432d19178314c58a5b572b9fa9
       - name: Require committed dependency metadata
         working-directory: nuvia-tv
         run: |

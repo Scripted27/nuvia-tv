@@ -1,30 +1,67 @@
-![Nuvia TV — accueil Android TV](docs/assets/nuvia-tv.svg)
+![Nuvia TV — Votre accueil Android TV](docs/showcase/cover.svg)
 
-# Nuvia TV
+<p align="center"><strong>Vos applications préférées à portée de télécommande.</strong></p>
 
-**Retrouver ses applications, lancer un favori et revenir à l’accueil avec la télécommande.** Nuvia TV est un lanceur Android TV qui adapte ses écrans aux fonctions réellement disponibles sur l’appareil.
+<p align="center"><a href="#telecommande">Télécommande</a> · <a href="#apparence">Apparence</a> · <a href="#validation">Tests</a> · <a href="#developpement">Code source</a></p>
 
-[Découvrir le projet](#au-quotidien) · [Compiler](#compilation) · [Architecture](docs/MASTER.md) · [Intégration](docs/integration/assembly.md)
+Nuvia TV est un écran d’accueil pour Android TV. Choisissez vos favoris à la télécommande et retrouvez le premier en grand, prêt à ouvrir. Le catalogue et les favoris fonctionnent hors ligne, sans compte.
 
-> **Alpha de développement** · Android 7.0 et plus (API 24) · `io.nuvia.tv`  
-> La qualification sur appareil physique reste à effectuer. Aucun APK officiel n’est distribué.
+![Accueil Nuvia TV avec Live TV en premier favori et le bouton Ouvrir](docs/showcase/favorite.jpg)
 
-## Au quotidien
+*Accueil après l’ajout de Live TV aux favoris. Les trois captures de cette page proviennent de la [version alpha sur émulateur Android TV 36](https://github.com/Scripted27/nuvia-tv/actions/runs/53217850973).*
 
-| Écran | Utilisation |
+<a id="telecommande"></a>
+## De la liste des applications à l’accueil
+
+Ouvrez **Applications** et déplacez le cadre bleu sur une tuile. Appuyez sur **Menu** pour l’ajouter aux favoris, puis sur **Retour** pour la retrouver à l’accueil. Le choix reste enregistré à la relance de Nuvia TV.
+
+![Catalogue des applications installées, avec le focus sur Live TV](docs/showcase/apps.jpg)
+
+![Dans Applications, les flèches déplacent le focus, OK ouvre une application, Menu modifie les favoris et Retour ramène à l’accueil](docs/showcase/remote.svg)
+
+Quand vous retirez le favori sélectionné, le focus passe au voisin. Si c’était le dernier, il remonte sur **Applications**. Si vous êtes déjà dans l’en-tête, la sélection reste là où vous l’avez placée.
+
+<a id="apparence"></a>
+## Une interface adaptée à votre téléviseur
+
+Dans **Réglages → Apparence**, choisissez le niveau d’effets visuels. Le profil **Réduit** privilégie les surfaces simples. **Équilibré** adapte les effets disponibles à l’appareil. **Enrichi** active davantage d’effets lorsque le matériel le permet. **Personnalisé** vous laisse ajuster le rendu.
+
+![Réglages d’apparence de Nuvia TV, avec le profil Équilibré actif](docs/showcase/settings.jpg)
+
+### Sur une box ou un téléviseur
+
+- **Applications et favoris** restent disponibles sans connexion. Les applications lancées peuvent avoir leurs propres besoins réseau.
+- **Sources TV** apparaît lorsque le système fournit une source exploitable. L’application Live TV visible dans les captures est une application installée, pas une preuve de réception vidéo.
+- **Accueil par défaut** dépend des réglages Android et du constructeur. Nuvia TV ne force pas le remplacement du lanceur système.
+
+<a id="validation"></a>
+## Où en est le projet ?
+
+**Alpha en développement.** Aucun APK officiel n’est proposé au téléchargement. La validation sur appareil physique et la conservation des données après mise à jour restent à confirmer.
+
+| Vérification sur [`56c9583`](https://github.com/Scripted27/nuvia-tv/commit/56c958354c088c67789d5d6ffadd7f15a04c91dd) | Résultat |
+| --- | ---: |
+| Tests JVM sur dix modules | **435 / 435** |
+| Tests instrumentés sur Android TV 36 | **31 / 31** |
+
+[Consulter le rapport de compilation et les tests](https://github.com/Scripted27/nuvia-tv/actions/runs/53217850973)
+
+<a id="developpement"></a>
+## Développement
+
+Nuvia TV utilise **Kotlin** et **Jetpack Compose**. Le moteur [Nuvia Design](https://github.com/Scripted27/nuvia-design/pull/13) fournit les composants visuels. L’application prend en charge les favoris, le catalogue et les services Android.
+
+| Pour explorer | Accès |
 | --- | --- |
-| [Accueil](feature/home/) | Retrouver les favoris et ouvrir directement le premier depuis la bannière. |
-| [Applications](feature/apps/) | Parcourir le catalogue local, lancer une application avec **OK** et modifier ses favoris avec **Menu**. |
-| [Réglages](feature/settings/) | Choisir un profil de rendu et accéder aux réglages système que l’appareil sait ouvrir. |
-| [Sources TV](feature/live/) | Accéder aux entrées utilisables quand la plateforme en détecte. La rubrique disparaît en leur absence. |
+| Compiler la version alpha | [Code et instructions](https://github.com/Scripted27/nuvia-tv/tree/integration/architect-v34#compilation) |
+| Comprendre les modules | [Architecture](https://github.com/Scripted27/nuvia-tv/blob/56c958354c088c67789d5d6ffadd7f15a04c91dd/docs/MASTER.md) |
+| Suivre le développement | [Intégration Android TV](https://github.com/Scripted27/nuvia-tv/pull/19) |
 
-L’accueil fonctionne sans compte ni connexion réseau. Les préférences sont stockées localement. Le choix du lanceur par défaut reste sous le contrôle d’Android et de l’utilisateur.
+Android 7.0 minimum (API 24) · `io.nuvia.tv` · [Scripted27](https://github.com/Scripted27)
 
-## Architecture
+## Propriété intellectuelle et sécurité
 
-L’[application](app/) assemble les écrans et gère le cycle de vie. Le [modèle Kotlin](core/model/) définit les contrats du catalogue, des applications et des capacités. La [plateforme Android](platform/android/) assure la découverte des applications, le lancement, la persistance et les interactions système.
-
-Le [module de liaison](design/bridge/) donne accès à [Nuvia Design](https://github.com/Scripted27/nuvia-design), le moteur Compose partagé. Le workflow vérifie sa révision avant compilation.
+Copyright © 2026–2027 Belkacem BENSMAÏNE. Tous droits réservés. Dépôt public consultable, non open source. Voir la [licence propriétaire](LICENSE), les [notices tierces](NOTICE), les [conditions de contribution](CONTRIBUTING.md) et la [politique de sécurité](SECURITY.md). Les droits des tiers, les conditions GitHub et les exceptions légales applicables restent préservés.
 
 ## Compilation
 
@@ -33,7 +70,7 @@ Préparer JDK 17 et Gradle 9.9.4. Pour la compilation Android, installer les pla
 **1. Vérifier les contrats Kotlin seuls**
 
 ```sh
-gradle --no-daemon :core:model:test :feature:updates:test \
+./gradlew --no-daemon --dependency-verification strict :core:model:test :feature:updates:test \
   :feature:diagnostics:test :feature:provisioning:test
 ```
 
@@ -41,20 +78,17 @@ gradle --no-daemon :core:model:test :feature:updates:test \
 
 ```sh
 git clone https://github.com/Scripted27/nuvia-design.git ../nuvia-design
-git -C ../nuvia-design checkout --detach aef6fd35041a2bb116c7d3a166ce417ee5aaabac
+git -C ../nuvia-design checkout --detach 79c585bab27c31432d19178314c58a5b572b9fa9
 ```
 
 **3. Assembler et tester l’interface**
 
 ```sh
-gradle --no-daemon -PandroidBuild=true :app:assembleDebug \
+./gradlew --no-daemon --dependency-verification strict -PandroidBuild=true :app:assembleDebug \
   :feature:home:testDebugUnitTest :feature:settings:testDebugUnitTest
 ```
 
 Le fichier de développement se trouve dans `app/build/outputs/apk/debug/`. Le [workflow Android TV](.github/workflows/android-integration.yml) détaille les tests instrumentés et le parcours sur émulateur.
 
-## État de validation
 
-La [PR d’intégration](https://github.com/Scripted27/nuvia-tv/pull/19) rassemble les changements en cours. Les [diagnostics](feature/diagnostics/), le [provisionnement](feature/provisioning/) et les [mises à jour](feature/updates/) disposent de contrats testables. Leur validation de bout en bout reste ouverte, de même que la signature durable et la conservation des données après mise à jour.
-
-[Contribuer](AGENTS.md) · [Référence du moteur](docs/integration/engine-baseline.md) · [Compatibilité matérielle](platform/android/COMPATIBILITY-MATRIX.md)
+Qualification de cette candidate : voir [NUV-LUM-016](docs/evidence/nuv-lum-016.md). Les mesures ci-dessus sont historiques et non une qualification du SHA courant.

@@ -17,3 +17,8 @@ signing.properties
 .env
 .env.*
 !.env.example
+
+# Ephemeral validation outputs
+validation-output/
+validation-unsigned/
+validation-evidence/

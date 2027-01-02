@@ -16,31 +16,13 @@ android {
         versionName = "0.1.0-alpha.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    val validationStore = providers.environmentVariable("NUVIA_KEYSTORE_PATH").orNull
-    val validationPassword = providers.environmentVariable("NUVIA_KEYSTORE_PASSWORD").orNull
-    val validationAlias = providers.environmentVariable("NUVIA_KEY_ALIAS").orNull
-    val validationRequested = listOf(validationStore, validationPassword, validationAlias).any { it != null }
-    if (validationRequested) {
-        require(listOf(validationStore, validationPassword, validationAlias).all { !it.isNullOrBlank() }) {
-            "Incomplete validation signing configuration"
-        }
-        signingConfigs.create("validation") {
-            storeFile = file(requireNotNull(validationStore))
-            storePassword = validationPassword
-            keyAlias = validationAlias
-            keyPassword = validationPassword
-            storeType = "PKCS12"
-        }
-    }
     val validationVersion = providers.gradleProperty("nuviaValidationVersionCode").orNull
     if (validationVersion != null) {
-        require(validationRequested) { "Validation version requires signing" }
         defaultConfig.versionCode = validationVersion.toInt().also { require(it in 1..2) }
         defaultConfig.versionName = "0.1.0-alpha.validation.$validationVersion"
     }
     buildTypes {
         release {
-            if (validationRequested) signingConfig = signingConfigs.getByName("validation")
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }

@@ -21,3 +21,4 @@ jobs:
           python3 -m py_compile scripts/validation-upgrade-probe.py
           python3 scripts/test-validation-apk-verifier.py
           python3 scripts/test-recipient-key.py
+          python3 scripts/test-signing-isolation.py
