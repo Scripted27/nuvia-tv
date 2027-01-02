@@ -68,6 +68,25 @@ jobs:
           AAPT="$(dirname "$SIGNER")/aapt"
           test -x "$AAPT"
           "$AAPT" dump permissions "$APK"
+          "$AAPT" dump permissions "$APK" > "$RUNNER_TEMP/nuvia-apk-permissions.txt"
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          raw = Path(os.environ["RUNNER_TEMP"], "nuvia-apk-permissions.txt").read_text()
+          lines = [line.strip() for line in raw.splitlines() if line.strip().startswith("uses-permission")]
+          actual = set()
+          for line in lines:
+              match = re.fullmatch(r"uses-permission(?:-sdk-23)?: name='([^']+)'(?: .*)?", line)
+              if not match:
+                  raise SystemExit("Unrecognized permission output")
+              actual.add(match.group(1))
+          allowed = {"io.nuvia.tv.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}
+          if "package: io.nuvia.tv" not in raw.splitlines() or not allowed.issubset(actual):
+              raise SystemExit("Unexpected APK package or missing expected receiver guard")
+          if actual - allowed:
+              raise SystemExit("Unreviewed APK permissions: " + ", ".join(sorted(actual - allowed)))
+          print("APK permission allowlist passed:", sorted(actual))
+          PY
           "$AAPT" dump badging "$APK" | sed -n '1p'
       - name: Upload graphical host APK
         uses: actions/upload-artifact@v4
