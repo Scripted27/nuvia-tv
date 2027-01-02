@@ -4,7 +4,7 @@ on:
   push:
     branches: [integration/android-foundation, integration/architect-v34]
   pull_request:
-    branches: [integration/architect-v34, integration/host-ui-consolidation-v34, security/lum-014-validation-v34, security/diagnostic-redaction-v34, security/lum-015-cumulative-v34]
+    branches: [integration/architect-v34, integration/host-ui-consolidation-v34, security/lum-014-validation-v34, security/diagnostic-redaction-v34, security/lum-015-cumulative-v34, integration/lum-016-tv-candidate]
   workflow_dispatch:
 permissions:
   contents: read

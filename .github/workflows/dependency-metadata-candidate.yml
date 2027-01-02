@@ -5,10 +5,16 @@ name: Dependency metadata candidate
 # official repositories (see dependency-verification.yml).
 on:
   workflow_dispatch:
+  # Temporary bootstrap: workflow_dispatch is unavailable until this file
+  # reaches the default branch, so the security branch qualifies through
+  # its draft pull request to the candidate branch.
+  pull_request:
+    branches: [integration/lum-016-tv-candidate]
 permissions:
   contents: read
 jobs:
   collect:
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'security/nuv-sec-001-tv'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

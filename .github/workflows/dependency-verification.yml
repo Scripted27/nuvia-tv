@@ -2,7 +2,7 @@ name: Dependency verification
 on:
   workflow_call:
   pull_request:
-    branches: [integration/architect-v34, integration/host-ui-consolidation-v34, security/lum-015-cumulative-v34]
+    branches: [integration/architect-v34, integration/host-ui-consolidation-v34, security/lum-015-cumulative-v34, integration/lum-016-tv-candidate]
   workflow_dispatch:
 permissions:
   contents: read
