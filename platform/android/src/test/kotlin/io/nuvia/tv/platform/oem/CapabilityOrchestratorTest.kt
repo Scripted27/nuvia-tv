@@ -14,7 +14,7 @@ import org.junit.Test
 class CapabilityOrchestratorTest {
 
     private fun cap(id: String, access: OemAccessClass = OemAccessClass.NONE) =
-        OemCapability(id, id, access, fallback = "fallback", owner = "Noisette")
+        OemCapability(id, id, access, fallback = "fallback", owner = "Android")
 
     private fun state(id: String, s: OemGrantState) =
         OemCapabilityState(cap(id), s, "probe")
@@ -126,7 +126,7 @@ class CapabilityOrchestratorTest {
     }
 
     @Test
-    fun authorizationChangesExcludeNoneRowsForLumo() {
+    fun authorizationChangesExcludeNoneRowsForDiagnostics() {
         var granted = false
         val orchestrator = CapabilityOrchestrator {
             listOf(

@@ -291,4 +291,15 @@ class PremiumSettingsStateTest {
         assertEquals(12, premiumRowContentPaddingDp(12, 6f))
         assertEquals(21, premiumRowContentPaddingDp(12, 20.2f))
     }
+
+    @Test fun premiumTileDescriptionSingleAnnouncement() {
+        assertEquals(
+            "Profil Équilibré, actif. Appuyer pour conserver ce profil.",
+            premiumTileContentDescription("Équilibré", selected = true),
+        )
+        assertEquals(
+            "Profil Réduit. Appuyer pour appliquer ce profil.",
+            premiumTileContentDescription("Réduit", selected = false),
+        )
+    }
 }

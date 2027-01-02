@@ -1,6 +1,6 @@
-# NUV-NOI-006 — Rapport de compatibilité (Noisette)
+# NUV-NOI-006 — Rapport de compatibilité (couche plateforme)
 
-Branche `feat/noisette-oem-integration`, PR10 brouillon empilée sur PR7
+Branche la branche de plateforme correspondante, PR10 brouillon empilée sur PR7
 (`f3d7aed`, NUV-NOI-005), tête de départ de cette complétion `300a2a3`.
 SHA final et CI tête exacte : description PR10 mise à jour après push.
 Périmètre `platform/android/**` uniquement : aucun Gradle racine, aucun
@@ -12,7 +12,7 @@ contrat `core:model` modifié, aucune permission déclarée, aucune fusion.
 val provider: DeviceCapabilityProvider =
     AndroidDeviceCapabilityProvider(context) // adaptateurs vérifiés optionnels
 val capabilities = provider.snapshot()
-// capabilities.showLive gate la navigation Live (Amande),
+// capabilities.showLive gate la navigation Live (couche interface),
 // capabilities.settings = kinds réellement offerables,
 // PassthroughTvViewSession.state: StateFlow<TvViewState> pilote la surface.
 ```

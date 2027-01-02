@@ -1,7 +1,9 @@
 name: Android integration
 on:
   push:
-    branches: [integration/android-foundation]
+    branches: [integration/android-foundation, integration/architect-v34]
+  pull_request:
+    branches: [integration/architect-v34]
   workflow_dispatch:
 permissions:
   contents: read
@@ -9,26 +11,47 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           path: nuvia-tv
-      - uses: actions/checkout@v4
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: Scripted27/nuvia-design
-          ref: f1311d816b17f75cf6076834f74ef8c013d83534
+          ref: aef6fd35041a2bb116c7d3a166ce417ee5aaabac
           path: nuvia-design
           persist-credentials: false
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v4
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
       - run: sdkmanager "platforms;android-36" "platforms;android-37.1"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           gradle-version: '9.9.4'
       - name: Verify engine pin
-        run: test "$(git -C nuvia-design rev-parse HEAD)" = f1311d816b17f75cf6076834f74ef8c013d83534
+        run: test "$(git -C nuvia-design rev-parse HEAD)" = aef6fd35041a2bb116c7d3a166ce417ee5aaabac
+      - name: Generate dependency verification review evidence
+        if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.head_ref == 'security/apk-permission-gate-v34' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        working-directory: nuvia-tv
+        run: |
+          gradle --no-daemon -PandroidBuild=true --write-verification-metadata sha256 :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :platform:android:testDebugUnitTest :feature:home:testDebugUnitTest :feature:apps:testDebugUnitTest :feature:settings:testDebugUnitTest :feature:live:testDebugUnitTest :core:model:test :feature:updates:test :feature:diagnostics:test :feature:provisioning:test
+          test -s gradle/verification-metadata.xml
+      - name: Upload dependency verification review evidence
+        if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.head_ref == 'security/apk-permission-gate-v34' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dependency-verification-unreviewed
+          path: |
+            nuvia-tv/gradle/verification-metadata.xml
+            nuvia-design/gradle/verification-metadata.xml
+          if-no-files-found: error
+      - name: Remove generated unreviewed metadata before normal tests
+        if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.head_ref == 'security/apk-permission-gate-v34' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        run: |
+          git -C nuvia-tv restore -- gradle/verification-metadata.xml 2>/dev/null || rm -f nuvia-tv/gradle/verification-metadata.xml
+          git -C nuvia-design restore -- gradle/verification-metadata.xml 2>/dev/null || rm -f nuvia-design/gradle/verification-metadata.xml
       - name: Test contracts, platform, UI and graphical host
         working-directory: nuvia-tv
         run: >-
@@ -37,6 +60,7 @@ jobs:
           :platform:android:testDebugUnitTest :feature:home:testDebugUnitTest :feature:apps:testDebugUnitTest
           :feature:settings:testDebugUnitTest :feature:live:testDebugUnitTest :app:testDebugUnitTest
           :app:assembleDebug :app:assembleDebugAndroidTest :platform:android:assembleDebugAndroidTest
+          :feature:home:assembleDebugAndroidTest :feature:settings:assembleDebugAndroidTest
       - name: Report executed JVM tests
         working-directory: nuvia-tv
         run: |
@@ -66,14 +90,26 @@ jobs:
           AAPT="$(dirname "$SIGNER")/aapt"
           test -x "$AAPT"
           "$AAPT" dump permissions "$APK"
+          "$AAPT" dump permissions "$APK" > "$RUNNER_TEMP/nuvia-apk-permissions.txt"
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          raw = Path(os.environ["RUNNER_TEMP"], "nuvia-apk-permissions.txt").read_text()
+          lines = [line.strip() for line in raw.splitlines() if line.strip().startswith("uses-permission")]
+          actual = set()
+          for line in lines:
+              match = re.fullmatch(r"uses-permission(?:-sdk-23)?: name='([^']+)'(?: .*)?", line)
+              if not match:
+                  raise SystemExit("Unrecognized permission output")
+              actual.add(match.group(1))
+          allowed = {"io.nuvia.tv.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}
+          if "package: io.nuvia.tv" not in raw.splitlines() or not allowed.issubset(actual):
+              raise SystemExit("Unexpected APK package or missing expected receiver guard")
+          if actual - allowed:
+              raise SystemExit("Unreviewed APK permissions: " + ", ".join(sorted(actual - allowed)))
+          print("APK permission allowlist passed:", sorted(actual))
+          PY
           "$AAPT" dump badging "$APK" | sed -n '1p'
-      - name: Upload graphical host APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: nuvia-tv-graphical-host
-          path: nuvia-tv/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-
       - name: Start Android TV API 36 emulator and validate launcher
         run: |
           set -Eeuo pipefail
@@ -181,10 +217,17 @@ jobs:
           adb logcat -b crash -d > artifacts/crashes.txt
           if grep -Fq 'Process: io.nuvia.tv,' artifacts/crashes.txt; then exit 1; fi
           cd nuvia-tv
-          gradle --no-daemon -PandroidBuild=true :app:connectedDebugAndroidTest :platform:android:connectedDebugAndroidTest --continue
+          gradle --no-daemon -PandroidBuild=true :app:connectedDebugAndroidTest :platform:android:connectedDebugAndroidTest :feature:home:connectedDebugAndroidTest :feature:settings:connectedDebugAndroidTest --continue
+      - name: Upload tested debug APK (not a release)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: nuvia-tv-graphical-host
+          path: nuvia-tv/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
       - name: Save emulator evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: graphical-tv-evidence
           path: |

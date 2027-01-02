@@ -129,17 +129,17 @@ arrêt sur signature incompatible, aucune désinstallation de
 contournement, aucune modification du HOME, annonce MiBox avec
 accusés avant prise.
 
-- Lumo (diagnostics/autorisations) : nouveau refus typé
+- contrats qualité (diagnostics/autorisations) : nouveau refus typé
   `CONTENT_BLOCKED` et marque `contentBlockedInputId` à
   journaliser comme blocage, pas comme refus utilisateur ;
   comptes de tests à annoncer 118 unitaires / 21 instrumentés
   plateforme ; APK B et continuité de signature restent sa porte.
-- Amande (interface) : un refus de syntonisation ne remplace
+- couche interface (interface) : un refus de syntonisation ne remplace
   plus l'état d'une session en cours (l'UI garde la source
   affichée) ; reprise refusée `CONTENT_BLOCKED`/`NOT_CONNECTED`
   = rester sur l'état pause avec raison typée ; disparition de
   source inchangée (marque par id TvInput réel).
-- Pistache (moteur premium) : aucun changement de contrat
+- moteur UI (moteur premium) : aucun changement de contrat
   d'affichage ; surface masquée/silencieuse garantie sur
   pause, déconnexion, blocage et libération, y compris
   répétés ; mesures moteur toujours via protocoles NOI-011

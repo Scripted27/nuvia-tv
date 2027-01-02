@@ -1,5 +1,5 @@
 # Plan maître Nuvia TV
-Statut : proposition initiale, non compilée. Package io.nuvia.tv. Référence : https://github.com/Scripted27/nuvia-design/pull/3 (branche feat/core-contracts-prototype, base docs/engine-foundation-v1). Le SHA de tête exact reste à relever avant intégration.
+Statut : intégration alpha INT-V34 sur branche dédiée, aucune distribution officielle. Package `io.nuvia.tv`. Le moteur est épinglé à `aef6fd35041a2bb116c7d3a166ce417ee5aaabac`. Voir [l'état d'assemblage](integration/assembly.md).
 ## Architecture
 Kotlin, Compose, JDK 17 à vérifier contre la toolchain du moteur, Gradle Kotlin DSL, catalogue de versions, StateFlow, DataStore, injection manuelle. Modules : app (composition), core:model (Kotlin pur), platform:android (API système), design:bridge (seul accès engine-core/engine-ui), feature:home, feature:apps, feature:settings. Ne créer des modules supplémentaires que si justifiés. Dépendances orientées vers core:model; aucune dépendance inverse du moteur. SDK min 24 proposé en cohérence avec les démos, à valider. Ne pas figer des versions Gradle/AGP non résolues.
 ## Lots et propriétaires (rôles à attribuer)
@@ -16,9 +16,9 @@ Kotlin, Compose, JDK 17 à vérifier contre la toolchain du moteur, Gradle Kotli
 ## Ordre
 M0 et M1 d'abord, M2/M4/M6 peuvent préparer leurs contrats et tests en parallèle. M3 et M5 consomment les contrats validés. M7 intègre sur branche dédiée après revue. Ne pas bloquer l'interface sur le réseau ni sur une découverte de capacités.
 ## Contrats
-Identité application = package + activité (profil courant seulement au MVP). Catalogue et lancement séparés. Les erreurs sont explicites, jamais assimilées à un catalogue vide. Le moteur possède tokens, effets, focus et politique de capacités; le launcher possède données, actions et persistance. Ne pas créer un second moteur. Le contrat initial core/model est un brouillon à tester et ratifier.
+Identité application = package + activité (profil courant seulement au MVP). Catalogue et lancement séparés. Les erreurs sont explicites, jamais assimilées à un catalogue vide. Le moteur possède tokens, effets, focus et politique de capacités; le launcher possède données, actions et persistance. Ne pas créer un second moteur. Les contrats core:model existants sont utilisés par le socle ; toute évolution exige revue et tests.
 ## Capacités et sécurité
-BOX : Live absent. TV/projecteur : Live seulement si source réellement exploitable selon moteur et plateforme. Ne pas inventer HDMI/CEC, contrôle volume, accès TNT, recommandations ou permissions. Aucun accès privilégié, service d'accessibilité, QUERY_ALL_PACKAGES ou réseau par défaut sans justification et revue. Pas de télémétrie par défaut. Ne pas forcer le launcher par ADB sur appareil utilisateur.
+BOX sans source physique exploitable : Live absent ; le type commercial du matériel ne décide pas à lui seul. TV/projecteur : Live seulement si source réellement exploitable selon moteur et plateforme. Ne pas inventer HDMI/CEC, contrôle volume, accès TNT, recommandations ou permissions. Aucun accès privilégié, service d'accessibilité, QUERY_ALL_PACKAGES ou réseau par défaut sans justification et revue. Pas de télémétrie par défaut. Ne pas forcer le launcher par ADB sur appareil utilisateur.
 ## Performance
 Mesurer démarrage froid/chaud, frame timing, jank, PSS/RSS, taille APK, cache et stabilité sur émulateur et box réelle 1,5 Go si disponible. Consigner SHA, appareil, API, résolution, renderer, scénario, répétitions et données brutes. Pas de seuil arbitraire avant baseline. Images dimensionnées, cache borné par profil mesuré, annulation des chargements hors écran, repli opaque si flou non adapté. Aucun I/O lourd sur thread UI.
 ## Validation
@@ -27,3 +27,12 @@ Tests catalogue vide, désinstallation pendant sélection, application inaccessi
 Chaque PR indique SHA base et moteur, fichiers, contrats, commandes exécutées, résultats exacts, artefacts, limitations, licences tierces/NOTICE, risques, tâches restantes. Toute modification hors périmètre exige accord intégrateur. Pas de licence du nouveau dépôt choisie sans propriétaire; documenter autorisation d'utilisation du moteur propriétaire et notices applicables avant distribution.
 ## Définition de terminé
 Build reproductible, tests verts réellement exécutés, parcours TV prouvés, aucune dépendance historique, revue de frontière, aucune régression connue non documentée. Pas de fusion automatique.
+
+## Intégration et portes de validation
+
+- Étapes moteur, politiques diagnostics/provisionnement, raccordement Android et interface : sources candidates reprises sur la branche INT-V34. Vérification CI sur la tête courante requise.
+- Composition hôte : raccordement opérationnel des diagnostics, stockage du consentement, export sur geste et preuve de révocation restent à qualifier. Les mises à jour restent indisponibles sans canal vérifié.
+- CI Android complète, tests par module et instrumentation TV exigés. Les mesures d'émulateur SwiftShader ne constituent pas une preuve de performance physique.
+- Un seul produit intégré signé avec une clé durable de validation distincte de production. Aucun APK intermédiaire à installer. Vérifier SHA source, CI, artefact, SHA-256 APK final, certificat, taille, package, versions et permissions.
+- Qualifier les 13 scénarios physiques seulement après levée explicite de la porte technique. La continuité de mise à jour sera testée sur une version suivante de même certificat et versionCode supérieur. L'ancienne signature incompatible ne peut pas être présentée comme une continuité historique.
+- Aucune réinitialisation de matériel, aucune clé privée dans Git ou les journaux, aucune publication ni fusion finale sans décision du propriétaire.

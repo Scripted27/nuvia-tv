@@ -1,16 +1,16 @@
 # NUV-LUM-001 — tranche 1 : contrats et tests de mise à jour
 
-Date : 2027-01-01. Base : `foundation/muses-bootstrap` à `223cc65`
+Date : 2027-01-01. Base : `socle initial` à `223cc65`
 (main `12ae8c6`, PR n°1 tête `223cc65`). Branche locale préparée :
 `feature/updates-contracts`. Aucun push, aucune fusion, aucune dépense.
 
 ## Analyse CI existante
 
 Workflow unique `Core model` (`.github/workflows/core-model.yml`) :
-déclencheurs `pull_request` et `push` sur `foundation/muses-bootstrap`,
+déclencheurs `pull_request` et `push` sur `socle initial`,
 permissions `contents: read`, JDK 17 Temurin, Gradle 9.9.4,
 `gradle --no-daemon :core:model:test --stacktrace`.
-Runs vérifiés par Lumo : push `53158708126` et pull_request
+Runs vérifiés par contrats qualité : push `53158708126` et pull_request
 `53158714463`, tous deux en succès. Limites : un seul module testé,
 aucun cache de dépendances explicite, aucune compilation APK,
 aucun test d'interface D-pad, aucune vérification de signature.
@@ -70,7 +70,7 @@ modification du Gradle racine ni des contrats communs dans cette tranche.
 
 - Contrats et logique pure uniquement : aucun téléchargement réel,
   aucun PackageInstaller, aucune interface D-pad dans cette tranche
-  (coordination Noisette pour la couche Android, Amande pour l'interface).
+  (coordination couche plateforme pour la couche Android, couche interface pour l'interface).
 - Compatibilité de signature représentée par un booléen fourni par la
   couche Android ; la comparaison réelle des certificats reste à faire.
 - Aucune clé de signature créée ni choisie : décision du propriétaire.

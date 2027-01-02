@@ -1,6 +1,6 @@
 # NUV-LUM-003 — Diagnostics et export sécurisé
 
-Muse : Lumo. Base proposée : foundation/muses-bootstrap 223cc65.
+Base proposée : socle initial 223cc65.
 Branche proposée : feature/diagnostics-export. Périmètre :
 feature/diagnostics/**, docs/evidence/**. Aucune fusion, aucune
 dépense, aucun envoi automatique, aucune mesure inventée.
@@ -9,11 +9,11 @@ dépense, aucun envoi automatique, aucune mesure inventée.
 
 - Branche architecture/adaptive-device-capabilities à 5f6f1c0 :
   docs/adr/adaptive-devices.md et
-  docs/integration/adaptive-muse-handoff.md lus. L'ADR impose :
+  docs/integration/adaptive-integration.md lus. L'ADR impose :
   événements structurés locaux, aperçu, anonymisation, export
   explicite SAF ou FileProvider, aucun envoi automatique, aucun
   secret ni vidéo, journaux système seulement avec autorisation
-  vérifiée. Le handoff attribue ce lot à Lumo et rappelle que les
+  vérifiée. Le handoff attribue ce lot à contrats qualité et rappelle que les
   nouveaux modules exigent le câblage Gradle racine par l'architecte.
 - Contrats feature/updates existants relus : même forme, Kotlin pur,
   couche plateforme consommatrice.
@@ -38,10 +38,10 @@ dépense, aucun envoi automatique, aucune mesure inventée.
 
 ## Hors tranche, à coordonner
 
-- Noisette, plateforme : collecte réelle, persistance locale,
+- couche plateforme, plateforme : collecte réelle, persistance locale,
   lecture Logcat bornée au processus, intents SAF et FileProvider,
   vérification réelle d'un éventuel droit élargi.
-- Amande, interface : écran diagnostics, aperçu D-pad lisible à
+- couche interface, interface : écran diagnostics, aperçu D-pad lisible à
   distance, confirmation explicite, états vide et erreur.
 - Architecte : include(":feature:diagnostics") dans le Gradle
   racine, raccordement des capacités au contrat DeviceCapabilities

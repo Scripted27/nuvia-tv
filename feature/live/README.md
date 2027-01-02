@@ -1,4 +1,4 @@
-# feature:live — NUV-AMA-003 (Amande)
+# feature:live — NUV-AMA-003 (couche interface)
 
 Accueil adaptatif et expérience multimédia, sur les contrats
 `DeviceCapabilities` de `core:model` et l'ADR
@@ -6,10 +6,10 @@ Accueil adaptatif et expérience multimédia, sur les contrats
 
 ## Références arbitrées
 
-- Plateforme canonique : Noisette PR #7, prolongée par PR #10
+- Plateforme canonique : couche plateforme PR #7, prolongée par PR #10
   (capacités OEM, tête `f5706418120ded3a1db3d4e62c52275ebaf99a30`).
   PR #9 est une réserve comparative, sans fusion.
-- Diagnostics/provisionnement : contrats Lumo PR #5 et PR #6,
+- Diagnostics/provisionnement : contrats contrats qualité PR #5 et PR #6,
   alignés dans `feature/settings`.
 - Moteur épinglé `f1311d8` (NUV-AMA-004 lot B) :
   `EngineMediaFrame` consommé en variante slot Compose autour du

@@ -1,4 +1,4 @@
-# NUV-NOI-005 — détection matérielle et sources physiques (Noisette)
+# NUV-NOI-005 — détection matérielle et sources physiques (couche plateforme)
 
 Base : `architecture/adaptive-device-capabilities` tête `5f6f1c0`.
 Implémentation dans le module existant `platform:android`, package
@@ -53,13 +53,13 @@ conditionnel (non codé en dur par modèle) : l'exécution sur MiBox reste
 une preuve NUV-NOI-004 après assemblage de l'APK.
 
 ## Coordination surface vidéo
-- Pistache (moteur générique) : emplacement vidéo, focus, état
+- moteur UI (moteur générique) : emplacement vidéo, focus, état
   indisponible et badge source ; aucune logique TIF/OEM dans le moteur.
-- Amande (interface) : consomme `DeviceCapabilities.showLive` et les
+- couche interface (interface) : consomme `DeviceCapabilities.showLive` et les
   `PhysicalInput` candidats ; la vue fournie par l'hôte est
   `PassthroughTvViewSession.view`, les événements `TvViewEvent`
   pilotent l'état affiché. Aucun appel plateforme direct depuis l'UI.
-- Noisette : découverte, callbacks, session TvView, preuves matériel.
+- couche plateforme : découverte, callbacks, session TvView, preuves matériel.
 
 ## NUV-NOI-006 — préparation (inventaire, pas d'adaptateur vérifié)
 `OemSettingsIntents` inventorie et résout en direct les intents publics :

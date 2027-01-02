@@ -7,6 +7,23 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ProvisioningContractsTest {
+    @Test fun invalidScopesAndExpiryOverflowAreRejected() {
+        val pending = ProvisioningConsent(state = ConsentState.PAIRING_PENDING)
+        assertFalse(ConsentPolicy.scopeCoversOperation(listOf(" "), " "))
+        assertTrue(ConsentPolicy.grant(pending, setOf(" "), true, 0) is ConsentDecision.Rejected)
+        assertTrue(ConsentPolicy.grant(pending, setOf("read"), true, Long.MAX_VALUE) is ConsentDecision.Rejected)
+        assertFalse(ProvisioningConsent(ConsentState.CONSENTED, emptySet(), 0, 20).isActiveAt(10))
+    }
+
+    @Test fun subsequentChangesCannotExtendAnAcceptedScope() {
+        val requested = mutableSetOf("read")
+        val accepted = ConsentPolicy.grant(
+            ProvisioningConsent(state = ConsentState.PAIRING_PENDING), requested, true, 10,
+        ) as ConsentDecision.Accepted
+        requested += "write"
+        assertEquals(setOf("read"), accepted.consent.consentedPermissions)
+    }
+
 
     @Test fun classicIsDefaultMode() {
         val consent = ProvisioningConsent()
@@ -51,15 +68,15 @@ class ProvisioningContractsTest {
         assertEquals(ProvisioningMode.CLASSIC, consent.effectiveModeAt(nowMillis = 7_000L))
     }
 
-    @Test fun consentDurationIsCapped() {
+    @Test fun consentDurationOverThirtyDaysIsRefused() {
         val decision = ConsentPolicy.grant(
             ProvisioningConsent(state = ConsentState.PAIRING_PENDING),
             permissions = setOf("android.permission.DUMP"),
             pairingConfirmedByUser = true, nowMillis = 0L,
-            requestedDurationMillis = Long.MAX_VALUE / 2,
+            requestedDurationMillis = ConsentPolicy.MAX_CONSENT_MILLIS + 1,
         )
-        val consent = (decision as ConsentDecision.Accepted).consent
-        assertEquals(ConsentPolicy.MAX_CONSENT_MILLIS, consent.expiresAtMillis)
+        assertEquals(
+            ConsentDecision.Rejected(ConsentRejection.DURATION_TOO_LONG), decision)
     }
 
     @Test fun revocationIsImmediateAndFinal() {

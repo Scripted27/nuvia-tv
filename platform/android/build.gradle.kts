@@ -20,6 +20,11 @@ android {
 
 dependencies {
     implementation(project(":core:model"))
+    // NUV-LUM-007 INT-V34 step 03: platform implements the diagnostics and
+    // provisioning contracts. Both modules are pure Kotlin,
+    // already included unconditionally in settings.gradle.kts; no cycle.
+    implementation(project(":feature:diagnostics"))
+    implementation(project(":feature:provisioning"))
     implementation(libs.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit:${libs.versions.kotlin.get()}")

@@ -2,6 +2,8 @@ package io.nuvia.tv.feature.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -64,6 +66,7 @@ import io.nuvia.design.ui.rememberEngineRenderCapabilities
 import io.nuvia.tv.model.CapabilityStatus
 import io.nuvia.tv.model.DeviceCapabilities
 import io.nuvia.tv.model.SettingsKind
+import kotlinx.coroutines.launch
 
 /**
  * Écran de paramètres (NUV-AMA-001), adapté aux composants TV du moteur
@@ -75,7 +78,7 @@ import io.nuvia.tv.model.SettingsKind
  * slider/switch/sélection du moteur ne sont pas branchés ici : aucun
  * réglage booléen/choix/curseur propre au client n'existe encore dans
  * cet écran, et en inventer un créerait une capacité fictive. La section
- * mise à jour est l'intégration visuelle de l'état fourni par Lumo,
+ * mise à jour est l'intégration visuelle de l'état fourni par Diagnostics,
  * sans logique réseau.
  *
  * NUV-AMA-003 : rubriques Live et constructeur seulement si les
@@ -111,9 +114,22 @@ fun SettingsScreen(
     onOpenManufacturerSettingsEntry: (String) -> Unit = {},
     diagnosticsState: DiagnosticsUiState = DiagnosticsUiState.Unavailable,
     onPrepareDiagnostics: () -> Unit = {},
-    onShareDiagnostics: () -> Unit = {},
     onConfirmDiagnosticsPreview: () -> Unit = {},
-    onExportDiagnostics: ((DiagnosticsExportMethod) -> Unit)? = null,
+    /**
+     * Révocation : point unique hôte `revokeAndClear(signal)`
+     * (Android PR21) — `onRevokeAdb` et
+     * `onDiagnosticsConsentScopeChange` signalent avant effacement,
+     * l'interface n'efface rien elle-même.
+     * Périmètres de consentement projetés par l'hôte (politique
+     * métier Diagnostics non intégrée au socle) et requête d'export liée
+     * à l'aperçu validé (NUV-AMA-006, arbitrage LUM-007).
+     * Vides/null = consentement absent ou exporteur lié absent :
+     * export refusé, aucun repli permissif, aucun périmètre
+     * inventé par l'interface.
+     */
+    diagnosticsConsentScopes: List<DiagnosticsConsentScopeUi> = emptyList(),
+    onDiagnosticsConsentScopeChange: ((String, Boolean) -> Unit)? = null,
+    onExportDiagnosticsRequest: ((DiagnosticsExportRequest) -> Unit)? = null,
     adbState: AdbIntegrationUiState = AdbIntegrationUiState.NotOffered,
     onRequestAdbConsent: () -> Unit = {},
     onRevokeAdb: () -> Unit = {},
@@ -225,6 +241,7 @@ fun SettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .onFocusChanged { if (it.hasFocus) backGuard.reset() }
             .onPreviewKeyEvent { event ->
                 if (event.key == Key.Back || event.key == Key.Escape) {
                     when (event.type) {
@@ -245,7 +262,11 @@ fun SettingsScreen(
                 }
             },
     ) {
-        val margin = if (maxWidth < 960.dp) 32.dp else 48.dp
+        val margin = when {
+            maxWidth < 960.dp -> 32.dp
+            maxWidth < 1600.dp -> 48.dp
+            else -> 64.dp
+        }
         val twoColumns = settingsColumnsForWidthDp(maxWidth.value.toInt()) >= 2
         Column(
             modifier = Modifier
@@ -421,9 +442,10 @@ fun SettingsScreen(
                     focusTokens = focusTokens,
                     state = diagnosticsState,
                     onPrepare = onPrepareDiagnostics,
-                    onShare = onShareDiagnostics,
                     onConfirmPreview = onConfirmDiagnosticsPreview,
-                    onExport = onExportDiagnostics,
+                    consentScopes = diagnosticsConsentScopes,
+                    onConsentScopeChange = onDiagnosticsConsentScopeChange,
+                    onExportRequest = onExportDiagnosticsRequest,
                         material = effectiveMaterial,
                         renderCapabilities = renderCaps,
                         modifier = Modifier
@@ -500,10 +522,16 @@ private fun SettingsEntries(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .horizontalScroll(rememberScrollState())
-            // Marge interne : contour de focus non rogné par la rangée.
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            // Marge interne : contour de focus non rogné par la rangée,
+            // marge de fin élargie pour le dernier onglet.
+            .padding(start = 8.dp, end = 24.dp, top = 8.dp, bottom = 8.dp),
     ) {
         entries.forEachIndexed { index, entry ->
+            // Dernier onglet partiellement visible : le focus le
+            // ramène entièrement dans le champ (bringIntoView),
+            // au lieu de rester coupé au bord.
+            val bringIntoView = remember(entry.id) { BringIntoViewRequester() }
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
             EngineButton(
                 label = entry.label,
                 onClick = { onEntrySelected(entry) },
@@ -512,6 +540,7 @@ private fun SettingsEntries(
                         index == initialIndex && !initialFocusDone,
                 ),
                 modifier = Modifier
+                    .bringIntoViewRequester(bringIntoView)
                     .then(
                         if (index == 0 && firstEntryFocusRequester != null) {
                             Modifier.focusRequester(firstEntryFocusRequester)
@@ -520,14 +549,17 @@ private fun SettingsEntries(
                         },
                     )
                     .onFocusChanged { focusState ->
-                        if (focusState.isFocused) initialFocusDone = true
+                        if (focusState.isFocused) {
+                            initialFocusDone = true
+                            scope.launch { bringIntoView.bringIntoView() }
+                        }
                     },
             )
         }
     }
 }
 
-/** Intégration visuelle de l'écran de mise à jour (état fourni par Lumo). */
+/** Intégration visuelle de l'écran de mise à jour (état fourni par Diagnostics). */
 @Composable
 fun UpdateSection(
     tokens: DesignTokens,
@@ -577,7 +609,7 @@ fun UpdateSection(
         modifier = modifier,
         material = surfaceMaterial,
         capabilities = caps,
-        contentDescription = "Mise à jour",
+        contentDescription = null,
     ) {
       Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
         EngineText(text = "Mise à jour", style = MaterialTheme.typography.titleLarge)
@@ -685,7 +717,7 @@ fun UpdateSection(
 }
 
 /**
- * Préparation et partage des diagnostics (NUV-AMA-003, états Lumo).
+ * Préparation et partage des diagnostics (NUV-AMA-003, états Diagnostics).
  * Aperçu expurgé avant partage, partage seulement sur action
  * explicite, aucun envoi automatique, aucun secret affiché.
  */
@@ -694,9 +726,10 @@ fun DiagnosticsSection(
     tokens: DesignTokens,
     state: DiagnosticsUiState,
     onPrepare: () -> Unit,
-    onShare: () -> Unit,
     onConfirmPreview: () -> Unit = {},
-    onExport: ((DiagnosticsExportMethod) -> Unit)? = null,
+    consentScopes: List<DiagnosticsConsentScopeUi> = emptyList(),
+    onConsentScopeChange: ((String, Boolean) -> Unit)? = null,
+    onExportRequest: ((DiagnosticsExportRequest) -> Unit)? = null,
     modifier: Modifier = Modifier,
     focusTokens: EngineFocusTokens = EngineFocusTokens(),
     /** Matériau premium résolu ; null = profil du thème résolu ici. */
@@ -711,7 +744,7 @@ fun DiagnosticsSection(
         modifier = modifier,
         material = surfaceMaterial,
         capabilities = caps,
-        contentDescription = "Diagnostics",
+        contentDescription = null,
     ) {
       Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
         EngineText(text = "Diagnostics", style = MaterialTheme.typography.titleLarge)
@@ -778,35 +811,212 @@ fun DiagnosticsSection(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
+                // Périmètres de consentement présentés tels que
+                // projetés par l'hôte (NUV-AMA-006) : l'interface
+                // recueille le geste, la politique métier décide.
+                consentScopes.forEach { scope ->
+                    Spacer(Modifier.height(10.dp))
+                    EngineText(
+                        "Consentement : ${scope.label} — " +
+                            diagnosticsConsentStatusLabel(scope.status),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    EngineText(
+                        scope.description,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (onConsentScopeChange != null) {
+                        Spacer(Modifier.height(6.dp))
+                        EngineButton(
+                            label = if (scope.status ==
+                                DiagnosticsConsentStatus.GRANTED
+                            ) {
+                                "Retirer : ${scope.label}"
+                            } else {
+                                "Consentir : ${scope.label}"
+                            },
+                            onClick = {
+                                onConsentScopeChange(
+                                    scope.id,
+                                    scope.status !=
+                                        DiagnosticsConsentStatus.GRANTED,
+                                )
+                            },
+                            focusTokens = focusTokens,
+                        )
+                    } else {
+                        Spacer(Modifier.height(6.dp))
+                        EngineText(
+                            "Consentement et révocation indisponibles " +
+                                "pour ce périmètre.",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+                // Réévalué à chaque recomposition : expiration/révocation
+                // entre armement et confirmation doivent refuser.
+                val consentNowMillis = System.currentTimeMillis()
+                val missingScopes = missingDiagnosticsConsentScopes(
+                    consentScopes,
+                    consentNowMillis,
+                )
+                if (!diagnosticsConsentComplete(
+                        consentScopes,
+                        consentNowMillis,
+                    )
+                ) {
+                    Spacer(Modifier.height(10.dp))
+                    EngineText(
+                        if (consentScopes.none { it.required }) {
+                            "Export refusé : consentement absent."
+                        } else {
+                            "Export refusé : consentement requis manquant (" +
+                                missingScopes.joinToString(", ") {
+                                    it.label
+                                } + ")."
+                        },
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+                // Armement + confirmation distincte (NUV-AMA-006) :
+                // premier geste explicite arme, second confirme ;
+                // sans confirmation aucun export, et tout aperçu
+                // modifié entre-temps désarme (clé génération +
+                // empreinte) et exige une nouvelle validation.
+                // Empreinte canonique projetée par l'hôte, jamais
+                // recalculée par l'interface (LUM-007 23f2c4f).
+                val previewFingerprint = state.preview.contractFingerprint
+                var armedExport by remember(
+                    state.preview.previewGenerationId,
+                    previewFingerprint,
+                    consentScopes,
+                ) { mutableStateOf<ArmedDiagnosticsExport?>(null) }
+                var exportRefused by remember(
+                    state.preview.previewGenerationId,
+                    previewFingerprint,
+                ) { mutableStateOf(false) }
+                if (exportRefused) {
+                    Spacer(Modifier.height(10.dp))
+                    EngineText(
+                        "Export refusé : aperçu ou consentement modifié " +
+                            "depuis la validation, relisez l'aperçu.",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+                // Focus D-pad stabilisé pendant les transitions de
+                // boutons (confirmer -> armer -> confirmer/annuler) :
+                // le bouton principal de chaque état reçoit le focus
+                // dès son apparition, jamais de focus perdu au vide.
+                val diagnosticsPrimaryFocus = remember { FocusRequester() }
+                val diagnosticsActionKey = when {
+                    state.canConfirmPreview() -> "confirm-preview"
+                    armedExport != null -> "confirm-export"
+                    state.canShare() -> "arm-export"
+                    else -> "prepare-again"
+                }
+                LaunchedEffect(diagnosticsActionKey) {
+                    runCatching { diagnosticsPrimaryFocus.requestFocus() }
+                }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // Confirmation liée à la génération : un aperçu
-                    // régénéré exige une nouvelle relecture, et
-                    // l'export n'est proposé qu'après confirmation
-                    // de cette génération (canShare).
+                    // Confirmation liée à la génération et à
+                    // l'empreinte : un aperçu régénéré ou modifié
+                    // exige une nouvelle relecture, et l'export
+                    // n'est proposé qu'après confirmation (canShare).
+                    val armed = armedExport
                     if (state.canConfirmPreview()) {
                         EngineButton(
                             label = "J'ai relu l'aperçu",
+                            modifier = Modifier.focusRequester(
+                                diagnosticsPrimaryFocus,
+                            ),
                             onClick = onConfirmPreview,
                             focusTokens = focusTokens,
                         )
-                    } else if (onExport != null && state.canShare()) {
+                    } else if (armed != null) {
                         EngineButton(
-                            label = "Enregistrer le rapport",
-                            onClick = { onExport(DiagnosticsExportMethod.SAF_CREATE_DOCUMENT) },
+                            modifier = Modifier.focusRequester(
+                                diagnosticsPrimaryFocus,
+                            ),
+                            label = when (armed.method) {
+                                DiagnosticsExportMethod.SAF_CREATE_DOCUMENT ->
+                                    "Confirmer l'enregistrement"
+                                DiagnosticsExportMethod.FILE_PROVIDER_SHARE ->
+                                    "Confirmer le partage"
+                            },
+                            onClick = {
+                                val request = confirmArmedDiagnosticsExport(
+                                    state,
+                                    armed,
+                                    consentScopes,
+                                    System.currentTimeMillis(),
+                                )
+                                armedExport = null
+                                // Aucun repli permissif (LUM-007) :
+                                // sans exporteur lié à l'instantané,
+                                // refus, aucun repli permissif.
+                                if (request == null ||
+                                    onExportRequest == null
+                                ) {
+                                    exportRefused = true
+                                } else {
+                                    onExportRequest(request)
+                                }
+                            },
                             focusTokens = focusTokens,
                         )
                         EngineButton(
-                            label = "Partager le rapport",
-                            onClick = { onExport(DiagnosticsExportMethod.FILE_PROVIDER_SHARE) },
+                            label = "Annuler l'export",
+                            onClick = { armedExport = null },
                             focusTokens = focusTokens,
                         )
                     } else if (state.canShare()) {
-                        EngineButton(
-                            label = "Partager",
-                            onClick = onShare,
-                            focusTokens = focusTokens,
-                        )
+                        val exportEnabled = diagnosticsConsentComplete(
+                            consentScopes,
+                            consentNowMillis,
+                        ) && onExportRequest != null
+                        if (onExportRequest != null) {
+                            EngineButton(
+                                modifier = Modifier.focusRequester(
+                                    diagnosticsPrimaryFocus,
+                                ),
+                                label = "Enregistrer le rapport",
+                                onClick = {
+                                    armedExport = armDiagnosticsExport(
+                                        state,
+                                        DiagnosticsExportMethod
+                                            .SAF_CREATE_DOCUMENT,
+                                        consentScopes,
+                                        System.currentTimeMillis(),
+                                    )
+                                    exportRefused = armedExport == null
+                                },
+                                enabled = exportEnabled,
+                                focusTokens = focusTokens,
+                            )
+                            EngineButton(
+                                label = "Partager le rapport",
+                                onClick = {
+                                    armedExport = armDiagnosticsExport(
+                                        state,
+                                        DiagnosticsExportMethod
+                                            .FILE_PROVIDER_SHARE,
+                                        consentScopes,
+                                        System.currentTimeMillis(),
+                                    )
+                                    exportRefused = armedExport == null
+                                },
+                                enabled = exportEnabled,
+                                focusTokens = focusTokens,
+                            )
+                        } else {
+                            EngineText(
+                                "Export indisponible : aucun exporteur " +
+                                    "lié à l'aperçu confirmé.",
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        }
                     }
                     EngineButton(
                         label = "Préparer à nouveau",
@@ -819,8 +1029,10 @@ fun DiagnosticsSection(
                 EngineLoadingState(title = "Partage en cours…")
             is DiagnosticsUiState.Error -> EngineErrorState(
                 title = "Préparation impossible pour le moment.",
-                message = state.rejection
-                    ?.let { diagnosticsExportRejectionLabel(it) }
+                message = state.collectionError
+                    ?.let { diagnosticsCollectionErrorLabel(it) }
+                    ?: state.rejection
+                        ?.let { diagnosticsExportRejectionLabel(it) }
                     ?: diagnosticsErrorLabel(state.reason),
                 onRetry = onPrepare,
             )

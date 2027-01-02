@@ -6,6 +6,25 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class DiagnosticContractsTest {
+    @Test fun exportedTextUsesTheCorrectMimeAndSuffix() {
+        assertEquals("text/plain", ExportPolicy.MIME_TYPE)
+        assertEquals("report.txt", ExportPolicy.sanitizeFileName("report.json"))
+        assertEquals("report.txt", ExportPolicy.sanitizeFileName("report.txt"))
+    }
+
+    @Test fun compressedAddressesAreRemovedFromFreeText() {
+        for (address in listOf("2001:db8::1", "::1", "fe80::a%wlan0", "2001:db8:0:1::42")) {
+            assertEquals("peer " + DiagnosticRedactor.MASK, DiagnosticRedactor.redactText("peer " + address))
+        }
+    }
+
+    @Test fun sensitiveFieldsWithSpacesAreRemovedBeforePreview() {
+        val value = DiagnosticRedactor.redactText("wifi SSID=Private Network\nserial: X-123")
+        assertFalse(value.contains("Private"))
+        assertFalse(value.contains("Network"))
+        assertFalse(value.contains("X-123"))
+    }
+
 
     private fun event(message: String, attributes: Map<String, String> = emptyMap()) =
         DiagnosticEvent(1_000L, DiagnosticLevel.WARN, DiagnosticCategory.CATALOG, "catalog.test", message, attributes)
@@ -100,42 +119,49 @@ class DiagnosticContractsTest {
     }
 
     @Test fun exportRefusedWithoutUserGesture() {
-        val decision = ExportPolicy.evaluate(
-            bundle(listOf(event("ok"))), ExportMethod.SAF_CREATE_DOCUMENT,
-            userInitiated = false, previewConfirmed = true, requestedFileName = "diag",
+        val preview = bundle(listOf(event("ok"))).preview()
+        val decision = ExportPolicy.evaluateConfirmed(
+            preview, preview.confirm(), preview.lines,
+            ExportMethod.SAF_CREATE_DOCUMENT,
+            userInitiated = false, requestedFileName = "diag",
         )
         assertEquals(ExportDecision.Rejected(ExportRejection.NOT_USER_INITIATED), decision)
     }
 
     @Test fun exportRefusedWithoutPreview() {
-        val decision = ExportPolicy.evaluate(
-            bundle(listOf(event("ok"))), ExportMethod.FILE_PROVIDER_SHARE,
-            userInitiated = true, previewConfirmed = false, requestedFileName = "diag",
+        val preview = bundle(listOf(event("ok"))).preview()
+        val decision = ExportPolicy.evaluateConfirmed(
+            preview, null, preview.lines, ExportMethod.FILE_PROVIDER_SHARE,
+            userInitiated = true, requestedFileName = "diag",
         )
         assertEquals(ExportDecision.Rejected(ExportRejection.PREVIEW_NOT_CONFIRMED), decision)
     }
 
     @Test fun exportRefusedWhenEmpty() {
-        val decision = ExportPolicy.evaluate(
-            bundle(emptyList()), ExportMethod.SAF_CREATE_DOCUMENT,
-            userInitiated = true, previewConfirmed = true, requestedFileName = "diag",
+        val preview = ExportPreview(lines = emptyList())
+        val decision = ExportPolicy.evaluateConfirmed(
+            preview, preview.confirm(), preview.lines,
+            ExportMethod.SAF_CREATE_DOCUMENT,
+            userInitiated = true, requestedFileName = "diag",
         )
         assertEquals(ExportDecision.Rejected(ExportRejection.EMPTY_BUNDLE), decision)
     }
 
     @Test fun exportAllowedWithGestureAndPreview() {
-        val decision = ExportPolicy.evaluate(
-            bundle(listOf(event("ok"))), ExportMethod.SAF_CREATE_DOCUMENT,
-            userInitiated = true, previewConfirmed = true, requestedFileName = "nuvia-diag",
+        val preview = bundle(listOf(event("ok"))).preview()
+        val decision = ExportPolicy.evaluateConfirmed(
+            preview, preview.confirm(), preview.lines,
+            ExportMethod.SAF_CREATE_DOCUMENT,
+            userInitiated = true, requestedFileName = "nuvia-diag",
         )
         assertEquals(
-            ExportDecision.Allowed(ExportMethod.SAF_CREATE_DOCUMENT, "nuvia-diag.json"),
+            ExportDecision.Allowed(ExportMethod.SAF_CREATE_DOCUMENT, "nuvia-diag.txt"),
             decision,
         )
     }
 
     @Test fun fileNameSanitizationBlocksPaths() {
-        assertEquals("evil.json", ExportPolicy.sanitizeFileName("../../evil"))
+        assertEquals("evil.txt", ExportPolicy.sanitizeFileName("../../evil"))
         assertEquals(null, ExportPolicy.sanitizeFileName(".hidden"))
         assertEquals(null, ExportPolicy.sanitizeFileName("   "))
     }

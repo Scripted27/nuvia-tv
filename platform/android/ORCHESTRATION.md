@@ -18,7 +18,7 @@ comment appliquer ; il n'invente ni capacité, ni octroi, ni absence.
 | DEVICE_SLEEP / DEVICE_WAKE | `SCREEN_OFF` / `SCREEN_ON` | événement |
 | PERIPHERAL_CONNECTED/DISCONNECTED | `InputDeviceListener`, USB attach/detach | événement |
 | SOURCE_CONNECTED/DISCONNECTED | callbacks TvInput (NOI-005) via `markSourceConnected/Disconnected` | événement |
-| MANUAL | appel explicite (diagnostic Lumo) | à la demande |
+| MANUAL | appel explicite (diagnostic contrats qualité) | à la demande |
 
 Pas de polling dans l'orchestrateur : re-sonde uniquement sur
 événement. Les rafales sont conflées côté flux Android ; les sondes sont
@@ -37,18 +37,18 @@ sérialisées, jamais concurrentes (concurrence testée).
   snapshot `STALE_PROBE_ERROR`, zéro changement rapporté — jamais
   une fausse absence, jamais un inventaire vide. Avant tout succès :
   `NO_AUTHORITATIVE_SNAPSHOT`, explicitement non autoritatif.
-- **Stabilité Amande** : états triés par id, copies immuables,
+- **Stabilité couche interface** : états triés par id, copies immuables,
   séquence monotone, `uiRows` dans le même ordre.
-- **Lumo** : `authorizationChanges` = changements hors lignes NONE
+- **contrats qualité** : `authorizationChanges` = changements hors lignes NONE
   (octroi/refus/révocation) pour le provisionnement.
-- **Pistache** : consomme `usableEffectiveIds`/`effectiveIds` (frais
+- **moteur UI** : consomme `usableEffectiveIds`/`effectiveIds` (frais
   seulement) du snapshot, ne re-sonde
   jamais depuis le rendu ; surface vidéo inchangée (NOI-005/006).
 
 ## Limites
 
 - HOME/rôle/réglages : pas de broadcast public — vérité = cycle de
-  vie de l'hôte, à brancher par Amande/assemblage.
+  vie de l'hôte, à brancher par couche interface/assemblage.
 - Révocation pendant le sommeil : observée au réveil/retour HOME,
   pas pendant (aucun processus garanti éveillé).
 - USB : broadcasts système, aucun accès périphérique demandé.

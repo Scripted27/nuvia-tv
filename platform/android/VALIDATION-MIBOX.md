@@ -1,4 +1,4 @@
-# Protocole de validation MiBox — NUV-NOI-003 (Noisette)
+# Protocole de validation MiBox — NUV-NOI-003 (couche plateforme)
 
 Protocole reproductible pour le premier APK assemble. Aucun seuil arbitraire :
 on mesure et on rapporte fluidite, qualite et fonctionnement reel sur
@@ -22,7 +22,7 @@ Mesurer temps avant affichage complet, rapporter sans seuil.
 ## 2. Demarrage a chaud / reprise
 HOME depuis une application tierce, puis retour.
 Attendu : re-livraison HOME recue, rafraichissement, focus restaure selon
-coordination Amande, aucun doublon de collecte des broadcasts packages.
+coordination couche interface, aucun doublon de collecte des broadcasts packages.
 
 ## 3. Retour HOME depuis une app tierce
 Lancer une app du catalogue, touche HOME, verifier retour launcher,
@@ -36,7 +36,7 @@ apres catalogue frais reussi, jamais depuis le cache ; clic sur entree
 disparue = NotFound + rafraichissement, pas de crash.
 
 ## 5. Changements de catalogue pendant une mise a jour
-Pendant le parcours d'installation coordonne avec Lumo : installation,
+Pendant le parcours d'installation coordonne avec contrats qualité : installation,
 remplacement et echec d'installation.
 Attendu : retour au launcher rafraichi (onResume + broadcast), catalogue
 coherent, aucune perte de favoris/preferences, erreur d'installation
@@ -75,10 +75,10 @@ Attendu : cache affiche, favoris intacts, elagage uniquement sur catalogue
 frais reussi.
 
 ## Coordination
-- Lumo : parcours d'installation, verification taille/SHA-256/signature via
+- contrats qualité : parcours d'installation, verification taille/SHA-256/signature via
   InstalledAppInfoProvider, REQUEST_INSTALL_PACKAGES non autorisee a ce
   stade par l'architecte.
-- Amande : restauration du focus apres retour HOME, desinstallation de
+- couche interface : restauration du focus apres retour HOME, desinstallation de
   l'entree focalisee, affichage des etats vide/erreur/indisponible.
 
 ## Preuves restantes apres assemblage du premier APK

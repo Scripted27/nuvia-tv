@@ -1,6 +1,3 @@
-// Module préparé par NUV-AMA-003. L'inclusion dans settings.gradle.kts
-// et la fourniture de :design:bridge relèvent de l'architecte/intégrateur
-// (hors périmètre Amande) : ne pas inclure ce module sans son câblage.
 plugins {
     id("com.android.library") version "9.4.1"
     id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"

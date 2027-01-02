@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -46,7 +47,7 @@ import io.nuvia.design.ui.rememberEngineRenderCapabilities
 import io.nuvia.tv.model.LiveInput
 
 /**
- * Section Live TV adaptative (NUV-AMA-003, alignée PR #7/#10 Noisette).
+ * Section Live TV adaptative (NUV-AMA-003, alignée PR #7/#10 Android).
  *
  * - [LiveUiState.Hidden] ne compose aucune rubrique : absence totale
  *   (cas MiBox), aucun arrêt D-pad fantôme. L'état de restauration est
@@ -494,7 +495,11 @@ private fun LiveWindow(
                 videoSlot(source.input, Modifier.fillMaxSize())
             }
             Spacer(Modifier.height(8.dp))
-            Row {
+            // Textes visuels seulement : le cadre porte déjà la
+            // description TalkBack unique, pas de double annonce.
+            Row(
+                modifier = Modifier.clearAndSetSemantics { },
+            ) {
                 EngineText(
                     text = "Live TV · ${liveSourceLabel(source)}",
                     style = MaterialTheme.typography.titleMedium,

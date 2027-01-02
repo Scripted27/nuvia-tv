@@ -80,7 +80,9 @@ fun PremiumPersonalizationSection(
         modifier = modifier,
         material = effectiveMaterial,
         capabilities = capabilities,
-        contentDescription = "Personnalisation du rendu",
+        // Pas de description de surface : le titre « Rendu premium »
+        // porte déjà l'annonce, sinon TalkBack la répète.
+        contentDescription = null,
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
             EngineText("Rendu premium", style = MaterialTheme.typography.titleLarge)
@@ -202,7 +204,8 @@ private fun ScrollableChoiceRow(content: @Composable () -> Unit) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.horizontalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            // Marge de fin : dernier choix entièrement visible au focus.
+            .padding(start = 8.dp, end = 24.dp, top = 8.dp, bottom = 8.dp),
     ) { content() }
 }
 
@@ -216,6 +219,7 @@ private fun RenderProfileTile(
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val centerGuard = remember { RemoteKeyRepeatGuard() }
     EngineFocusFrame(focused = focused, tokens = resolvedProfile.focus, modifier = modifier) {
         Box(
             modifier = Modifier.fillMaxWidth()
@@ -226,13 +230,39 @@ private fun RenderProfileTile(
                         Modifier
                     },
                 )
-                .onFocusChanged { focused = it.isFocused }
+                .onFocusChanged {
+                    focused = it.isFocused
+                    // KeyUp perdu (focus parti touche maintenue,
+                    // changement de fenêtre) : réarmer, sinon la
+                    // tuile reste morte au retour (NUV-AMA-006).
+                    if (!it.isFocused) centerGuard.reset()
+                }
                 .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown &&
-                        (event.key == Key.DirectionCenter || event.key == Key.Enter)
+                    // Appui long OK : une seule sélection. KeyDown
+                    // répété filtré, KeyUp consommé pour ne pas
+                    // redéclencher le clickable (double action).
+                    if (event.key == Key.DirectionCenter ||
+                        event.key == Key.Enter
                     ) {
-                        onSelect()
-                        true
+                        when (event.type) {
+                            KeyEventType.KeyDown -> {
+                                // Répétitions système d'un appui long
+                                // filtrées en plus du garde : un seul
+                                // déclenchement, même si le focus a
+                                // changé touche maintenue.
+                                if (event.nativeKeyEvent.repeatCount == 0 &&
+                                    centerGuard.onKeyDown("center")
+                                ) {
+                                    onSelect()
+                                }
+                                true
+                            }
+                            KeyEventType.KeyUp -> {
+                                centerGuard.onKeyUp("center")
+                                true
+                            }
+                            else -> false
+                        }
                     } else {
                         false
                     }
@@ -246,11 +276,15 @@ private fun RenderProfileTile(
                     },
                 )
                 .clickable(onClick = onSelect)
-                .semantics {
+                // Un seul nœud TalkBack fusionné : libellé, état et
+                // action, sans répéter les textes enfants.
+                .semantics(mergeDescendants = true) {
                     role = Role.Button
                     this.selected = selected
-                    contentDescription = "Profil ${renderProfileLabel(profile)}" +
-                        if (selected) ", actif" else ""
+                    contentDescription = premiumTileContentDescription(
+                        renderProfileLabel(profile),
+                        selected,
+                    )
                 }
                 .padding(14.dp),
         ) {

@@ -9,7 +9,7 @@ enum class SettingsEntry(val id: String, val label: String) {
 }
 
 /**
- * État visuel de mise à jour, prêt à raccorder à l'écran développé par Lumo.
+ * État visuel de mise à jour, prêt à raccorder à l'écran développé par Diagnostics.
  * Aucune vérification réseau, aucun téléchargement et aucune installation ici.
  */
 sealed interface UpdateUiState {
@@ -49,5 +49,15 @@ class RemoteKeyRepeatGuard {
 
     fun onKeyUp(key: String) {
         pressed.remove(key)
+    }
+
+    /**
+     * Réarmement après perte du KeyUp (lancement d'application,
+     * changement de fenêtre) : sans lui, la touche resterait
+     * « enfoncée » pour toujours et Back/Menu deviendraient morts.
+     * À appeler quand l'écran regagne le focus.
+     */
+    fun reset() {
+        pressed.clear()
     }
 }

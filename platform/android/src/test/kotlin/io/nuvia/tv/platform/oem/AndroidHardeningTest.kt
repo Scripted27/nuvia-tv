@@ -160,7 +160,7 @@ class AndroidHardeningTest {
             listOf(OemCapabilityState(
                 OemCapability("usage.stats", "usage",
                     OemAccessClass.SPECIAL_ACCESS,
-                    fallback = "fallback", owner = "Noisette"),
+                    fallback = "fallback", owner = "Android"),
                 if (granted) OemGrantState.GRANTED else OemGrantState.REVOKED,
                 "probe"))
         }

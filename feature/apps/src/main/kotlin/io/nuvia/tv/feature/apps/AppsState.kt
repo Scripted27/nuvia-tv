@@ -131,6 +131,16 @@ class RemoteKeyRepeatGuard {
     fun onKeyUp(key: String) {
         pressed.remove(key)
     }
+
+    /**
+     * Réarmement après perte du KeyUp (lancement d'application,
+     * changement de fenêtre) : sans lui, la touche resterait
+     * « enfoncée » pour toujours et Back/Menu deviendraient morts.
+     * À appeler quand l'écran regagne le focus.
+     */
+    fun reset() {
+        pressed.clear()
+    }
 }
 
 /**

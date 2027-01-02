@@ -153,7 +153,7 @@ class AndroidOemIntegration(
      * Observe the capability matrix live. Reads only: a permission the
      * app does not hold is DENIED/NOT_REQUESTED as observed, special
      * access reflects the current system toggle, privileged rows are
-     * always refused, ADB state is UNKNOWN here (Lumo owns that probe;
+     * always refused, ADB state is UNKNOWN here (Diagnostics owns that probe;
      * absence of ADB never blocks the standard APK).
      */
     fun capabilityStates(
@@ -188,7 +188,7 @@ class AndroidOemIntegration(
                     "refused by policy, never requested")
                 OemAccessClass.ADB_OPTIONAL_EXTERNAL -> OemCapabilityState(
                     capability, OemGrantState.UNKNOWN,
-                    "external provisioner state owned by Lumo; not probed here")
+                    "external provisioner state unavailable to this probe")
                 OemAccessClass.SESSION_CONSENT -> OemCapabilityState(
                     capability, OemGrantState.NOT_REQUESTED,
                     "per-session user consent, not held between sessions")
@@ -200,7 +200,7 @@ class AndroidOemIntegration(
         }
     }
 
-    /** Snapshot + typed diff for Lumo/Amande, from the latest read only. */
+    /** Snapshot + typed diff for Diagnostics/UI, from the latest read only. */
     fun capabilitySnapshot(
         previous: List<OemCapabilityState> = emptyList(),
     ): OemCapabilitySnapshot =

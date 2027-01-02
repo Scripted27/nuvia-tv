@@ -1,6 +1,6 @@
 # Protocole deux APK techniques A vers B — conservation des données
 
-Muse : Lumo. Objet : tester la conservation des données lors d'une
+Objet : tester la conservation des données lors d'une
 mise à jour, avec deux APK techniques compatibles produits par la
 CI intégrée. Aucune clé de production dans Git, aucune publication
 officielle, aucune dépense.
@@ -53,7 +53,7 @@ officielle, aucune dépense.
 ## Vérifications après B
 
 - Version installée : versionCode et versionName de B, via les
-  informations d'application installée de Noisette.
+  informations d'application installée de couche plateforme.
 - Favoris : mêmes applications, même ordre, aucune perte ni
   doublon.
 - Préférences : thème, canal, type d'appareil et réglages
@@ -85,8 +85,8 @@ exécuté.
 
 ## Coordination
 
-- Noisette : informations d'application installée, catalogue,
+- couche plateforme : informations d'application installée, catalogue,
   persistance DataStore, protocole MiBox.
-- Amande : favoris, préférences visibles, focus et retour HOME.
+- couche interface : favoris, préférences visibles, focus et retour HOME.
 - Architecte : production des deux APK techniques en CI intégrée,
   conservation des artefacts, câblage des modules.

@@ -68,7 +68,7 @@ fun capabilityApiGateState(
  * From API 31 the permission must be declared and the system toggle
  * allowed; undeclared is NOT_DECLARED, unreadable is UNKNOWN, and a
  * revoked toggle (previously granted, now refused) is REVOKED so
- * Lumo/Amande see the loss instead of a plain refusal.
+ * Diagnostics/UI see the loss instead of a plain refusal.
  */
 fun exactAlarmState(
     sdkInt: Int,
@@ -86,8 +86,8 @@ fun exactAlarmState(
 }
 
 /**
- * Refusal/revocation transitions, named once for Lumo diagnostics
- * and Amande presentation (NUV-NOI-011 lot D): a grant that turns
+ * Refusal/revocation transitions, named once for Diagnostics diagnostics
+ * and UI presentation (NUV-NOI-011 lot D): a grant that turns
  * into a refusal is a revocation, a grant that vanishes with its
  * platform surface is a loss, and an unreadable probe after a grant
  * is neither — it is UNKNOWN and must not be shown as either.

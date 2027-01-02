@@ -92,7 +92,7 @@ class AdvancedCapabilitiesTest {
         assertFalse(OemCapabilityState(cap, OemGrantState.UNKNOWN, "t").effective)
     }
 
-    @Test fun snapshotAndUiRowsForLumoAndAmande() {
+    @Test fun snapshotAndUiRowsForDiagnosticsAndSettings() {
         fun st(id: String, s: OemGrantState) = OemCapabilityState(
             oemCapabilityMatrix.first { it.id == id }, s, "test")
         val before = listOf(st("usage.stats", OemGrantState.GRANTED),
