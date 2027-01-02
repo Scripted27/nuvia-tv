@@ -41,5 +41,5 @@ jobs:
           NUVIA_KEYSTORE_BASE64: ${{ secrets.NUVIA_KEYSTORE_BASE64 }}
           NUVIA_KEYSTORE_PASSWORD: ${{ secrets.NUVIA_KEYSTORE_PASSWORD }}
           NUVIA_KEY_ALIAS: ${{ secrets.NUVIA_KEY_ALIAS }}
-          NUVIA_EXPECTED_CERT_SHA256: ${{ vars.NUVIA_EXPECTED_CERT_SHA256 }}
+          NUVIA_EXPECTED_CERT_SHA256: ${{ secrets.NUVIA_EXPECTED_CERT_SHA256 }}
         run: bash scripts/build-validation-apks.sh
