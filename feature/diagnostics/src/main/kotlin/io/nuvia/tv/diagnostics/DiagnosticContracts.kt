@@ -93,14 +93,23 @@ object DiagnosticRedactor {
         "password", "passwd", "token", "secret", "api_key", "apikey",
         "authorization", "cookie", "serial", "android_id", "androidid",
         "mac", "imei", "imsi", "ssid", "email", "account", "user",
-        "username", "phone", "address", "ip", "hostname",
+        "username", "user_name", "phone", "address", "ip", "hostname",
+        "access_token", "refresh_token", "id_token", "auth_token", "oauth_token",
+        "client_secret", "session_id", "session_token", "session_cookie",
+        "x_api_key", "private_key", "secret_key", "set_cookie",
+        "device_id", "device_serial", "wifi_ssid", "auth_password",
     )
+    private val keySeparator = Regex("""[\s_.-]""")
+    private fun normalizedKey(key: String) = key.lowercase().replace(keySeparator, "")
+    private val normalizedSensitiveKeys = SENSITIVE_KEYS.map(::normalizedKey).toSet()
 
     private val EMAIL = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}""")
     private val IPV4 = Regex("""\b(?:\d{1,3}\.){3}\d{1,3}\b""")
     private val COMPRESSED_IPV6 = Regex("""(?i)(?<![0-9a-f:])(?:[0-9a-f]{1,4}:)*[0-9a-f]{0,4}::(?:[0-9a-f]{1,4}:)*[0-9a-f]{0,4}(?:%[\w.-]+)?""")
     private val SENSITIVE_FIELD = Regex(
-        """(?i)\b(""" + SENSITIVE_KEYS.joinToString("|") + """)\b["']?\s*[:=][^\r\n]*"""
+        """(?i)\b(""" + SENSITIVE_KEYS.sortedByDescending { it.length }.joinToString("|") { key ->
+            key.split("_").joinToString("[-_. ]*") { Regex.escape(it) }
+        } + """)\b["']?\s*[:=][^\r\n]*"""
     )
     private val IPV6 = Regex("""\b(?:[0-9A-Fa-f]{1,4}:){2,7}[0-9A-Fa-f]{1,4}\b""")
     private val MAC = Regex("""\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b""")
@@ -165,7 +174,7 @@ object DiagnosticRedactor {
 
     fun redactAttributes(attributes: Map<String, String>): Map<String, String> =
         attributes.mapValues { (key, value) ->
-            if (key.lowercase() in SENSITIVE_KEYS) MASK else redactText(value)
+            if (normalizedKey(key) in normalizedSensitiveKeys) MASK else redactText(value)
         }
 
     fun redact(event: DiagnosticEvent): DiagnosticEvent = event.copy(
