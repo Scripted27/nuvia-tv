@@ -1,0 +1,57 @@
+name: Dependency PGP verification
+# NUV-SEC-001: unprivileged proof that strict checksum + PGP
+# verification passes with the committed keyring and key servers
+# disabled. No signing secret, no environment, read-only token.
+on:
+  pull_request:
+    branches: [integration/lum-016-tv-candidate]
+    paths:
+      - '.github/workflows/dependency-pgp-verification.yml'
+      - 'gradle/verification-metadata.xml'
+      - 'gradle/verification-keyring.keys'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-signatures:
+    name: Strict checksum and PGP verification (unprivileged, unsigned)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: nuvia-tv
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: Scripted27/nuvia-design
+          ref: f78037eabee2b3111798c424fce91a8cd59665d6
+          path: nuvia-design
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - run: sdkmanager "platforms;android-36" "platforms;android-37.1"
+      - name: Verify engine pin and committed PGP configuration
+        working-directory: nuvia-tv
+        run: |
+          set -euo pipefail
+          test "$(git -C ../nuvia-design rev-parse HEAD)" = f78037eabee2b3111798c424fce91a8cd59665d6
+          test -s gradle/verification-metadata.xml
+          test -s gradle/verification-keyring.keys
+          git ls-files --error-unmatch gradle/verification-metadata.xml gradle/verification-keyring.keys
+          grep -q '<verify-signatures>true</verify-signatures>' gradle/verification-metadata.xml
+          grep -q '<key-servers enabled="false"/>' gradle/verification-metadata.xml
+          grep -q '<keyring-format>armored</keyring-format>' gradle/verification-metadata.xml
+          test "$(grep -c '<sha256 ' gradle/verification-metadata.xml)" = 793
+          test "$(grep -c '<trusted-key ' gradle/verification-metadata.xml)" = 17
+          test "$(grep -c '<ignored-key ' gradle/verification-metadata.xml)" = 35
+          echo "PGP config: 793 SHA-256, 17 trusted keys, 35 ignored keys, key servers disabled"
+      - name: Assemble release with strict checksum and PGP verification (no signing secrets)
+        working-directory: nuvia-tv
+        run: >-
+          ./gradlew --no-daemon -PandroidBuild=true
+          --dependency-verification strict
+          :app:assembleRelease
