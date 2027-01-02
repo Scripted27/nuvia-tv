@@ -41,7 +41,7 @@ gradle --no-daemon :core:model:test :feature:updates:test \
 
 ```sh
 git clone https://github.com/Scripted27/nuvia-design.git ../nuvia-design
-git -C ../nuvia-design checkout --detach 3b3a5d87fec397689c902cd1f315e4ba438fda53
+git -C ../nuvia-design checkout --detach aef6fd35041a2bb116c7d3a166ce417ee5aaabac
 ```
 
 **3. Assembler et tester l’interface**

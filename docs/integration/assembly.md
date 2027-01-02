@@ -4,7 +4,7 @@ Branche : `integration/architect-v34` — [PR #19](https://github.com/Scripted27
 
 | Lot | Référence source | État |
 | --- | --- | --- |
-| Moteur | `3b3a5d87fec397689c902cd1f315e4ba438fda53` | Épinglé, CI intégrée 53210286572 sur 390ba64 |
+| Moteur | `aef6fd35041a2bb116c7d3a166ce417ee5aaabac` | Épinglé dans les workflows PR #29 ; CI Android 53234319050 et Core 53234318951 succès sur `9f5da1a5` |
 | Diagnostics | `23f2c4f3dbb3b4c686fe489171f8925b4343a5af` (PR #5) | Sources intégrées |
 | Provisionnement | `d87d713e08b87e00a9ce2562275ab4c1a3f912d8` (PR #6) | Sources intégrées |
 | Plateforme Android | `d197cea986e40c644979461eb3f3e31a6757c248` (PR #21) | Sources intégrées |
