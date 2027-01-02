@@ -159,6 +159,25 @@ class AppsAma004Test {
         )
     }
 
+    @Test fun initialFocusNoneWhenNoBackAction() {
+        // NUV-AMA-008 : sans onBack réel, aucun demandeur sur un
+        // bouton mort dans les états non prêts.
+        assertEquals(
+            AppsInitialFocusTarget.NONE,
+            appsInitialFocusTarget(
+                AppsUiState.Loading,
+                hasStateAction = false,
+            ),
+        )
+        assertEquals(
+            AppsInitialFocusTarget.STATE_ACTION,
+            appsInitialFocusTarget(
+                AppsUiState.Loading,
+                hasStateAction = true,
+            ),
+        )
+    }
+
     @Test fun initialFocusNoneWhenHostDisables() {
         assertEquals(
             AppsInitialFocusTarget.NONE,

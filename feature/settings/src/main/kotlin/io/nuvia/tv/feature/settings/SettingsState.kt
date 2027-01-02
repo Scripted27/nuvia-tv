@@ -25,6 +25,45 @@ sealed interface UpdateUiState {
     data class Unavailable(val reason: String) : UpdateUiState
 }
 
+/** Destination réelle d'une entrée de base (NUV-AMA-008). */
+enum class SettingsEntryTarget {
+    /** Défilement interne vers la section personnalisation/apparence. */
+    APPEARANCE,
+
+    /** Défilement interne vers la section mise à jour. */
+    UPDATE,
+
+    /** Action fournie par l'hôte (navigation, information). */
+    HOST,
+}
+
+/**
+ * Apparence et Mise à jour vivent dans cet écran : leur entrée
+ * défile jusqu'à la section au lieu de dépendre d'un hôte qui les
+ * ignorait (`else -> Unit`, constat M1 AMA-007). Favoris et
+ * À propos restent des actions hôte.
+ */
+fun settingsEntryTarget(entry: SettingsEntry): SettingsEntryTarget = when (entry) {
+    SettingsEntry.APPEARANCE -> SettingsEntryTarget.APPEARANCE
+    SettingsEntry.UPDATE -> SettingsEntryTarget.UPDATE
+    SettingsEntry.FAVORITES, SettingsEntry.ABOUT -> SettingsEntryTarget.HOST
+}
+
+/**
+ * Focus diagnostics (constat m1 AMA-007) : le bouton principal ne
+ * reçoit le focus que lors d'une transition d'action alors que
+ * l'utilisateur navigue déjà dans la section. Un aperçu qui
+ * devient prêt pendant une navigation ailleurs ne vole pas le
+ * focus ; la première apparition ne le demande pas non plus.
+ */
+fun shouldRequestDiagnosticsPrimaryFocus(
+    sectionHasFocus: Boolean,
+    previousActionKey: String?,
+    actionKey: String,
+): Boolean = sectionHasFocus &&
+    previousActionKey != null &&
+    previousActionKey != actionKey
+
 fun restoreSettingsFocusIndex(entries: List<SettingsEntry>, rememberedId: String?): Int? {
     if (entries.isEmpty()) return null
     val exact = entries.indexOfFirst { it.id == rememberedId }

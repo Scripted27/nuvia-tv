@@ -89,7 +89,13 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onHeroAction: (HeroItem, HeroAction) -> Unit = { _, _ -> },
     onRetry: (() -> Unit)? = null,
-    onBack: () -> Unit = {},
+    /**
+     * Action Retour réelle fournie par l'hôte ; `null` = aucun
+     * bouton Retour composé dans les états non prêts et touche
+     * Retour non consommée (NUV-AMA-008, constat M2 AMA-007 :
+     * jamais de bouton focalisé sans action).
+     */
+    onBack: (() -> Unit)? = null,
     artworkContent: @Composable (HeroArtwork, Modifier) -> Unit,
     appArtwork: @Composable (LauncherApp, Modifier) -> Unit = { _, _ -> },
     capabilities: DeviceCapabilities = DeviceCapabilities(),
@@ -120,7 +126,11 @@ fun HomeScreen(
 ) {
     // Un seul demandeur de focus initial, arbitré en logique pure :
     // jamais d'écran sans cible D-pad, jamais deux demandes rivales.
-    val initialFocusTarget = homeInitialFocusTarget(state, requestInitialFocus)
+    val initialFocusTarget = homeInitialFocusTarget(
+        state,
+        requestInitialFocus,
+        hasStateAction = onBack != null,
+    )
     // Entering an empty row after removal must not restart initial focus.
     val headerOnEntry = remember(state is HomeUiState.Ready, requestInitialFocus) {
         initialFocusTarget == HomeInitialFocusTarget.HEADER
@@ -186,10 +196,15 @@ fun HomeScreen(
                         // Appui maintenu : une seule action jusqu'au
                         // relâchement (anti-répétition).
                         KeyEventType.KeyDown -> {
-                            if (backGuard.onKeyDown(event.key.toString())) {
-                                onBack()
+                            val back = onBack
+                            if (back == null) {
+                                false
+                            } else {
+                                if (backGuard.onKeyDown(event.key.toString())) {
+                                    back()
+                                }
+                                true
                             }
-                            true
                         }
                         KeyEventType.KeyUp -> {
                             backGuard.onKeyUp(event.key.toString())
@@ -290,13 +305,13 @@ fun HomeScreen(
                     EngineLoadingState(
                         title = "Chargement des applications…",
                     )
-                    HomeBackButton(focusTokens, initialFocusTarget, onBack)
+                    onBack?.let { HomeBackButton(focusTokens, initialFocusTarget, it) }
                 }
                 HomeUiState.Empty -> {
                     EngineEmptyState(
                         title = "Aucune application installée à afficher.",
                     )
-                    HomeBackButton(focusTokens, initialFocusTarget, onBack)
+                    onBack?.let { HomeBackButton(focusTokens, initialFocusTarget, it) }
                 }
                 is HomeUiState.Unavailable -> {
                     EngineUnavailableState(
@@ -307,7 +322,7 @@ fun HomeScreen(
                                 "Catalogue indisponible sur cet appareil."
                         },
                     )
-                    HomeBackButton(focusTokens, initialFocusTarget, onBack)
+                    onBack?.let { HomeBackButton(focusTokens, initialFocusTarget, it) }
                 }
                 is HomeUiState.Error -> {
                     EngineErrorState(
@@ -315,7 +330,7 @@ fun HomeScreen(
                         message = state.message,
                         onRetry = onRetry,
                     )
-                    HomeBackButton(focusTokens, initialFocusTarget, onBack)
+                    onBack?.let { HomeBackButton(focusTokens, initialFocusTarget, it) }
                 }
                 is HomeUiState.Ready -> {
                     if (state.favorites.isEmpty()) {
