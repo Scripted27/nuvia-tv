@@ -37,15 +37,28 @@ jobs:
           mkdir -p fake-java/bin
           printf '#!/usr/bin/env bash\ntouch java-executed\nexit 0\n' > fake-java/bin/java
           chmod +x fake-java/bin/java
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            cp "$(command -v java)" fake-java/bin/java.exe
-            export JAVA_HOME="$(cygpath -w "$PWD/fake-java")"
-          else
+          if [[ "$RUNNER_OS" != Windows ]]; then
             export JAVA_HOME="$PWD/fake-java"
-          fi
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            if cmd.exe /c gradlew.bat --version; then exit 1; fi
-          else
             if ./gradlew --version; then exit 1; fi
             test ! -e java-executed
           fi
+      - name: Prove Windows checksum gate precedes Java
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $jar = "gradle/wrapper/gradle-wrapper.jar"
+          $original = [IO.File]::ReadAllBytes((Resolve-Path $jar))
+          try {
+            $fake = Join-Path $env:RUNNER_TEMP "wrapper-fake-java"
+            New-Item -ItemType Directory -Force "$fake/bin" | Out-Null
+            Copy-Item "$env:SystemRoot/System32/whoami.exe" "$fake/bin/java.exe"
+            $env:JAVA_HOME = $fake
+            & cmd.exe /c gradlew.bat
+            if ($LASTEXITCODE -ne 0) { throw "Positive sentinel failed" }
+            [IO.File]::AppendAllText((Resolve-Path $jar), "tampered")
+            & cmd.exe /c gradlew.bat
+            if ($LASTEXITCODE -eq 0) { throw "Tampered JAR accepted" }
+          } finally {
+            [IO.File]::WriteAllBytes((Resolve-Path $jar), $original)
+          }
